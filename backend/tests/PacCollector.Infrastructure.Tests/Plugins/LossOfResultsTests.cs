@@ -23,7 +23,7 @@ public class NumbersInNetworkMessagesTests
     private static readonly DateTimeOffset Now = new(2026, 11, 20, 13, 0, 0, TimeSpan.Zero);
 
     private static PacCollector.Domain.Entities.Sample Parse(string dataDictionary)
-        => new PacFamilyPlugin(BuiltinSpecs.OptiPmd).ParseMessage(
+        => new PacFamilyPlugin(BuiltinSpecs.ForType("OptiPMD")).ParseMessage(
             Encoding.UTF8.GetBytes("{\"AnalyzerType\":\"OptiPMD\",\"DataDictionary\":{\"AnalyzerSerialNumber\":\"2125\"," + dataDictionary + "}}"),
             null, Now);
 

@@ -29,13 +29,13 @@ public class OptiFuelMessageTests
         return Encoding.Latin1.GetBytes(json);
     }
 
-    private static PacFamilyPlugin Plugin() => new(BuiltinSpecs.OptiFuel);
+    private static PacFamilyPlugin Plugin() => new(BuiltinSpecs.ForType("OptiFuel"));
 
     [Fact]
     public void Spec_DeclaresTheListLayout()
     {
-        BuiltinSpecs.OptiFuel.Message.IsLabelValueList.Should().BeTrue();
-        BuiltinSpecs.OptiPmd.Message.IsLabelValueList.Should().BeFalse("los Opti clasicos siguen con DataDictionary");
+        BuiltinSpecs.ForType("OptiFuel").Message.IsLabelValueList.Should().BeTrue();
+        BuiltinSpecs.ForType("OptiPMD").Message.IsLabelValueList.Should().BeFalse("los Opti clasicos siguen con DataDictionary");
     }
 
     [Fact]
@@ -89,7 +89,7 @@ public class OptiFuelMessageTests
         var raw = Encoding.UTF8.GetBytes(
             "{\"AnalyzerType\":\"OptiPMD\",\"DataDictionary\":{\"AnalyzerSerialNumber\":\"2125\",\"SampleIdentifier\":\"29\",\"IBP\":\" 142.7\"}}");
 
-        var s = new PacFamilyPlugin(BuiltinSpecs.OptiPmd).ParseMessage(raw, null, Now);
+        var s = new PacFamilyPlugin(BuiltinSpecs.ForType("OptiPMD")).ParseMessage(raw, null, Now);
 
         s.Serial.AsString.Should().Be("2125");
         s.Ibp.Should().Be(142.7);

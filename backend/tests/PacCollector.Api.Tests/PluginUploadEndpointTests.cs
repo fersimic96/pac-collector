@@ -76,7 +76,7 @@ public class PluginUploadEndpointTests : IClassFixture<ApiFixture>
         var errors = body.GetProperty("errors").EnumerateArray().Select(e => e.GetString()).ToList();
         errors.Should().Contain(e => e!.Contains("pluginId"));
         errors.Should().Contain(e => e!.Contains("analyzerType"));
-        errors.Should().Contain(e => e!.Contains("displayName"));
+        // el nombre para mostrar ya no es obligatorio: si falta, se usa el tipo de equipo
     }
 
     [Fact]

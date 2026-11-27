@@ -23,7 +23,7 @@ public class PacFamilyPluginTests
     [Fact]
     public void OptiPmdParsesRealPayload()
     {
-        var plugin = new PacFamilyPlugin(BuiltinSpecs.OptiPmd);
+        var plugin = new PacFamilyPlugin(BuiltinSpecs.ForType("OptiPMD"));
         var raw = Utf8("""
         {
             "AnalyzerType": "OptiPMD",
@@ -54,7 +54,7 @@ public class PacFamilyPluginTests
     [Fact]
     public void OptiCppParsesPayloadWithoutDistillationFields()
     {
-        var plugin = new PacFamilyPlugin(BuiltinSpecs.OptiCpp);
+        var plugin = new PacFamilyPlugin(BuiltinSpecs.ForType("OptiCPP"));
         var raw = Utf8("""
         {
             "AnalyzerType": "OptiCPP",
@@ -79,7 +79,7 @@ public class PacFamilyPluginTests
     [Fact]
     public void DescriptionsIncludeCommonAndSpecific()
     {
-        var plugin = new PacFamilyPlugin(BuiltinSpecs.OptiMvd);
+        var plugin = new PacFamilyPlugin(BuiltinSpecs.ForType("OptiMVD"));
         plugin.FieldDescriptions.Should().ContainKey("OperatorId");
         plugin.FieldDescriptions.Should().ContainKey("DynamicViscosity");
     }
@@ -87,7 +87,7 @@ public class PacFamilyPluginTests
     [Fact]
     public void InvalidJsonThrowsMalformed()
     {
-        var plugin = new PacFamilyPlugin(BuiltinSpecs.OptiPmd);
+        var plugin = new PacFamilyPlugin(BuiltinSpecs.ForType("OptiPMD"));
         var raw = Utf8("{this is not json");
 
         Action act = () => plugin.ParseMessage(raw, null, Now);
@@ -97,7 +97,7 @@ public class PacFamilyPluginTests
     [Fact]
     public void MissingSerialThrowsMalformed()
     {
-        var plugin = new PacFamilyPlugin(BuiltinSpecs.OptiPmd);
+        var plugin = new PacFamilyPlugin(BuiltinSpecs.ForType("OptiPMD"));
         var raw = Utf8("""{"AnalyzerType":"OptiPMD","DataDictionary":{}}""");
 
         Action act = () => plugin.ParseMessage(raw, null, Now);
@@ -108,7 +108,7 @@ public class PacFamilyPluginTests
     [Fact]
     public void ParsesPacDateTimeFromStartRunFields()
     {
-        var plugin = new PacFamilyPlugin(BuiltinSpecs.OptiPmd);
+        var plugin = new PacFamilyPlugin(BuiltinSpecs.ForType("OptiPMD"));
         var raw = Utf8("""
         {
             "DataDictionary": {
@@ -136,7 +136,7 @@ public class PacFamilyPluginTests
     [Fact]
     public void ExtraFieldsExcludeReservedAndCurvePoints()
     {
-        var plugin = new PacFamilyPlugin(BuiltinSpecs.OptiPmd);
+        var plugin = new PacFamilyPlugin(BuiltinSpecs.ForType("OptiPMD"));
         var raw = Utf8("""
         {
             "DataDictionary": {

@@ -21,10 +21,10 @@ public class AppConfigTests
     }
 
     [Fact]
-    public void RejectsUnsafeDbDir()
+    public void RejectsUnsafeOutputDir()
     {
         var c = new AppConfig();
-        c.General.DbDir = "/etc";
+        c.Instruments["OptiPMD"] = new InstrumentSettings { OutputDir = "/etc" };
         c.Validate().Should().Contain(e => e.Contains("peligrosa"));
     }
 
