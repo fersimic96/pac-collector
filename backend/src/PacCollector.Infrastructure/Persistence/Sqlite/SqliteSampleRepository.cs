@@ -1,0 +1,236 @@
+using System.Text.Json;
+using Microsoft.Data.Sqlite;
+using PacCollector.Domain.Entities;
+using PacCollector.Domain.Ports;
+using PacCollector.Domain.ValueObjects;
+
+namespace PacCollector.Infrastructure.Persistence.Sqlite;
+
+// las muestras, guardadas en la base. Las columnas sueltas son para buscar y
+// filtrar; la muestra completa va en "payload" como JSON.
+public sealed class SqliteSampleRepository : ISampleRepository
+{
+    private static readonly JsonSerializerOptions Json = new() { WriteIndented = false };
+
+    private readonly SqliteDatabase _db;
+
+    public SqliteSampleRepository(SqliteDatabase db) => _db = db;
+
+    public async Task SaveReceivedSampleAsync(Sample sample, CancellationToken ct = default)
+    {
+        await using var conn = _db.Connect();
+        await using var cmd = conn.CreateCommand();
+        cmd.CommandText = """
+            INSERT INTO samples (uuid, serial, analyzer_type, sample_identifier, program, operator,
+                                 start_at, received_at, content_hash, export_state, payload)
+            VALUES ($uuid, $serial, $type, $sid, $program, $operator,
+                    $start, $received, $hash, 'pending', $payload);
+            """;
+        cmd.Parameters.AddWithValue("$uuid", sample.Uuid);
+        cmd.Parameters.AddWithValue("$serial", sample.Serial.AsString);
+        cmd.Parameters.AddWithValue("$type", sample.AnalyzerType);
+        cmd.Parameters.AddWithValue("$sid", sample.SampleIdentifier);
+        cmd.Parameters.AddWithValue("$program", SqliteDatabase.DbValue(sample.Program));
+        cmd.Parameters.AddWithValue("$operator", SqliteDatabase.DbValue(sample.Operator));
+        cmd.Parameters.AddWithValue("$start", SqliteDatabase.DbValue(sample.StartAt is { } s ? SqliteDatabase.ToMs(s) : null));
+        cmd.Parameters.AddWithValue("$received", SqliteDatabase.ToMs(sample.ReceivedAt));
+        cmd.Parameters.AddWithValue("$hash", sample.ContentHash);
+        cmd.Parameters.AddWithValue("$payload", JsonSerializer.Serialize(SampleRecord.FromEntity(sample), Json));
+        await cmd.ExecuteNonQueryAsync(ct);
+    }
+
+    public async Task<Sample?> FindByUuidAsync(string uuid, CancellationToken ct = default)
+    {
+        await using var conn = _db.Connect();
+        await using var cmd = conn.CreateCommand();
+        cmd.CommandText = "SELECT payload FROM samples WHERE uuid = $uuid;";
+        cmd.Parameters.AddWithValue("$uuid", uuid);
+        var payload = await cmd.ExecuteScalarAsync(ct) as string;
+        return payload is null ? null : Parse(payload);
+    }
+
+    public async Task<bool> ExistsForRunAsync(
+        string serial, string sampleIdentifier, DateTimeOffset startAt, CancellationToken ct = default)
+    {
+        await using var conn = _db.Connect();
+        await using var cmd = conn.CreateCommand();
+        cmd.CommandText = """
+            SELECT EXISTS (SELECT 1 FROM samples
+                           WHERE serial = $serial AND sample_identifier = $sid AND start_at = $start);
+            """;
+        cmd.Parameters.AddWithValue("$serial", serial);
+        cmd.Parameters.AddWithValue("$sid", sampleIdentifier);
+        cmd.Parameters.AddWithValue("$start", SqliteDatabase.ToMs(startAt));
+        return (long)(await cmd.ExecuteScalarAsync(ct) ?? 0L) != 0;
+    }
+
+    public async Task<bool> ExistsWithContentAsync(string serial, string contentHash, CancellationToken ct = default)
+    {
+        await using var conn = _db.Connect();
+        await using var cmd = conn.CreateCommand();
+        cmd.CommandText = "SELECT EXISTS (SELECT 1 FROM samples WHERE serial = $serial AND content_hash = $hash);";
+        cmd.Parameters.AddWithValue("$serial", serial);
+        cmd.Parameters.AddWithValue("$hash", contentHash);
+        return (long)(await cmd.ExecuteScalarAsync(ct) ?? 0L) != 0;
+    }
+
+    public async Task<IReadOnlyList<Sample>> ListPaginatedAsync(
+        SampleQueryFilters filters, uint offset, uint limit, CancellationToken ct = default)
+    {
+        await using var conn = _db.Connect();
+        await using var cmd = conn.CreateCommand();
+        var where = BuildWhere(filters, cmd);
+        cmd.CommandText = $"SELECT payload FROM samples {where} ORDER BY received_at DESC, uuid LIMIT $limit OFFSET $offset;";
+        cmd.Parameters.AddWithValue("$limit", (long)limit);
+        cmd.Parameters.AddWithValue("$offset", (long)offset);
+        return await ReadSamplesAsync(cmd, ct);
+    }
+
+    public async Task<ulong> CountAsync(SampleQueryFilters filters, CancellationToken ct = default)
+    {
+        await using var conn = _db.Connect();
+        await using var cmd = conn.CreateCommand();
+        var where = BuildWhere(filters, cmd);
+        cmd.CommandText = $"SELECT COUNT(*) FROM samples {where};";
+        return (ulong)(long)(await cmd.ExecuteScalarAsync(ct) ?? 0L);
+    }
+
+    public async Task<ulong> CountReceivedSinceAsync(DateTimeOffset since, CancellationToken ct = default)
+    {
+        await using var conn = _db.Connect();
+        await using var cmd = conn.CreateCommand();
+        cmd.CommandText = "SELECT COUNT(*) FROM samples WHERE received_at >= $since;";
+        cmd.Parameters.AddWithValue("$since", SqliteDatabase.ToMs(since));
+        return (ulong)(long)(await cmd.ExecuteScalarAsync(ct) ?? 0L);
+    }
+
+    public async Task MarkExportedAsync(string uuid, CancellationToken ct = default)
+    {
+        await using var conn = _db.Connect();
+        await using var cmd = conn.CreateCommand();
+        cmd.CommandText = "UPDATE samples SET export_state = 'exported', export_error = NULL, exported_at = $now WHERE uuid = $uuid;";
+        cmd.Parameters.AddWithValue("$now", SqliteDatabase.ToMs(DateTimeOffset.UtcNow));
+        cmd.Parameters.AddWithValue("$uuid", uuid);
+        await cmd.ExecuteNonQueryAsync(ct);
+    }
+
+    public async Task MarkExportFailedAsync(string uuid, string reason, CancellationToken ct = default)
+    {
+        await using var conn = _db.Connect();
+        await using var cmd = conn.CreateCommand();
+        cmd.CommandText = "UPDATE samples SET export_state = 'failed', export_error = $reason WHERE uuid = $uuid;";
+        cmd.Parameters.AddWithValue("$reason", reason);
+        cmd.Parameters.AddWithValue("$uuid", uuid);
+        await cmd.ExecuteNonQueryAsync(ct);
+    }
+
+    public async Task<IReadOnlyList<Sample>> ListNotExportedAsync(uint limit, CancellationToken ct = default)
+    {
+        await using var conn = _db.Connect();
+        await using var cmd = conn.CreateCommand();
+        cmd.CommandText = "SELECT payload FROM samples WHERE export_state <> 'exported' ORDER BY received_at, uuid LIMIT $limit;";
+        cmd.Parameters.AddWithValue("$limit", (long)limit);
+        return await ReadSamplesAsync(cmd, ct);
+    }
+
+    // estado de exportacion de una muestra; null si no existe. Para diagnostico y tests.
+    public async Task<(SampleExportState State, string? Error)?> GetExportStateAsync(string uuid, CancellationToken ct = default)
+    {
+        await using var conn = _db.Connect();
+        await using var cmd = conn.CreateCommand();
+        cmd.CommandText = "SELECT export_state, export_error FROM samples WHERE uuid = $uuid;";
+        cmd.Parameters.AddWithValue("$uuid", uuid);
+        await using var reader = await cmd.ExecuteReaderAsync(ct);
+        if (!await reader.ReadAsync(ct)) return null;
+        var state = reader.GetString(0) switch
+        {
+            "exported" => SampleExportState.Exported,
+            "failed" => SampleExportState.Failed,
+            _ => SampleExportState.Pending,
+        };
+        return (state, reader.IsDBNull(1) ? null : reader.GetString(1));
+    }
+
+    private static string BuildWhere(SampleQueryFilters f, SqliteCommand cmd)
+    {
+        var parts = new List<string>();
+        if (f.Serial is not null) { parts.Add("serial = $fSerial"); cmd.Parameters.AddWithValue("$fSerial", f.Serial); }
+        if (f.Program is not null) { parts.Add("program = $fProgram"); cmd.Parameters.AddWithValue("$fProgram", f.Program); }
+        if (f.Operator is not null) { parts.Add("operator = $fOperator"); cmd.Parameters.AddWithValue("$fOperator", f.Operator); }
+        if (f.From is { } from) { parts.Add("received_at >= $fFrom"); cmd.Parameters.AddWithValue("$fFrom", SqliteDatabase.ToMs(from)); }
+        if (f.To is { } to) { parts.Add("received_at <= $fTo"); cmd.Parameters.AddWithValue("$fTo", SqliteDatabase.ToMs(to)); }
+        return parts.Count == 0 ? "" : "WHERE " + string.Join(" AND ", parts);
+    }
+
+    private static async Task<IReadOnlyList<Sample>> ReadSamplesAsync(SqliteCommand cmd, CancellationToken ct)
+    {
+        var list = new List<Sample>();
+        await using var reader = await cmd.ExecuteReaderAsync(ct);
+        while (await reader.ReadAsync(ct))
+            list.Add(Parse(reader.GetString(0)));
+        return list;
+    }
+
+    private static Sample Parse(string payload)
+        => (JsonSerializer.Deserialize<SampleRecord>(payload, Json)
+            ?? throw new InvalidOperationException("muestra guardada con contenido vacio")).ToEntity();
+
+    // forma en que una muestra queda escrita en la base
+    private sealed record SampleRecord(
+        string Uuid,
+        string Serial,
+        string AnalyzerType,
+        string SampleIdentifier,
+        string? Operator,
+        string? Program,
+        DateTimeOffset? StartAt,
+        DateTimeOffset? EndAt,
+        double? Ibp,
+        double? Fbp,
+        double? Residue,
+        double? Recovery,
+        double? FbpVolume,
+        bool? EndOfTest,
+        ulong? AlarmBitmask,
+        List<double[]> Curve,
+        SortedDictionary<string, string> Extra,
+        string? SourceIp,
+        DateTimeOffset ReceivedAt,
+        string RawJson,
+        string ContentHash,
+        bool IsDistillation = false)
+    {
+        public static SampleRecord FromEntity(Sample s) => new(
+            s.Uuid, s.Serial.AsString, s.AnalyzerType, s.SampleIdentifier, s.Operator, s.Program,
+            s.StartAt, s.EndAt, s.Ibp, s.Fbp, s.Residue, s.Recovery, s.FbpVolume, s.EndOfTest, s.AlarmBitmask,
+            s.Curve.Points.Select(p => new[] { p.PctRecovered, p.TemperatureC }).ToList(),
+            new SortedDictionary<string, string>(s.Extra, StringComparer.Ordinal),
+            s.SourceIp, s.ReceivedAt, s.RawJson, s.ContentHash, s.IsDistillation);
+
+        public Sample ToEntity() => new()
+        {
+            Uuid = Uuid,
+            Serial = AnalyzerSerial.Create(Serial),
+            AnalyzerType = AnalyzerType,
+            SampleIdentifier = SampleIdentifier,
+            Operator = Operator,
+            Program = Program,
+            StartAt = StartAt,
+            EndAt = EndAt,
+            Ibp = Ibp,
+            Fbp = Fbp,
+            Residue = Residue,
+            Recovery = Recovery,
+            FbpVolume = FbpVolume,
+            EndOfTest = EndOfTest,
+            AlarmBitmask = AlarmBitmask,
+            Curve = DistillationCurve.Create((Curve ?? new()).Select(p => new CurvePoint(p[0], p[1]))),
+            Extra = new SortedDictionary<string, string>(Extra ?? new(), StringComparer.Ordinal),
+            SourceIp = SourceIp,
+            ReceivedAt = ReceivedAt,
+            RawJson = RawJson ?? string.Empty,
+            ContentHash = ContentHash ?? string.Empty,
+            IsDistillation = IsDistillation,
+        };
+    }
+}
