@@ -1,6 +1,5 @@
 using PacCollector.Application.Dtos;
 using PacCollector.Application.UseCases;
-using PacCollector.Domain.Ports;
 
 namespace PacCollector.Api.Endpoints;
 
@@ -17,13 +16,17 @@ public static class SampleEndpoints
 {
     public static void MapSampleEndpoints(this IEndpointRouteBuilder app)
     {
-        app.MapGet("/api/samples/{uuid}", async (string uuid, ISampleRepository repo, CancellationToken ct) =>
+        app.MapGet("/api/samples/{uuid}", async (string uuid, GetSampleUseCase uc, CancellationToken ct) =>
         {
-            var sample = await repo.FindByUuidAsync(uuid, ct);
+            var sample = await uc.ExecuteAsync(uuid, ct);
             return sample is null
                 ? Results.NotFound(new { error = "sample not found", uuid })
-                : Results.Ok(SampleOutputDto.FromEntity(sample));
+                : Results.Ok(sample);
         });
+
+        // vuelve a intentar la exportacion de las muestras guardadas que quedaron sin exportar
+        app.MapPost("/api/samples/retry-exports", async (RetryExportsUseCase uc, CancellationToken ct) =>
+            Results.Ok(await uc.ExecuteAsync(ct)));
 
         app.MapPost("/api/samples/search", async (SampleSearchRequest req, ListSamplesUseCase uc, CancellationToken ct) =>
         {

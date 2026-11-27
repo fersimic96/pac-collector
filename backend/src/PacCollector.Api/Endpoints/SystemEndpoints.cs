@@ -1,4 +1,4 @@
-using PacCollector.Api.Services;
+using PacCollector.Domain.Ports;
 
 namespace PacCollector.Api.Endpoints;
 
@@ -6,13 +6,11 @@ public static class SystemEndpoints
 {
     public static void MapSystemEndpoints(this IEndpointRouteBuilder app)
     {
-        app.MapGet("/api/system/platform", (SystemService sys) =>
-            Results.Ok(new { platform = sys.OsPlatform() }));
+        // un dato suelto, sin pasos: se lee directo del contrato
+        app.MapGet("/api/system/platform", (IHostInfo host) =>
+            Results.Ok(new { platform = host.OsPlatform() }));
 
-        app.MapPost("/api/system/open-network-settings", (SystemService sys) =>
-        {
-            var ok = sys.OpenNetworkSettings();
-            return ok ? Results.NoContent() : Results.StatusCode(StatusCodes.Status501NotImplemented);
-        });
+        // "abrir la configuracion de red" se quito: el programa corre como servicio
+        // (o dentro de un contenedor) y no puede abrir ventanas en la sesion del usuario.
     }
 }
