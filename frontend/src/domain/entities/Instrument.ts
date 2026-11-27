@@ -4,12 +4,10 @@ import type { InstrumentOutputDTO } from "@/domain/outputDTO/InstrumentOutputDTO
 
 export class Instrument {
   
-  static ONLINE_THRESHOLD_SECONDS = 60;
-
-  static isOnline(instrument: InstrumentOutputDTO, now: Date = new Date()): boolean {
-    const lastSeen = new Date(instrument.lastSeenAt);
-    const ageSeconds = (now.getTime() - lastSeen.getTime()) / 1000;
-    return ageSeconds < Instrument.ONLINE_THRESHOLD_SECONDS;
+  // el backend calcula si el equipo dio señales de vida hace poco; acá no se
+  // vuelve a calcular, para que haya una sola regla
+  static isOnline(instrument: InstrumentOutputDTO): boolean {
+    return instrument.online;
   }
 
   

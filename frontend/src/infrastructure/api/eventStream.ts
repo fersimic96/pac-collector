@@ -1,4 +1,4 @@
-import type { IEventSource } from "@/application/ports/IEventSource";
+import type { IEventRepository } from "@/application/ports/IEventRepository";
 import { parseAppEvent, type AppEvent } from "@/domain/events/AppEvent";
 import { apiBaseUrl } from "@/infrastructure/api/httpClient";
 
@@ -9,7 +9,7 @@ type Listener = (event: AppEvent) => void;
 // Antes cada pantalla abría su propia conexión. Ahora la conexión se abre con el
 // primer interesado, se comparte entre todos y se cierra cuando no queda ninguno.
 // Si se corta, se vuelve a conectar sola, esperando cada vez un poco más.
-export class WebSocketEventSource implements IEventSource {
+export class WebSocketEventSource implements IEventRepository {
   private readonly listeners = new Set<Listener>();
   private socket: WebSocket | null = null;
   private retryTimer: ReturnType<typeof setTimeout> | null = null;

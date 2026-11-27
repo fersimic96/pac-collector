@@ -5,7 +5,7 @@
 // habla con el backend (o para usar datos de prueba) alcanza con tocar este archivo.
 
 import type { IConfigRepository } from "@/application/ports/IConfigRepository";
-import type { IEventSource } from "@/application/ports/IEventSource";
+import type { IEventRepository } from "@/application/ports/IEventRepository";
 import type { IInstrumentRepository } from "@/application/ports/IInstrumentRepository";
 import type { IPluginRepository } from "@/application/ports/IPluginRepository";
 import type { ISampleRepository } from "@/application/ports/ISampleRepository";
@@ -22,7 +22,7 @@ export const instruments: IInstrumentRepository = new InstrumentRepositoryImpl()
 export const config: IConfigRepository = new ConfigRepositoryImpl();
 export const server: IServerRepository = new ServerRepositoryImpl();
 export const plugins: IPluginRepository = new PluginRepositoryImpl();
-export const events: IEventSource = new WebSocketEventSource();
+export const events: IEventRepository = new WebSocketEventSource();
 
 // pide una carpeta. El frontend corre en un navegador y no puede abrir el
 // selector de carpetas de la máquina donde está el backend: se escribe la ruta.

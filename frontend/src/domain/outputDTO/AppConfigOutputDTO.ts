@@ -36,6 +36,11 @@ export interface GeneralSettingsDTO {
   printServerEnabled: boolean;
   
   printPort: number;
+  // recepción por red: puertos, espera entre tramos de un mensaje y tamaño máximo
+  limsUdpPort: number;
+  limsTcpPort: number;
+  limsReadTimeoutMs: number;
+  maxMessageBytes: number;
 }
 
 export interface OutputFormatsDTO {
