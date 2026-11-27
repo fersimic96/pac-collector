@@ -84,7 +84,8 @@ public class SampleProcessingServiceTests
 
         var act = () => NewSut().ProcessRawMessageAsync(Json("OptiPMD"), null);
 
-        await act.Should().ThrowAsync<IOException>();
+        // se informa con un error propio: es el unico caso en que el mensaje no queda en ningun lado
+        (await act.Should().ThrowAsync<MessageNotStoredException>()).WithInnerException<IOException>();
         _plugins.DidNotReceiveWithAnyArgs().FindForType(default!);
         await _samples.DidNotReceiveWithAnyArgs().SaveReceivedSampleAsync(default!, default);
     }

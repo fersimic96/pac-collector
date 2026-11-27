@@ -41,3 +41,65 @@ public class RetryExportsUseCaseTests
         await samples.Received(1).MarkExportFailedAsync("mal", Arg.Any<string>(), Arg.Any<CancellationToken>());
     }
 }
+
+// que se le contesta a un equipo que manda un informe a imprimir
+public class ReceivePrintUseCaseTests
+{
+    private readonly IPluginRegistry _plugins = Substitute.For<IPluginRegistry>();
+    private readonly ISampleRepository _samples = Substitute.For<ISampleRepository>();
+    private readonly IRawMessageStore _raw = Substitute.For<IRawMessageStore>();
+
+    private ReceivePrintUseCase Sut() => new(new SampleProcessingService(
+        _plugins, _samples, Substitute.For<IInstrumentRepository>(), _raw,
+        Substitute.For<IFileWriter>(), Substitute.For<IEventBus>(), TimeProvider.System));
+
+    private void PluginThatReturns(Func<Sample> parse)
+    {
+        var plugin = Substitute.For<IPrintInterpreter>();
+        plugin.ParsePrintMessage(Arg.Any<ReadOnlyMemory<byte>>(), Arg.Any<string?>(), Arg.Any<DateTimeOffset>()).Returns(_ => parse());
+        _plugins.FindPrintCandidates(Arg.Any<ReadOnlyMemory<byte>>()).Returns(new[] { plugin });
+    }
+
+    private static Sample NewSample() => new()
+    {
+        Uuid = "p",
+        Serial = AnalyzerSerial.Create("8076"),
+        AnalyzerType = "OptiFZP",
+        SampleIdentifier = "m",
+        Curve = DistillationCurve.Empty(),
+        ReceivedAt = DateTimeOffset.UtcNow,
+    };
+
+    [Fact]
+    public async Task NewSample_IsSampleSaved()
+    {
+        PluginThatReturns(NewSample);
+
+        (await Sut().ExecuteAsync(new byte[] { 1 }, null)).Should().Be(PrintReceiveOutcome.SampleSaved);
+    }
+
+    [Fact]
+    public async Task ReportNobodyRecognises_IsKept()
+    {
+        _plugins.FindPrintCandidates(Arg.Any<ReadOnlyMemory<byte>>()).Returns(Array.Empty<IPrintInterpreter>());
+
+        (await Sut().ExecuteAsync(new byte[] { 1 }, null)).Should().Be(PrintReceiveOutcome.Kept);
+    }
+
+    [Fact]
+    public async Task ReportThatCannotBeInterpreted_IsKept_BecauseTheOriginalIsStored()
+    {
+        PluginThatReturns(() => throw new PacCollector.Domain.Errors.MalformedMessageException("encabezado roto"));
+
+        (await Sut().ExecuteAsync(new byte[] { 1 }, null)).Should().Be(PrintReceiveOutcome.Kept);
+        await _raw.ReceivedWithAnyArgs(1).StoreAsync(default, default, default!, default, default, default);
+    }
+
+    [Fact]
+    public async Task ReportThatCannotBeStored_IsNotStored()
+    {
+        _raw.StoreAsync(default, default, default!, default, default, default).ThrowsAsyncForAnyArgs(new IOException("disco lleno"));
+
+        (await Sut().ExecuteAsync(new byte[] { 1 }, null)).Should().Be(PrintReceiveOutcome.NotStored);
+    }
+}
