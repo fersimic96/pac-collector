@@ -1,6 +1,7 @@
 using FluentAssertions;
 using PacCollector.Domain.Entities;
 using PacCollector.Domain.ValueObjects;
+using PacCollector.Domain.Config;
 using PacCollector.Infrastructure.Config;
 using PacCollector.Infrastructure.Filesystem;
 
@@ -30,12 +31,14 @@ public class FileWriterPipelineTests
         SourceIp = "192.168.1.10",
         ReceivedAt = T0,
         RawJson = """{"AnalyzerType":"OptiPMD"}""",
+        IsDistillation = true,
     };
 
     private static Sample MakeOptiCppSample()
     {
         var s = MakeOptiPmdSample("cpp-1");
         s.AnalyzerType = "OptiCPP";
+        s.IsDistillation = false;
         s.Serial = AnalyzerSerial.Create("8035");
         s.Curve = DistillationCurve.Empty();
         s.Ibp = null; s.Fbp = null;

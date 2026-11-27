@@ -1,0 +1,110 @@
+using System.Net;
+using System.Net.Http.Json;
+using System.Text;
+using System.Text.Json;
+using FluentAssertions;
+
+namespace PacCollector.Api.Tests;
+
+// pruebas de punta a punta (HTTP -> caso de uso -> settings.json) de los errores
+// que tenia la API cuando le hablaba directo a la configuracion
+public class ConfigAndRouteEndpointTests : IClassFixture<ApiFixture>
+{
+    private readonly ApiFixture _fixture;
+    public ConfigAndRouteEndpointTests(ApiFixture fixture) => _fixture = fixture;
+
+    private HttpClient Client => _fixture.CreateClient();
+
+    private async Task<JsonElement> RouteOf(string serial)
+    {
+        var cfg = await Client.GetFromJsonAsync<JsonElement>("/api/config");
+        return cfg.GetProperty("instrumentRoutes").GetProperty(serial);
+    }
+
+    [Fact]
+    public async Task PatchRoute_WithOnlyAlias_KeepsFormatAndDir()
+    {
+        var first = await Client.PatchAsJsonAsync("/api/instruments/SN-A/route",
+            new { hotFolderFormat = "csv_all", hotFolderDir = "D:\\lims\\entrada", alias = "uno" });
+        first.StatusCode.Should().Be(HttpStatusCode.NoContent);
+
+        var second = await Client.PatchAsJsonAsync("/api/instruments/SN-A/route", new { alias = "dos" });
+        second.StatusCode.Should().Be(HttpStatusCode.NoContent);
+
+        var route = await RouteOf("SN-A");
+        route.GetProperty("alias").GetString().Should().Be("dos");
+        route.GetProperty("hotFolderFormat").GetString().Should().Be("csv_all");
+        route.GetProperty("hotFolderDir").GetString().Should().Be("D:\\lims\\entrada");
+    }
+
+    [Fact]
+    public async Task PatchRoute_AcceptsShortNamesFormatAndDir()
+    {
+        var resp = await Client.PatchAsJsonAsync("/api/instruments/SN-B/route",
+            new { format = "csv", dir = "D:\\salida" });
+        resp.StatusCode.Should().Be(HttpStatusCode.NoContent);
+
+        var route = await RouteOf("SN-B");
+        route.GetProperty("hotFolderFormat").GetString().Should().Be("csv");
+        route.GetProperty("hotFolderDir").GetString().Should().Be("D:\\salida");
+    }
+
+    [Fact]
+    public async Task PatchRoute_WithSystemFolder_Returns400AndSavesNothing()
+    {
+        var resp = await Client.PatchAsJsonAsync("/api/instruments/SN-C/route",
+            new { hotFolderDir = "c:\\windows\\System32" });
+
+        resp.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        var cfg = await Client.GetFromJsonAsync<JsonElement>("/api/config");
+        cfg.GetProperty("instrumentRoutes").TryGetProperty("SN-C", out _).Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task PostConfig_WithNullSection_Returns400NotInternalError()
+    {
+        var body = new StringContent("""{ "version": 1, "general": null }""", Encoding.UTF8, "application/json");
+
+        var resp = await Client.PostAsync("/api/config", body);
+
+        resp.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+    }
+
+    [Fact]
+    public async Task PostConfig_RoundTripsWhatGetConfigReturns()
+    {
+        var current = await Client.GetStringAsync("/api/config");
+
+        var resp = await Client.PostAsync("/api/config", new StringContent(current, Encoding.UTF8, "application/json"));
+
+        resp.StatusCode.Should().Be(HttpStatusCode.NoContent);
+    }
+
+    [Fact]
+    public async Task PatchPluginEnabled_UnknownId_Returns404()
+    {
+        var resp = await Client.PatchAsJsonAsync("/api/plugins/no-existe/enabled", new { enabled = false });
+        resp.StatusCode.Should().Be(HttpStatusCode.NotFound);
+    }
+
+    [Fact]
+    public async Task UploadPlugin_ResponseDoesNotExposeDiskPaths()
+    {
+        var spec = """{ "pluginId": "optix-sin-ruta", "analyzerType": "OptiX", "displayName": "Opti X" }""";
+        var resp = await Client.PostAsync("/api/plugins/lims", new StringContent(spec, Encoding.UTF8, "application/json"));
+
+        resp.StatusCode.Should().Be(HttpStatusCode.Created);
+        var text = await resp.Content.ReadAsStringAsync();
+        text.Should().NotContain(_fixture.DataDir.Replace("\\", "\\\\"));
+        text.Should().NotContain("savedPath");
+
+        (await Client.DeleteAsync("/api/plugins/lims/optix-sin-ruta")).StatusCode.Should().Be(HttpStatusCode.OK);
+    }
+
+    [Fact]
+    public async Task OpenNetworkSettings_NoLongerExists()
+    {
+        var resp = await Client.PostAsync("/api/system/open-network-settings", null);
+        resp.StatusCode.Should().Be(HttpStatusCode.NotFound);
+    }
+}

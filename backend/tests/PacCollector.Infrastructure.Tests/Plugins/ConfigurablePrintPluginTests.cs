@@ -100,15 +100,6 @@ public class ConfigurablePrintPluginTests
     }
 
     [Fact]
-    public void ParseMessage_OnPrintPlugin_ThrowsMalformed()
-    {
-        var plugin = new ConfigurablePrintPlugin(FindSpec("optifzp-print-builtin"));
-        var act = () => plugin.ParseMessage(new byte[] { 0x7B }, null, Now);
-        act.Should().Throw<MalformedMessageException>()
-           .WithMessage("*only handles print-mode payloads*");
-    }
-
-    [Fact]
     public void Plugin_WithoutHeaderMarker_Throws()
     {
         var plugin = new ConfigurablePrintPlugin(FindSpec("optifzp-print-builtin"));
@@ -118,12 +109,13 @@ public class ConfigurablePrintPluginTests
     }
 
     [Fact]
-    public void IsPrintPlugin_IsTrueForAllSpecs()
+    public void EveryPrintSpec_IsAPrintInterpreter_AndNotAMessageInterpreter()
     {
         foreach (var spec in PrintPluginSpecLoader.LoadAll())
         {
-            var plugin = new ConfigurablePrintPlugin(spec);
-            plugin.IsPrintPlugin.Should().BeTrue();
+            object plugin = new ConfigurablePrintPlugin(spec);
+            plugin.Should().BeAssignableTo<PacCollector.Domain.Ports.IPrintInterpreter>();
+            plugin.Should().NotBeAssignableTo<PacCollector.Domain.Ports.IMessageInterpreter>();
         }
     }
 }

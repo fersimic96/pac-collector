@@ -9,9 +9,9 @@ namespace PacCollector.Infrastructure.Tests.Filesystem;
 public class FileWriterFormatsTests
 {
     // los formats son internal static methods; los invocamos via reflection
-    private static readonly MethodInfo SampleAllCsv = typeof(FileWriterImpl)
+    private static readonly MethodInfo SampleAllCsv = typeof(SampleFormatters)
         .GetMethod("SampleAllCsv", BindingFlags.Static | BindingFlags.NonPublic)!;
-    private static readonly MethodInfo LimsEthernetTxt = typeof(FileWriterImpl)
+    private static readonly MethodInfo LimsEthernetTxt = typeof(SampleFormatters)
         .GetMethod("LimsEthernetTxt", BindingFlags.Static | BindingFlags.NonPublic)!;
 
     private static string CsvAll(Sample s, string? alias)

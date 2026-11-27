@@ -1,4 +1,5 @@
 using FluentAssertions;
+using PacCollector.Domain.Config;
 using PacCollector.Infrastructure.Config;
 
 namespace PacCollector.Infrastructure.Tests.Config;

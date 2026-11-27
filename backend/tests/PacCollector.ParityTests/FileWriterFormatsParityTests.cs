@@ -41,35 +41,35 @@ public class FileWriterFormatsParityTests
     [Fact]
     public void LimsEthernetTxt_OptiPmd_MatchesSnapshot()
     {
-        var text = FileWriterImpl.LimsEthernetTxt(MakeOptiPmdSample(), alias: "DESTILA-1");
+        var text = SampleFormatters.LimsEthernetTxt(MakeOptiPmdSample(), alias: "DESTILA-1");
         SnapshotComparer.AssertMatchesTextSnapshot(text, "lims_ethernet_optipmd");
     }
 
     [Fact]
     public void LimsClassicText_OptiPmd_MatchesSnapshot()
     {
-        var text = FileWriterImpl.LimsClassicText(MakeOptiPmdSample(), delimiter: ";", eol: "", showKey: true, _showUnit: false);
+        var text = SampleFormatters.LimsClassicText(MakeOptiPmdSample(), delimiter: ";", eol: "", showKey: true, _showUnit: false);
         SnapshotComparer.AssertMatchesTextSnapshot(text, "lims_classic_optipmd");
     }
 
     [Fact]
     public void CurveCsv_OptiPmd_MatchesSnapshot()
     {
-        var text = FileWriterImpl.CurveCsv(MakeOptiPmdSample());
+        var text = SampleFormatters.CurveCsv(MakeOptiPmdSample());
         SnapshotComparer.AssertMatchesTextSnapshot(text, "curve_csv_optipmd");
     }
 
     [Fact]
     public void SampleAllCsv_OptiPmd_MatchesSnapshot()
     {
-        var text = FileWriterImpl.SampleAllCsv(MakeOptiPmdSample(), alias: "DESTILA-1");
+        var text = SampleFormatters.SampleAllCsv(MakeOptiPmdSample(), alias: "DESTILA-1");
         SnapshotComparer.AssertMatchesTextSnapshot(text, "sample_all_csv_optipmd");
     }
 
     [Fact]
     public void MasterRow_OptiPmd_MatchesSnapshot()
     {
-        var row = FileWriterImpl.MasterRow(MakeOptiPmdSample());
+        var row = SampleFormatters.MasterRow(MakeOptiPmdSample());
         SnapshotComparer.AssertMatchesTextSnapshot(row, "master_row_optipmd");
     }
 }
