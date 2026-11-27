@@ -27,9 +27,13 @@ export interface GeneralSettingsDTO {
   showAnalyzerSn: boolean;
   showSampleId: boolean;
   showStartTime: boolean;
-  dbDir: string | null;
-  recentDir: string | null;
   recentKeep: number;
+  // copias en archivo de mensajes no reconocidos que se conservan, por grupo (0 = sin límite)
+  unknownKeep: number;
+  // días que se conservan los archivos del histórico (0 = siempre)
+  historyKeepDays: number;
+  // un equipo figura en línea si dio señales de vida hace menos de estos segundos
+  onlineThresholdSeconds: number;
   selectedIp: string | null;
   autoStartServer: boolean;
   
