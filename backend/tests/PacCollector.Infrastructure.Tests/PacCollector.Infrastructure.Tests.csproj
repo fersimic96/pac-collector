@@ -28,6 +28,7 @@
 
   <ItemGroup>
     <Content Include="Fixtures\*.bin" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="Fixtures\*.xml" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 
 </Project>

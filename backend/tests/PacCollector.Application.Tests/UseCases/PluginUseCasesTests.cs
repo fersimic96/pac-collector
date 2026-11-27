@@ -153,11 +153,32 @@ public class ReloadAndEnablePluginUseCaseTests
     {
         var registry = Substitute.For<IPluginRegistry>();
         registry.AllPluginIds().Returns(new[] { "a" });
+        var store = new FakeConfigStore();
 
-        new SetPluginEnabledUseCase(registry).Execute("b", true).Should().BeFalse();
+        new SetPluginEnabledUseCase(registry, store).Execute("b", true).Should().BeFalse();
         registry.DidNotReceiveWithAnyArgs().SetEnabled(default!, default);
 
-        new SetPluginEnabledUseCase(registry).Execute("a", false).Should().BeTrue();
+        new SetPluginEnabledUseCase(registry, store).Execute("a", false).Should().BeTrue();
         registry.Received(1).SetEnabled("a", false);
+    }
+
+    [Fact]
+    public void DisabledPlugin_IsRemembered_AndRestoredAfterARestart()
+    {
+        var registry = Substitute.For<IPluginRegistry>();
+        registry.AllPluginIds().Returns(new[] { "a", "b" });
+        var store = new FakeConfigStore();
+
+        new SetPluginEnabledUseCase(registry, store).Execute("a", false);
+        new SetPluginEnabledUseCase(registry, store).Execute("a", false);   // dos veces no lo duplica
+        store.Snapshot().DisabledPlugins.Should().Equal("a");
+
+        // "reinicio": otro registro, la misma configuracion guardada
+        var afterRestart = Substitute.For<IPluginRegistry>();
+        new RestorePluginStateUseCase(afterRestart, store).Execute();
+        afterRestart.Received(1).SetEnabled("a", false);
+
+        new SetPluginEnabledUseCase(registry, store).Execute("a", true);
+        store.Snapshot().DisabledPlugins.Should().BeEmpty();
     }
 }

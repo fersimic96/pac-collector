@@ -61,7 +61,9 @@ public class SaveInstrumentUseCaseTests
 {
     private readonly IInstrumentRepository _repo = Substitute.For<IInstrumentRepository>();
 
-    private SaveInstrumentUseCase Sut() => new(_repo, TimeProvider.System);
+    private readonly IListenerControl _listeners = Substitute.For<IListenerControl>();
+
+    private SaveInstrumentUseCase Sut() => new(_repo, TimeProvider.System, _listeners);
 
     [Fact]
     public async Task NewSerial_WithType_CreatesTheInstrument()
@@ -111,6 +113,41 @@ public class SaveInstrumentUseCaseTests
     public async Task InvalidData_IsRejected(string serial, string type, string? connection)
     {
         var result = await Sut().ExecuteAsync(new SaveInstrumentInput(serial, AnalyzerType: type, Connection: connection));
+
+        result.Ok.Should().BeFalse();
+        await _repo.DidNotReceiveWithAnyArgs().SaveAsync(default!, default);
+    }
+
+    [Fact]
+    public async Task PollData_IsSaved_AndThePollIsRefreshed()
+    {
+        var result = await Sut().ExecuteAsync(new SaveInstrumentInput(
+            "15003", AnalyzerType: "OptiDist", Connection: "poll", Ip: "192.168.1.30",
+            PollPort: 8825, PollIntervalMs: 2000, PollReadResults: true));
+
+        result.Ok.Should().BeTrue();
+        result.Instrument!.PollReadResults.Should().BeTrue();
+        result.Instrument.PollIntervalMs.Should().Be(2000);
+        result.Instrument.LastIp.Should().Be("192.168.1.30");
+        _listeners.Received(1).RefreshPoll();
+    }
+
+    [Fact]
+    public async Task ReadResults_IsOffUnlessSomeoneTurnsItOn()
+    {
+        var result = await Sut().ExecuteAsync(new SaveInstrumentInput("15003", AnalyzerType: "OptiDist", Connection: "poll"));
+
+        result.Instrument!.PollReadResults.Should().BeFalse();
+    }
+
+    [Theory]
+    [InlineData(0, 1000)]
+    [InlineData(70000, 1000)]
+    [InlineData(8825, 50)]
+    public async Task PollData_OutOfRange_IsRejected(int port, int interval)
+    {
+        var result = await Sut().ExecuteAsync(new SaveInstrumentInput(
+            "15003", AnalyzerType: "OptiDist", PollPort: port, PollIntervalMs: interval));
 
         result.Ok.Should().BeFalse();
         await _repo.DidNotReceiveWithAnyArgs().SaveAsync(default!, default);

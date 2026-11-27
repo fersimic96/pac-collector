@@ -22,6 +22,7 @@ public class LimsConnectorTests
         public event EventHandler<AppConfig>? Changed { add { } remove { } }
         public AppConfig Snapshot() => _config.Clone();
         public void Replace(AppConfig newConfig) => throw new NotSupportedException();
+        public AppConfig Update(Action<AppConfig> change) => throw new NotSupportedException();
     }
 
     private static ushort FreeTcpPort()

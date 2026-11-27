@@ -119,6 +119,10 @@ public class UpdateConfigUseCaseTests
 
 public class SetInstrumentRouteUseCaseTests
 {
+    private readonly IInstrumentRepository _instruments = Substitute.For<IInstrumentRepository>();
+
+    private SetInstrumentRouteUseCase Route(FakeConfigStore store) => new(store, _instruments);
+
     private static FakeConfigStore StoreWithRoute()
     {
         var cfg = new AppConfig();
@@ -133,11 +137,11 @@ public class SetInstrumentRouteUseCaseTests
     }
 
     [Fact]
-    public void ChangingOnlyAlias_KeepsFormatDirAndTemplate()
+    public async Task ChangingOnlyAlias_KeepsFormatDirAndTemplate()
     {
         var store = StoreWithRoute();
 
-        var result = new SetInstrumentRouteUseCase(store).Execute(new SetInstrumentRouteInput("SN1", Alias: "PMD nuevo"));
+        var result = await Route(store).ExecuteAsync(new SetInstrumentRouteInput("SN1", Alias: "PMD nuevo"));
 
         result.Ok.Should().BeTrue();
         var route = store.Snapshot().InstrumentRoutes["SN1"];
@@ -148,11 +152,11 @@ public class SetInstrumentRouteUseCaseTests
     }
 
     [Fact]
-    public void RequestWithNoFields_ChangesNothing()
+    public async Task RequestWithNoFields_ChangesNothing()
     {
         var store = StoreWithRoute();
 
-        new SetInstrumentRouteUseCase(store).Execute(new SetInstrumentRouteInput("SN1")).Ok.Should().BeTrue();
+        (await Route(store).ExecuteAsync(new SetInstrumentRouteInput("SN1"))).Ok.Should().BeTrue();
 
         var route = store.Snapshot().InstrumentRoutes["SN1"];
         route.HotFolderFormat.Should().Be(HotFolderFormat.CsvAll);
@@ -161,11 +165,11 @@ public class SetInstrumentRouteUseCaseTests
     }
 
     [Fact]
-    public void EmptyText_ClearsThatField()
+    public async Task EmptyText_ClearsThatField()
     {
         var store = StoreWithRoute();
 
-        new SetInstrumentRouteUseCase(store).Execute(new SetInstrumentRouteInput("SN1", HotFolderDir: "", HotFolderFormat: ""));
+        await Route(store).ExecuteAsync(new SetInstrumentRouteInput("SN1", HotFolderDir: "", HotFolderFormat: ""));
 
         var route = store.Snapshot().InstrumentRoutes["SN1"];
         route.HotFolderDir.Should().BeNull();
@@ -174,11 +178,11 @@ public class SetInstrumentRouteUseCaseTests
     }
 
     [Fact]
-    public void NewSerial_CreatesRoute()
+    public async Task NewSerial_CreatesRoute()
     {
         var store = new FakeConfigStore();
 
-        new SetInstrumentRouteUseCase(store).Execute(
+        await Route(store).ExecuteAsync(
             new SetInstrumentRouteInput("SN9", HotFolderFormat: "lims_ethernet", HotFolderDir: @"D:\salida"));
 
         var route = store.Snapshot().InstrumentRoutes["SN9"];
@@ -191,24 +195,38 @@ public class SetInstrumentRouteUseCaseTests
     [InlineData(@"c:\windows\System32")]
     [InlineData(@"C:\")]
     [InlineData(@"D:\datos\..\..\Windows")]
-    public void UnsafeFolder_IsRejectedAndNothingIsSaved(string dir)
+    public async Task UnsafeFolder_IsRejectedAndNothingIsSaved(string dir)
     {
         var store = StoreWithRoute();
 
-        var result = new SetInstrumentRouteUseCase(store).Execute(new SetInstrumentRouteInput("SN1", HotFolderDir: dir));
+        var result = await Route(store).ExecuteAsync(new SetInstrumentRouteInput("SN1", HotFolderDir: dir));
 
         result.Ok.Should().BeFalse();
         store.ReplaceCount.Should().Be(0);
     }
 
     [Fact]
-    public void UnknownFormat_IsRejected()
+    public async Task UnknownFormat_IsRejected()
     {
         var store = StoreWithRoute();
 
-        var result = new SetInstrumentRouteUseCase(store).Execute(new SetInstrumentRouteInput("SN1", HotFolderFormat: "xml"));
+        var result = await Route(store).ExecuteAsync(new SetInstrumentRouteInput("SN1", HotFolderFormat: "xml"));
 
         result.Ok.Should().BeFalse();
         store.ReplaceCount.Should().Be(0);
+    }
+
+    [Fact]
+    public async Task AliasOfAnInstrumentInTheCatalog_GoesToTheCatalog_NotToTheRoute()
+    {
+        var store = StoreWithRoute();
+        var known = PacCollector.Domain.Entities.Instrument.NewDiscovered(
+            PacCollector.Domain.ValueObjects.AnalyzerSerial.Create("SN1"), "OptiPMD", null, DateTimeOffset.UtcNow);
+        _instruments.FindBySerialAsync("SN1", Arg.Any<CancellationToken>()).Returns(known);
+
+        await Route(store).ExecuteAsync(new SetInstrumentRouteInput("SN1", Alias: "PMD nuevo"));
+
+        await _instruments.Received(1).UpdateAliasAsync("SN1", "PMD nuevo", Arg.Any<CancellationToken>());
+        store.Snapshot().InstrumentRoutes["SN1"].Alias.Should().BeNull("hay un solo alias por equipo: el del catalogo");
     }
 }
