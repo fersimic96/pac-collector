@@ -9,7 +9,8 @@ export interface SamplePage {
 }
 
 export interface ISampleRepository {
-  listPaginated(filters: SampleFiltersInputDTO, offset: number, limit: number): Promise<SamplePage>;
+  // signal permite cancelar el pedido si sale uno más nuevo
+  listPaginated(filters: SampleFiltersInputDTO, offset: number, limit: number, signal?: AbortSignal): Promise<SamplePage>;
   // null si no existe una muestra con ese identificador
-  getByUuid(uuid: string): Promise<SampleOutputDTO | null>;
+  getByUuid(uuid: string, signal?: AbortSignal): Promise<SampleOutputDTO | null>;
 }

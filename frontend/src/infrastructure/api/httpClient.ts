@@ -17,7 +17,9 @@ export class ApiError extends Error {
   ) {
     super(
       status === 0
-        ? `No se pudo conectar con el backend (${method} ${path})`
+        ? errors.length > 0
+          ? errors.join("; ")
+          : `No se pudo conectar con el backend (${method} ${path})`
         : errors.length > 0
           ? errors.join("; ")
           : `El backend respondió ${status} (${method} ${path})`,
@@ -49,18 +51,49 @@ function readErrors(body: unknown): string[] {
   return [];
 }
 
+// cuánto se espera una respuesta antes de darla por perdida
+export const REQUEST_TIMEOUT_MS = 20_000;
+
+export interface RequestOptions {
+  // para cancelar el pedido desde afuera (salió uno más nuevo, se cerró la pantalla)
+  signal?: AbortSignal;
+  timeoutMs?: number;
+}
+
 // hace un pedido y devuelve el cuerpo de la respuesta ya interpretado.
 // Para respuestas sin cuerpo (204) devuelve undefined.
-export async function request<T>(method: Method, path: string, body?: unknown): Promise<T> {
+//
+// Todo pedido tiene un tiempo límite: antes, si el backend no contestaba, la
+// pantalla quedaba esperando para siempre.
+export async function request<T>(method: Method, path: string, body?: unknown, options: RequestOptions = {}): Promise<T> {
+  const timeoutMs = options.timeoutMs ?? REQUEST_TIMEOUT_MS;
+  const controller = new AbortController();
+  let timedOut = false;
+  const timer = setTimeout(() => {
+    timedOut = true;
+    controller.abort();
+  }, timeoutMs);
+  const onOuterAbort = () => controller.abort();
+  if (options.signal?.aborted) controller.abort();
+  options.signal?.addEventListener("abort", onOuterAbort);
+
   let res: Response;
   try {
     res = await fetch(`${apiBaseUrl()}${path}`, {
       method,
       headers: body !== undefined ? { "Content-Type": "application/json" } : undefined,
       body: body !== undefined ? JSON.stringify(body) : undefined,
+      signal: controller.signal,
     });
   } catch {
+    // cancelado desde afuera: no es un error para mostrar
+    if (options.signal?.aborted) throw new DOMException("pedido cancelado", "AbortError");
+    if (timedOut)
+      throw new ApiError(0, method, path, [`El backend no respondió en ${Math.round(timeoutMs / 1000)} segundos (${method} ${path})`]);
     throw new ApiError(0, method, path, []);
+  } finally {
+    clearTimeout(timer);
+    options.signal?.removeEventListener("abort", onOuterAbort);
   }
 
   const isJson = (res.headers.get("content-type") ?? "").includes("application/json");
