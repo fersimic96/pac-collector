@@ -1,302 +1,343 @@
-// ══════════════════════════════════════════════════════════════════════════════
-// ★★ SampleProcessingService — EL CORAZÓN DEL SISTEMA ★★
-// Acá se juntan TODAS las piezas. Es el "pipeline" que convierte un mensaje crudo
-// del equipo en una muestra guardada. Fijate que NO importa nada de red ni de disco
-// directamente: trabaja SOLO con interfaces del Domain. No sabe si los datos vienen
-// por TCP o si se guardan en JSON o SQLite — solo orquesta.
-//
-// El pipeline (ProcessRawMessageAsync) hace 6 pasos:
-//   1. decodificar bytes → texto → JSON, sacar el AnalyzerType
-//   2. buscar el plugin de ese tipo de equipo (si no hay → cuarentena y salir)
-//   3. el plugin parsea el mensaje → objeto Sample
-//   4. upsert del instrumento (nuevo → evento "descubierto")
-//   5. deduplicación (¿ya teníamos esta muestra? → salir)
-//   6. persistir en 3 pasos + emitir evento "SampleReceived"
-// ══════════════════════════════════════════════════════════════════════════════
-// LEYENDA:  [C#] = palabra del lenguaje   [.NET] = de Microsoft   [NUESTRO] = nuestro
-// ══════════════════════════════════════════════════════════════════════════════
-using System.Text;          // [.NET] Encoding (bytes ↔ texto), StringBuilder
-using System.Text.Json;     // [.NET] JsonDocument (parsear JSON)
-using PacCollector.Domain.Entities;      // [NUESTRO] Sample, Instrument
-using PacCollector.Domain.Errors;        // [NUESTRO] DomainException
-using PacCollector.Domain.Ports;         // [NUESTRO] las interfaces + DomainEvent
-using PacCollector.Domain.ValueObjects;  // [NUESTRO] AnalyzerSerial
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.Json;
+using PacCollector.Domain.Entities;
+using PacCollector.Domain.Errors;
+using PacCollector.Domain.Ports;
+using PacCollector.Domain.ValueObjects;
 
 namespace PacCollector.Application.Services;
 
+// El camino que sigue cada mensaje que llega de un equipo, por red o por impresion.
+//
+// Orden, siempre el mismo:
+//   1) guardar el mensaje original tal como llego        -> desde aca no se pierde
+//   2) buscar quien lo sabe interpretar (el plugin)
+//   3) interpretarlo: sale una muestra
+//   4) anotar el equipo en el catalogo; si esta deshabilitado, cortar
+//   5) ver si la muestra ya estaba guardada (repetida)
+//   6) guardar la muestra en la base                     -> recien aca se le confirma al equipo
+//   7) escribir los archivos de exportacion
+//   8) avisar a la pantalla
+//
+// Que se le responde al equipo (lo decide quien llama, segun como termina esto):
+//   - devuelve true o false sin error -> "recibido". El mensaje esta guardado.
+//   - lanza una excepcion             -> "rechazado". O no se pudo guardar el
+//     mensaje, o el plugin no lo pudo interpretar, o no se pudo guardar la muestra.
+//
+// Si falla el paso 7, la muestra ya esta guardada: se anota que la exportacion
+// quedo pendiente y se reintenta despues. No se rechaza al equipo por eso.
 public sealed class SampleProcessingService
 {
-    // ─── LAS 5 DEPENDENCIAS (todas son INTERFACES del Domain) ─────────────────
-    // Este service no crea ninguna de estas: se las inyecta el DI container.
-    // Y como son interfaces, no sabe qué implementación real hay detrás.
-    private readonly IPluginRegistry _plugins;         // [NUESTRO] dónde buscar el parser del equipo
-    private readonly ISampleRepository _samples;       // [NUESTRO] dónde guardar/consultar muestras
-    private readonly IInstrumentRepository _instruments;// [NUESTRO] dónde guardar/consultar equipos
-    private readonly IFileWriter _files;               // [NUESTRO] cómo escribir los archivos de salida
-    private readonly IEventBus _events;                // [NUESTRO] dónde publicar los eventos
+    private readonly IPluginRegistry _plugins;
+    private readonly ISampleRepository _samples;
+    private readonly IInstrumentRepository _instruments;
+    private readonly IRawMessageStore _rawMessages;
+    private readonly IFileWriter _files;
+    private readonly IEventBus _events;
+    private readonly TimeProvider _time;
 
-    // ─── CONSTRUCTOR ──────────────────────────────────────────────────────────
-    // Recibe las 5 dependencias y las guarda. El DI container arma esta lista solo,
-    // porque todas fueron registradas en Program.cs (PASO 5).
     public SampleProcessingService(
         IPluginRegistry plugins,
         ISampleRepository samples,
         IInstrumentRepository instruments,
+        IRawMessageStore rawMessages,
         IFileWriter files,
-        IEventBus events)
+        IEventBus events,
+        TimeProvider time)
     {
         _plugins = plugins;
         _samples = samples;
         _instruments = instruments;
+        _rawMessages = rawMessages;
         _files = files;
         _events = events;
+        _time = time;
     }
 
-    // ══ EL PIPELINE PRINCIPAL (muestras que llegan por TCP LIMS) ══════════════
-    // Task<bool> [.NET] = devuelve true si guardó la muestra, false si la descartó.
-    public async Task<bool> ProcessRawMessageAsync(
-        ReadOnlyMemory<byte> raw,          // los bytes crudos del equipo
-        string? sourceIp,                  // de qué IP vinieron
-        CancellationToken ct = default)    // señal de cancelación
-    {
-        var now = DateTimeOffset.UtcNow;   // [.NET] el momento de recepción, en UTC
+    public Task<bool> ProcessRawMessageAsync(ReadOnlyMemory<byte> raw, string? sourceIp, CancellationToken ct = default)
+        => ProcessAsync(RawMessageChannel.Lims, raw, sourceIp, ct);
 
-        // ── PASO 1: bytes → texto UTF-8 (envuelto en try por si los bytes son basura) ──
-        string? rawText = null;
-        try { rawText = Encoding.UTF8.GetString(raw.Span); }   // Encoding.UTF8.GetString [.NET]
-        catch { rawText = null; }                              // si no es UTF-8 válido → null
+    public Task<bool> ProcessPrintMessageAsync(ReadOnlyMemory<byte> raw, string? sourceIp, CancellationToken ct = default)
+        => ProcessAsync(RawMessageChannel.Print, raw, sourceIp, ct);
 
-        // ── PASO 1b: texto → JSON, y sacar el campo "AnalyzerType" ──
-        string? analyzerType = null;
-        JsonDocument? parsed = null;                           // JsonDocument [.NET] = un JSON parseado
-        if (rawText is not null)                               // "is not null" [C#] = "si NO es null"
-        {
-            try
-            {
-                parsed = JsonDocument.Parse(rawText);          // JsonDocument.Parse [.NET] — puede tirar si no es JSON
-                if (parsed.RootElement.TryGetProperty("AnalyzerType", out var t) && t.ValueKind == JsonValueKind.String)
-                    // └─ TryGetProperty [.NET] = "¿existe el campo AnalyzerType? si sí, dámelo en 't'"
-                    analyzerType = t.GetString()?.Trim();      // GetString [.NET] + Trim [.NET] (saca espacios)
-            }
-            catch { parsed = null; }                           // si no era JSON → null
-        }
-
-        // ── PASO 2: buscar el plugin para ese tipo de equipo ──
-        var plugin = analyzerType is null ? null : _plugins.FindForType(analyzerType);
-        // └─ el "? :" es el operador ternario. Si analyzerType es null → plugin null; si no → buscarlo.
-        //    FindForType [NUESTRO] = busca en el registry un parser que soporte ese AnalyzerType.
-
-        // ── PASO 2b: si no hay tipo o no hay plugin → CUARENTENA y salir ──
-        if (analyzerType is null || plugin is null)            // || [C#] = "O"
-        {
-            // armar el motivo del descarte (para el log/evento)
-            var reason = analyzerType is null
-                ? (rawText is null ? "invalid UTF-8 in payload"      // no se pudo decodificar
-                    : parsed is null ? "invalid JSON"                // no era JSON
-                    : "missing AnalyzerType field")                  // JSON ok pero sin AnalyzerType
-                : $"no plugin registered for AnalyzerType '{analyzerType}'";  // tipo desconocido
-            var saved = await _files.WriteUnknownPayloadAsync(raw, analyzerType, sourceIp, reason, now, ct);
-            // └─ WriteUnknownPayloadAsync [NUESTRO] = guarda el payload sospechoso en la carpeta unknown/
-            _events.Publish(new DomainEvent.UnknownPayloadReceived(   // avisa al frontend
-                AnalyzerType: analyzerType,
-                SourceIp: sourceIp,
-                Bytes: (ulong)raw.Length,       // (ulong) [C#] = convertir el largo a entero grande
-                Reason: reason,
-                SavedPath: saved.Path));
-            parsed?.Dispose();                  // ?.Dispose() [C#/.NET] = "si parsed no es null, liberalo"
-            return false;                       // descartada
-        }
-        parsed?.Dispose();                      // ya no necesitamos el JSON crudo
-
-        // ── PASO 3: el plugin convierte el mensaje en un objeto Sample ──
-        Sample sample;
-        try
-        {
-            sample = plugin.ParseMessage(raw, sourceIp, now);   // ParseMessage [NUESTRO] — lógica específica del equipo
-        }
-        catch (DomainException e)               // DomainException [NUESTRO] = error de negocio
-        {
-            _events.Publish(new DomainEvent.PluginParseFailed(analyzerType, e.Message));
-            throw;                              // throw [C#] = relanza el error hacia arriba (el TcpServer lo maneja)
-        }
-
-        // si el equipo no mandó un id de muestra → generamos uno determinístico
-        if (string.IsNullOrWhiteSpace(sample.SampleIdentifier))     // string.IsNullOrWhiteSpace [.NET]
-            sample.SampleIdentifier = SynthesizeSampleId(sample);  // SynthesizeSampleId [NUESTRO] (abajo)
-
-        // ── PASO 4: registrar/actualizar el equipo que mandó la muestra ──
-        await UpsertInstrumentAsync(sample, analyzerType, sourceIp, now, ct);  // [NUESTRO] (abajo)
-
-        // ── PASO 5: DEDUPLICACIÓN — ¿ya teníamos esta muestra? ──
-        if (await _samples.ExistsForRunAsync(sample.Serial.AsString, sample.SampleIdentifier, sample.StartAt, ct))
-        {
-            // └─ ExistsForRunAsync [NUESTRO] = ¿existe una muestra con este serial+id+inicio?
-            //    Necesario porque si el equipo no recibe respuesta, REINTENTA y mandaría duplicados.
-            _events.Publish(new DomainEvent.SampleDuplicateSkipped(
-                Serial: sample.Serial.AsString,
-                SampleIdentifier: sample.SampleIdentifier));
-            return false;                       // duplicada → no la guardamos de nuevo
-        }
-
-        // ── PASO 6: PERSISTIR en 3 pasos (cada uno con su manejo de error) ──
-        await RunPersistStepAsync("save_sample", sample,
-            () => _samples.SaveReceivedSampleAsync(sample, ct));           // a) guardar la muestra (en RAM)
-        await RunPersistStepAsync("increment_sample_count", sample,
-            () => _instruments.IncrementSampleCountAsync(sample.Serial.AsString, ct));  // b) +1 al contador del equipo
-        await RunPersistStepAsync("write_artifacts", sample,
-            () => _files.WriteSampleArtifactsAsync(sample, ct));           // c) escribir los archivos (JSON, TXT, CSV)
-        // └─ el "() => ..." [C#] es una lambda: "la tarea a ejecutar". RunPersistStepAsync la corre
-        //    y si falla, emite PersistenceFailed indicando en qué paso.
-
-        // ── FINAL: avisar al mundo que llegó una muestra nueva ──
-        _events.Publish(new DomainEvent.SampleReceived(   // el frontend escucha esto y la muestra aparece en vivo
-            Uuid: sample.Uuid,
-            Serial: sample.Serial.AsString,
-            SampleIdentifier: sample.SampleIdentifier,
-            Ibp: sample.Ibp,
-            Fbp: sample.Fbp));
-
-        return true;                            // guardada con éxito
-    }
-
-    // ══ PIPELINE GEMELO (muestras que llegan por IMPRESIÓN, TCP :631) ═════════
-    // Es CASI IDÉNTICO al de arriba. Única diferencia: en vez de parsear JSON y buscar
-    // el plugin por AnalyzerType, "olfatea" los bytes crudos (FindForPrint) porque los
-    // reportes de impresión no traen un campo AnalyzerType claro. Del PASO 4 en adelante
-    // (upsert, dedup, persistir, evento) es exactamente lo mismo.
-    public async Task<bool> ProcessPrintMessageAsync(
+    private async Task<bool> ProcessAsync(
+        RawMessageChannel channel,
         ReadOnlyMemory<byte> raw,
         string? sourceIp,
-        CancellationToken ct = default)
+        CancellationToken ct)
     {
-        var now = DateTimeOffset.UtcNow;
+        var now = _time.GetUtcNow();
+        var contentHash = Convert.ToHexStringLower(SHA256.HashData(raw.Span));
 
-        var plugin = _plugins.FindForPrint(raw);   // FindForPrint [NUESTRO] = olfatea los bytes para elegir el parser
-        if (plugin is null)
-        {
-            const string reason = "no print plugin matched";
-            var saved = await _files.WriteUnknownPayloadAsync(raw, null, sourceIp, reason, now, ct);
-            _events.Publish(new DomainEvent.UnknownPayloadReceived(
-                AnalyzerType: null,
-                SourceIp: sourceIp,
-                Bytes: (ulong)raw.Length,
-                Reason: reason,
-                SavedPath: saved.Path));
-            return false;
-        }
+        // 1) el mensaje original, antes que nada
+        var rawId = await _rawMessages.StoreAsync(channel, raw, contentHash, sourceIp, now, ct);
 
+        // 2) quien lo interpreta, y 3) interpretar
         Sample sample;
-        try
+        string? analyzerType;
+        if (channel == RawMessageChannel.Lims)
         {
-            sample = plugin.ParsePrintMessage(raw, sourceIp, now);
+            var (interpreter, type, unknownReason) = FindLimsInterpreter(raw);
+            analyzerType = type;
+            if (interpreter is null)
+            {
+                await HandleUnknownAsync(rawId, raw, analyzerType, sourceIp, unknownReason!, now, ct);
+                return false;
+            }
+            try
+            {
+                sample = interpreter.ParseMessage(raw, sourceIp, now);
+            }
+            catch (DomainException e)
+            {
+                await ParseFailedAsync(rawId, analyzerType ?? "lims", e, ct);
+                throw;
+            }
         }
-        catch (DomainException e)
+        else
         {
-            _events.Publish(new DomainEvent.PluginParseFailed("print", e.Message));
-            throw;
+            analyzerType = null;
+            var candidates = _plugins.FindPrintCandidates(raw);
+            if (candidates.Count == 0)
+            {
+                await HandleUnknownAsync(rawId, raw, null, sourceIp, "no print plugin matched", now, ct);
+                return false;
+            }
+            sample = await ParseWithFirstThatWorksAsync(rawId, candidates, raw, sourceIp, now, ct);
         }
 
-        var analyzerType = sample.AnalyzerType;
-
+        analyzerType ??= sample.AnalyzerType;
+        sample.ContentHash = contentHash;
         if (string.IsNullOrWhiteSpace(sample.SampleIdentifier))
             sample.SampleIdentifier = SynthesizeSampleId(sample);
 
-        await UpsertInstrumentAsync(sample, analyzerType, sourceIp, now, ct);
+        var serial = sample.Serial.AsString;
 
-        if (await _samples.ExistsForRunAsync(sample.Serial.AsString, sample.SampleIdentifier, sample.StartAt, ct))
+        // 4) catalogo
+        var enabled = await RegisterContactAsync(sample, analyzerType, channel, sourceIp, now, ct);
+        if (!enabled)
         {
-            _events.Publish(new DomainEvent.SampleDuplicateSkipped(
-                Serial: sample.Serial.AsString,
-                SampleIdentifier: sample.SampleIdentifier));
+            await _rawMessages.MarkAsync(rawId, RawMessageStatus.InstrumentDisabled,
+                $"el equipo {serial} esta deshabilitado en el catalogo", ct: ct);
             return false;
         }
 
-        await RunPersistStepAsync("save_sample[print]", sample,
-            () => _samples.SaveReceivedSampleAsync(sample, ct));
-        await RunPersistStepAsync("increment_sample_count[print]", sample,
-            () => _instruments.IncrementSampleCountAsync(sample.Serial.AsString, ct));
-        await RunPersistStepAsync("write_artifacts[print]", sample,
-            () => _files.WriteSampleArtifactsAsync(sample, ct));
+        // 5) repetida
+        if (await IsDuplicateAsync(sample, ct))
+        {
+            await _rawMessages.MarkAsync(rawId, RawMessageStatus.Duplicate, ct: ct);
+            _events.Publish(new DomainEvent.SampleDuplicateSkipped(serial, sample.SampleIdentifier));
+            return false;
+        }
 
+        // 6) guardar la muestra
+        try
+        {
+            await _samples.SaveReceivedSampleAsync(sample, ct);
+        }
+        catch (Exception e) when (e is not OperationCanceledException)
+        {
+            await TryMarkAsync(rawId, RawMessageStatus.SaveFailed, e.Message);
+            _events.Publish(new DomainEvent.PersistenceFailed("save_sample", serial, sample.SampleIdentifier, e.Message));
+            throw;
+        }
+
+        // de aca en mas la muestra esta guardada: nada de lo que siga puede hacer
+        // que se le responda "rechazado" al equipo
+        await TryAsync("mark_raw_processed", sample,
+            () => _rawMessages.MarkAsync(rawId, RawMessageStatus.Processed, sampleUuid: sample.Uuid));
+        await TryAsync("increment_sample_count", sample,
+            () => _instruments.IncrementSampleCountAsync(serial));
+
+        // 7) exportar
+        await ExportAsync(sample, ct);
+
+        // 8) avisar
         _events.Publish(new DomainEvent.SampleReceived(
             Uuid: sample.Uuid,
-            Serial: sample.Serial.AsString,
+            Serial: serial,
             SampleIdentifier: sample.SampleIdentifier,
             Ibp: sample.Ibp,
             Fbp: sample.Fbp));
-
         return true;
     }
 
-    // ─── HELPER: registrar o actualizar el equipo (el PASO 4) ─────────────────
-    // private [C#] = solo se usa adentro de esta clase.
-    private async Task UpsertInstrumentAsync(
-        Sample sample,
-        string analyzerType,
+    // escribe los archivos de exportacion de una muestra ya guardada y anota como
+    // termino. Devuelve true si quedaron escritos. No lanza excepciones.
+    public async Task<bool> ExportAsync(Sample sample, CancellationToken ct = default)
+    {
+        try
+        {
+            await _files.WriteSampleArtifactsAsync(sample, ct);
+        }
+        catch (Exception e) when (e is not OutOfMemoryException)
+        {
+            await TryAsync("mark_export_failed", sample, () => _samples.MarkExportFailedAsync(sample.Uuid, e.Message));
+            _events.Publish(new DomainEvent.PersistenceFailed(
+                "write_artifacts", sample.Serial.AsString, sample.SampleIdentifier, e.Message));
+            return false;
+        }
+
+        await TryAsync("mark_exported", sample, () => _samples.MarkExportedAsync(sample.Uuid));
+        return true;
+    }
+
+    // varios interpretes de impresion pueden reconocer el mismo informe: se prueba
+    // cada uno en orden y se usa el primero que lo interpreta. Si ninguno puede,
+    // se rechaza con el motivo del ultimo.
+    private async Task<Sample> ParseWithFirstThatWorksAsync(
+        long rawId,
+        IReadOnlyList<IPrintInterpreter> candidates,
+        ReadOnlyMemory<byte> raw,
         string? sourceIp,
         DateTimeOffset now,
         CancellationToken ct)
     {
-        var existing = await _instruments.FindBySerialAsync(sample.Serial.AsString, ct);
-        // └─ FindBySerialAsync [NUESTRO] = buscar el equipo por su nro de serie. Devuelve null si no existe.
-        Instrument instrument;                    // Instrument [NUESTRO] = la entidad equipo
-        if (existing is not null)                 // ¿ya lo conocíamos?
+        DomainException? last = null;
+        foreach (var candidate in candidates)
         {
-            existing.Touch(sourceIp, now);        // Touch [NUESTRO] = actualiza su última IP y hora
-            instrument = existing;
+            try
+            {
+                return candidate.ParsePrintMessage(raw, sourceIp, now);
+            }
+            catch (DomainException e)
+            {
+                last = e;
+            }
         }
-        else                                      // equipo NUEVO
-        {
-            instrument = Instrument.NewDiscovered(   // NewDiscovered [NUESTRO] = crea un equipo nuevo
-                AnalyzerSerial.Create(sample.Serial.AsString),   // AnalyzerSerial.Create [NUESTRO] valida el serial
-                analyzerType,
-                sourceIp,
-                now);
-            _events.Publish(new DomainEvent.InstrumentDiscovered(   // avisa "¡equipo nuevo!"
-                Serial: sample.Serial.AsString,
-                AnalyzerType: analyzerType,
-                Ip: sourceIp));
-        }
-        await _instruments.UpsertOnContactAsync(instrument, ct);   // guarda (crea o actualiza) en instruments.json
+        await ParseFailedAsync(rawId, "print", last!, ct);
+        throw last!;
     }
 
-    // ─── HELPER: ejecutar un paso de guardado con manejo de error ─────────────
-    // Func<Task> [.NET] = "una función que devuelve un Task" — o sea, la tarea a ejecutar.
-    // Recibe el nombre del paso (para el evento de error) y la tarea, la corre, y si falla
-    // emite PersistenceFailed diciendo EN QUÉ paso falló. Después relanza el error.
-    private async Task RunPersistStepAsync(string stage, Sample sample, Func<Task> step)
+    private async Task ParseFailedAsync(long rawId, string analyzerType, DomainException e, CancellationToken ct)
+    {
+        await _rawMessages.MarkAsync(rawId, RawMessageStatus.ParseFailed, e.Message, ct: ct);
+        _events.Publish(new DomainEvent.PluginParseFailed(analyzerType, e.Message));
+    }
+
+    private (IMessageInterpreter? Interpreter, string? AnalyzerType, string? Reason) FindLimsInterpreter(ReadOnlyMemory<byte> raw)
+    {
+        var text = MessageText.Decode(raw.Span);
+
+        string? analyzerType;
+        try
+        {
+            using var doc = JsonDocument.Parse(text);
+            analyzerType = doc.RootElement.ValueKind == JsonValueKind.Object
+                && doc.RootElement.TryGetProperty("AnalyzerType", out var t)
+                && t.ValueKind == JsonValueKind.String
+                    ? t.GetString()?.Trim()
+                    : null;
+        }
+        catch (JsonException) { return (null, null, "invalid JSON"); }
+
+        if (string.IsNullOrEmpty(analyzerType))
+            return (null, null, "missing AnalyzerType field");
+
+        var interpreter = _plugins.FindForType(analyzerType);
+        return interpreter is null
+            ? (null, analyzerType, $"no plugin registered for AnalyzerType '{analyzerType}'")
+            : (interpreter, analyzerType, null);
+    }
+
+    private async Task HandleUnknownAsync(
+        long rawId,
+        ReadOnlyMemory<byte> raw,
+        string? analyzerType,
+        string? sourceIp,
+        string reason,
+        DateTimeOffset now,
+        CancellationToken ct)
+    {
+        await _rawMessages.MarkAsync(rawId, RawMessageStatus.Unknown, reason, ct: ct);
+
+        // ademas se deja una copia como archivo, para quien revise la carpeta a mano.
+        // Si esa copia falla no importa: el mensaje ya esta en la base.
+        var savedPath = string.Empty;
+        try
+        {
+            savedPath = (await _files.WriteUnknownPayloadAsync(raw, analyzerType, sourceIp, reason, now, ct)).Path;
+        }
+        catch (Exception e) when (e is not OutOfMemoryException and not OperationCanceledException)
+        {
+            _events.Publish(new DomainEvent.PersistenceFailed("write_unknown_payload", null, null, e.Message));
+        }
+
+        _events.Publish(new DomainEvent.UnknownPayloadReceived(
+            AnalyzerType: analyzerType,
+            SourceIp: sourceIp,
+            Bytes: (ulong)raw.Length,
+            Reason: reason,
+            SavedPath: savedPath));
+    }
+
+    // anota el contacto en el catalogo (lo crea si es nuevo) y devuelve si el
+    // equipo esta habilitado
+    private async Task<bool> RegisterContactAsync(
+        Sample sample,
+        string analyzerType,
+        RawMessageChannel channel,
+        string? sourceIp,
+        DateTimeOffset now,
+        CancellationToken ct)
+    {
+        var serial = sample.Serial.AsString;
+        var existing = await _instruments.FindBySerialAsync(serial, ct);
+        if (existing is not null)
+        {
+            existing.Touch(sourceIp, now);
+            await _instruments.UpsertOnContactAsync(existing, ct);
+            return existing.Enabled;
+        }
+
+        var discovered = Instrument.NewDiscovered(AnalyzerSerial.Create(serial), analyzerType, sourceIp, now);
+        discovered.Connection = channel == RawMessageChannel.Print
+            ? InstrumentConnection.Print
+            : InstrumentConnection.LimsEthernet;
+        await _instruments.UpsertOnContactAsync(discovered, ct);
+        _events.Publish(new DomainEvent.InstrumentDiscovered(serial, analyzerType, sourceIp));
+        return true;
+    }
+
+    // una muestra es repetida si ya hay una del mismo equipo nacida de un mensaje
+    // identico, o del mismo ensayo (mismo identificador y misma hora de inicio).
+    // Si el equipo no informa la hora de inicio, solo vale la primera regla: dos
+    // ensayos distintos con el mismo identificador no se confunden.
+    private async Task<bool> IsDuplicateAsync(Sample sample, CancellationToken ct)
+    {
+        var serial = sample.Serial.AsString;
+        if (await _samples.ExistsWithContentAsync(serial, sample.ContentHash, ct)) return true;
+        return sample.StartAt is { } startAt
+            && await _samples.ExistsForRunAsync(serial, sample.SampleIdentifier, startAt, ct);
+    }
+
+    private async Task TryMarkAsync(long rawId, RawMessageStatus status, string reason)
+    {
+        try { await _rawMessages.MarkAsync(rawId, status, reason); }
+        catch (Exception e) when (e is not OutOfMemoryException) { /* el mensaje queda como "received" */ }
+    }
+
+    // pasos posteriores al guardado: si fallan se avisa, pero no se corta el camino
+    private async Task TryAsync(string stage, Sample sample, Func<Task> step)
     {
         try
         {
-            await step();                         // ejecuta la tarea (guardar, incrementar, escribir)
+            await step();
         }
-        catch (Exception e)                       // Exception [.NET] = cualquier error
+        catch (Exception e) when (e is not OutOfMemoryException)
         {
             _events.Publish(new DomainEvent.PersistenceFailed(
-                Stage: stage,                     // en qué paso reventó
-                Serial: sample.Serial.AsString,
-                SampleIdentifier: sample.SampleIdentifier,
-                Reason: e.Message));
-            throw;                                // relanza → el equipo reintentará
+                stage, sample.Serial.AsString, sample.SampleIdentifier, e.Message));
         }
     }
 
-    // ─── HELPER: generar un id cuando el equipo no manda uno ──────────────────
-    // static [C#] = no usa las dependencias del objeto (es una función "pura").
-    // Arma un id DETERMINÍSTICO (mismo input → mismo id) para que un reintento no
-    // genere un id distinto y termine duplicando la muestra.
+    // identificador para una muestra que llego sin uno. Sale del contenido del
+    // mensaje, asi que el mismo mensaje da siempre el mismo identificador.
     private static string SynthesizeSampleId(Sample sample)
     {
-        var seed = new StringBuilder();           // StringBuilder [.NET] = arma texto eficientemente
-        seed.Append(sample.Serial.AsString);      // serial +
-        seed.Append('|');
-        seed.Append(sample.StartAt?.ToUnixTimeMilliseconds() ?? 0);   // hora de inicio (o 0 si no hay) +
-        seed.Append('|');
-        seed.Append(sample.ReceivedAt.ToUnixTimeMilliseconds());      // hora de recepción
-        var hash = (ulong)seed.ToString().GetHashCode();              // GetHashCode [.NET] = número a partir del texto
-        var token = hash.ToString("x");                              // "x" = a hexadecimal
-        return $"auto-{token[..Math.Min(token.Length, 10)]}";
-        // └─ token[..N] [C#] = "los primeros N caracteres"  .  Math.Min [.NET] = el menor de dos números
-        //    resultado: algo como "auto-3f9a2b1c04"
+        var seed = $"{sample.Serial.AsString}|{sample.StartAt?.ToUnixTimeMilliseconds() ?? 0}|{sample.ContentHash}";
+        var hash = Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(seed)));
+        return $"auto-{hash[..10]}";
     }
 }
