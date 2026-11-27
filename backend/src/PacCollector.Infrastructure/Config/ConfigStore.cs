@@ -1,9 +1,11 @@
 using System.Text.Json;
+using PacCollector.Domain.Config;
+using PacCollector.Domain.Ports;
 
 namespace PacCollector.Infrastructure.Config;
 
 // carga settings.json al arrancar, atomic write con tmp + rename + fsync
-public sealed class ConfigStore
+public sealed class ConfigStore : IConfigStore
 {
     private readonly string _path;
     private readonly object _lock = new();
