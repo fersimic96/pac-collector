@@ -78,7 +78,16 @@ public sealed class SampleProcessingService
         var contentHash = Convert.ToHexStringLower(SHA256.HashData(raw.Span));
 
         // 1) el mensaje original, antes que nada
-        var rawId = await _rawMessages.StoreAsync(channel, raw, contentHash, sourceIp, now, ct);
+        long rawId;
+        try
+        {
+            rawId = await _rawMessages.StoreAsync(channel, raw, contentHash, sourceIp, now, ct);
+        }
+        catch (Exception e) when (e is not OperationCanceledException and not OutOfMemoryException)
+        {
+            // el unico caso en que el mensaje no queda en ningun lado
+            throw new MessageNotStoredException(e.Message, e);
+        }
 
         // 2) quien lo interpreta, y 3) interpretar
         Sample sample;
