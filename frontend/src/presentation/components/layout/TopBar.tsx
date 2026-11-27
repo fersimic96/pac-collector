@@ -118,6 +118,11 @@ export function TopBar() {
               {status.running ? "Server vivo" : "Detenido"}
             </span>
             <span>UDP {status.udpPort} · TCP {status.tcpPort}</span>
+            {status.listenerWarning && (
+              <span role="alert" title={status.listenerWarning} style={{ color: "var(--amber)" }}>
+                ⚠ revisar la dirección anunciada
+              </span>
+            )}
             <span>{status.instrumentsCount} equipos · {status.samplesToday} muestras hoy</span>
           </span>
           <button
