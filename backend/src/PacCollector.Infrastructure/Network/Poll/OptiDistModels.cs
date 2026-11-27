@@ -146,14 +146,7 @@ public sealed record OptiDistResult(
         if (Curve.Count == 0)
             return DistillationCurve.Empty();
 
-        try
-        {
-            return DistillationCurve.Create(Curve);
-        }
-        catch (Exception)
-        {
-            // Un punto fuera de rango no debe tirar abajo el resultado completo.
-            return DistillationCurve.Empty();
-        }
+        // un punto fuera de rango no descarta los demas
+        return DistillationCurve.CreateSkippingInvalid(Curve, out _);
     }
 }
