@@ -15,12 +15,13 @@ public sealed class PrintServer
     private readonly int _readTimeoutMs;
     private readonly int _idleGapMs;
     private readonly TimeSpan _shutdownGrace;
-    private const int RawMaxBytes = 4 * 1024 * 1024;
     private const int DetectMinBytes = 32;
     private const int DetectPerReadMs = 300;
     private const int MaxDetectReads = 8;
     private static readonly byte[] Uel = { 0x1B, (byte)'%', (byte)'-', (byte)'1', (byte)'2', (byte)'3', (byte)'4', (byte)'5', (byte)'X' };
 
+    // tamaño maximo de un informe: el mismo de la recepcion por red (general.maxMessageBytes)
+    private readonly int _maxBytes;
     private readonly IPEndPoint _bindAddr;
     private readonly ReceivePrintUseCase _receivePrint;
     private readonly Action<string>? _log;
@@ -31,8 +32,10 @@ public sealed class PrintServer
         Action<string>? log = null,
         int readTimeoutMs = 15_000,
         int idleGapMs = 800,
-        int shutdownGraceMs = 10_000)
+        int shutdownGraceMs = 10_000,
+        int maxMessageBytes = Protocol.MaxMessageBytes)
     {
+        _maxBytes = Math.Clamp(maxMessageBytes, 1024, 64 * 1024 * 1024);
         _shutdownGrace = TimeSpan.FromMilliseconds(Math.Max(0, shutdownGraceMs));
         _readTimeoutMs = Math.Clamp(readTimeoutMs, 500, 300_000);
         _idleGapMs = Math.Clamp(idleGapMs, 50, 60_000);
@@ -139,9 +142,9 @@ public sealed class PrintServer
 
         while (true)
         {
-            if (buf.Count >= RawMaxBytes)
+            if (buf.Count >= _maxBytes)
             {
-                _log?.Invoke($"Print raw {remoteIp}: hit RawMaxBytes, force-closing");
+                _log?.Invoke($"Print raw {remoteIp}: superó el tamaño máximo ({_maxBytes} bytes), se corta");
                 break;
             }
             if (uelCount >= 2) break;
@@ -181,7 +184,7 @@ public sealed class PrintServer
         IppRequest request;
         try
         {
-            request = await IppRequestReader.ReadAsync(stream, head, _readTimeoutMs, RawMaxBytes, ct).ConfigureAwait(false);
+            request = await IppRequestReader.ReadAsync(stream, head, _readTimeoutMs, _maxBytes, ct).ConfigureAwait(false);
         }
         catch (PacCollector.Domain.Errors.MalformedMessageException e)
         {
@@ -206,7 +209,7 @@ public sealed class PrintServer
 
         var response = outcome == PrintReceiveOutcome.NotStored
             ? IppResponseBuilder.BuildError(request.RequestId)
-            : IppResponseBuilder.BuildOk(request.RequestId);
+            : IppResponseBuilder.BuildOk(request.RequestId, request.Host ?? $"127.0.0.1:{_bindAddr.Port}");
         await RespondAsync(stream, remoteIp, response, ct).ConfigureAwait(false);
     }
 

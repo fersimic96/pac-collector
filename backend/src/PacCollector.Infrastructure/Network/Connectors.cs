@@ -190,7 +190,7 @@ public sealed class PrintConnector : ConnectorBase
         listener.Start();
         Port = port;
 
-        var print = new PrintServer(bind, _receivePrint, Log, general.PrintReadTimeoutMs, general.PrintIdleGapMs, general.ShutdownGraceMs);
+        var print = new PrintServer(bind, _receivePrint, Log, general.PrintReadTimeoutMs, general.PrintIdleGapMs, general.ShutdownGraceMs, general.MaxMessageBytes);
         return new[] { Task.Run(() => print.RunAsync(listener, ct)) };
     }
 }
