@@ -12,6 +12,10 @@ public interface IPluginRegistry
     IReadOnlyList<IPrintInterpreter> FindPrintCandidates(ReadOnlyMemory<byte> raw);
 
     IReadOnlyList<PluginInfo> List();
+
+    // un registro por tipo de equipo conocido (de red, de impresion o por consulta),
+    // con como mostrar sus muestras
+    IReadOnlyList<InstrumentTypeDescription> DescribeTypes();
     void SetEnabled(string id, bool enabled);
 
     // vuelve a leer los plugins desde su origen y reemplaza los activos.

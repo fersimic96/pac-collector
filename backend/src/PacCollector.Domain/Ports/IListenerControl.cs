@@ -1,8 +1,22 @@
 namespace PacCollector.Domain.Ports;
 
+// lo que se sabe en este momento de un equipo que se esta consultando
+public sealed record PollDeviceStatus(
+    string Serial,
+    string? Ip,
+    bool Connected,
+    string? LastError,
+    DateTimeOffset? LastSeenAt,
+    string? StatusText,
+    // el equipo avisa que tiene un resultado que todavia no se leyo
+    bool PendingResult,
+    string? LastSampleId,
+    DateTimeOffset? LastResultAt);
+
 // contrato para arrancar, parar y consultar la recepcion de datos de los equipos.
 // "Lims" es la recepcion por red (aviso UDP + mensaje TCP); "Print" es la recepcion
-// por impresion. La implementacion (sockets, hilos) vive en Infrastructure.
+// por impresion; "Poll" es la consulta, donde el programa llama al equipo.
+// La implementacion (sockets, hilos) vive en Infrastructure.
 public interface IListenerControl
 {
     bool LimsRunning { get; }
@@ -23,4 +37,13 @@ public interface IListenerControl
     void StopLims();
     void StartPrint();
     void StopPrint();
+
+    // conexion por consulta: el programa llama a los equipos del catalogo que la usan
+    bool PollRunning { get; }
+    string? PollError { get; }
+    IReadOnlyList<PollDeviceStatus> PollDevices { get; }
+    void StartPoll();
+    void StopPoll();
+    // vuelve a leer el catalogo, si la consulta esta corriendo (se llama al cambiar un equipo)
+    void RefreshPoll();
 }

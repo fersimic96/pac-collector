@@ -16,6 +16,9 @@ public sealed class GeneralSettings
     public bool AutoStartServer { get; set; } = true;
     public bool PrintServerEnabled { get; set; }
     public ushort PrintPort { get; set; } = 631;
+    // recepcion por impresion: cuanto esperar el siguiente tramo, y cuanto silencio da por terminado el trabajo
+    public int PrintReadTimeoutMs { get; set; } = 15_000;
+    public int PrintIdleGapMs { get; set; } = 800;
 
     // recepcion por red (LIMS Ethernet). 3000 y 9980 son los puertos de fabrica de los equipos.
     public ushort LimsUdpPort { get; set; } = 3000;
@@ -24,6 +27,12 @@ public sealed class GeneralSettings
     public int LimsReadTimeoutMs { get; set; } = 5000;
     // tamaño maximo de un mensaje; uno mas grande se rechaza
     public int MaxMessageBytes { get; set; } = 4 * 1024 * 1024;
+
+    // conexion por consulta (el programa llama al equipo). Apagada de fabrica.
+    public bool PollEnabled { get; set; }
+    public int PollConnectTimeoutMs { get; set; } = 5000;
+    public int PollReceiveTimeoutMs { get; set; } = 15000;
+    public int PollReconnectDelayMs { get; set; } = 10000;
 
     public GeneralSettings Clone() => new()
     {
@@ -41,9 +50,15 @@ public sealed class GeneralSettings
         AutoStartServer = AutoStartServer,
         PrintServerEnabled = PrintServerEnabled,
         PrintPort = PrintPort,
+        PrintReadTimeoutMs = PrintReadTimeoutMs,
+        PrintIdleGapMs = PrintIdleGapMs,
         LimsUdpPort = LimsUdpPort,
         LimsTcpPort = LimsTcpPort,
         LimsReadTimeoutMs = LimsReadTimeoutMs,
         MaxMessageBytes = MaxMessageBytes,
+        PollEnabled = PollEnabled,
+        PollConnectTimeoutMs = PollConnectTimeoutMs,
+        PollReceiveTimeoutMs = PollReceiveTimeoutMs,
+        PollReconnectDelayMs = PollReconnectDelayMs,
     };
 }

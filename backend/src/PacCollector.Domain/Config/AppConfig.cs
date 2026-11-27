@@ -10,6 +10,9 @@ public sealed class AppConfig
     public Dictionary<string, InstrumentSettings> Instruments { get; set; } = new(StringComparer.Ordinal);
     public Dictionary<string, InstrumentRoute> InstrumentRoutes { get; set; } = new(StringComparer.Ordinal);
 
+    // plugins que alguien deshabilito: se recuerda entre reinicios
+    public List<string> DisabledPlugins { get; set; } = new();
+
     // deep clone para que Snapshot del ConfigStore no comparta referencias mutables
     public AppConfig Clone()
     {
@@ -20,6 +23,7 @@ public sealed class AppConfig
             OutputFormats = OutputFormats.Clone(),
             Instruments = new Dictionary<string, InstrumentSettings>(StringComparer.Ordinal),
             InstrumentRoutes = new Dictionary<string, InstrumentRoute>(StringComparer.Ordinal),
+            DisabledPlugins = new List<string>(DisabledPlugins ?? new List<string>()),
         };
         foreach (var (k, v) in Instruments)
             copy.Instruments[k] = v.Clone();
@@ -43,6 +47,10 @@ public sealed class AppConfig
             errs.Add("general.lims_tcp_port debe ser > 0");
         if (General.LimsTcpPort == General.PrintPort)
             errs.Add("general.lims_tcp_port y general.print_port no pueden ser el mismo puerto");
+        if (General.PrintReadTimeoutMs is < 500 or > 300_000)
+            errs.Add("general.print_read_timeout_ms debe estar entre 500 y 300000");
+        if (General.PrintIdleGapMs is < 50 or > 60_000)
+            errs.Add("general.print_idle_gap_ms debe estar entre 50 y 60000");
         if (General.LimsReadTimeoutMs is < 200 or > 120_000)
             errs.Add("general.lims_read_timeout_ms debe estar entre 200 y 120000");
         if (General.MaxMessageBytes is < 1024 or > 64 * 1024 * 1024)
