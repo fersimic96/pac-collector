@@ -16,6 +16,10 @@ public sealed record InstrumentOutputDto(
     // "lims_ethernet", "print" o "poll"
     string Connection,
     string? Notes,
+    // solo para la conexion por consulta
+    int PollPort,
+    int PollIntervalMs,
+    bool PollReadResults,
     // lo calcula el backend: el equipo dio señales de vida hace menos de OnlineThreshold
     bool Online)
 {
@@ -34,6 +38,9 @@ public sealed record InstrumentOutputDto(
         Enabled: i.Enabled,
         Connection: ConnectionText(i.Connection),
         Notes: i.Notes,
+        PollPort: i.PollPort,
+        PollIntervalMs: i.PollIntervalMs,
+        PollReadResults: i.PollReadResults,
         Online: i.IsOnline(now, OnlineThreshold));
 
     public static string ConnectionText(InstrumentConnection c) => c switch

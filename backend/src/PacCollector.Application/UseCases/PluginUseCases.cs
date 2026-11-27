@@ -23,16 +23,48 @@ public sealed class ListPluginsUseCase
 public sealed class SetPluginEnabledUseCase
 {
     private readonly IPluginRegistry _plugins;
+    private readonly IConfigStore _config;
 
-    public SetPluginEnabledUseCase(IPluginRegistry plugins) => _plugins = plugins;
+    public SetPluginEnabledUseCase(IPluginRegistry plugins, IConfigStore config)
+    {
+        _plugins = plugins;
+        _config = config;
+    }
 
     // devuelve false si no hay ningun plugin con ese id
     public bool Execute(string id, bool enabled)
     {
         if (!_plugins.AllPluginIds().Contains(id, StringComparer.Ordinal))
             return false;
+
         _plugins.SetEnabled(id, enabled);
+
+        // se anota en la configuracion, para que siga asi despues de reiniciar
+        _config.Update(cfg =>
+        {
+            cfg.DisabledPlugins.RemoveAll(p => string.Equals(p, id, StringComparison.Ordinal));
+            if (!enabled) cfg.DisabledPlugins.Add(id);
+        });
         return true;
+    }
+}
+
+// al iniciar el programa: vuelve a deshabilitar los plugins que estaban deshabilitados
+public sealed class RestorePluginStateUseCase
+{
+    private readonly IPluginRegistry _plugins;
+    private readonly IConfigStore _config;
+
+    public RestorePluginStateUseCase(IPluginRegistry plugins, IConfigStore config)
+    {
+        _plugins = plugins;
+        _config = config;
+    }
+
+    public void Execute()
+    {
+        foreach (var id in _config.Snapshot().DisabledPlugins)
+            _plugins.SetEnabled(id, false);
     }
 }
 

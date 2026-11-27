@@ -63,11 +63,23 @@ public sealed class UpdateConfigUseCase
             _listeners.StopLims();
             _listeners.StartLims();
         }
-        if (_listeners.PrintRunning && before.General.PrintPort != after.PrintPort)
+        var printChanged = before.General.PrintPort != after.PrintPort
+            || before.General.PrintReadTimeoutMs != after.PrintReadTimeoutMs
+            || before.General.PrintIdleGapMs != after.PrintIdleGapMs;
+        if (_listeners.PrintRunning && printChanged)
         {
             _listeners.StopPrint();
             _listeners.StartPrint();
         }
+
+        // la consulta a los equipos se enciende o se apaga con su opcion, y se
+        // reinicia si cambiaron sus tiempos
+        var pollTimesChanged = before.General.PollConnectTimeoutMs != after.PollConnectTimeoutMs
+            || before.General.PollReceiveTimeoutMs != after.PollReceiveTimeoutMs
+            || before.General.PollReconnectDelayMs != after.PollReconnectDelayMs;
+        if (!after.PollEnabled && _listeners.PollRunning) _listeners.StopPoll();
+        else if (after.PollEnabled && !_listeners.PollRunning) _listeners.StartPoll();
+        else if (after.PollEnabled && pollTimesChanged) _listeners.RefreshPoll();
 
         return OperationResult.Success();
     }
@@ -78,10 +90,15 @@ public sealed class UpdateConfigUseCase
 public sealed class SetInstrumentRouteUseCase
 {
     private readonly IConfigStore _config;
+    private readonly IInstrumentRepository _instruments;
 
-    public SetInstrumentRouteUseCase(IConfigStore config) => _config = config;
+    public SetInstrumentRouteUseCase(IConfigStore config, IInstrumentRepository instruments)
+    {
+        _config = config;
+        _instruments = instruments;
+    }
 
-    public OperationResult Execute(SetInstrumentRouteInput input)
+    public async Task<OperationResult> ExecuteAsync(SetInstrumentRouteInput input, CancellationToken ct = default)
     {
         var serial = input.Serial?.Trim();
         if (string.IsNullOrEmpty(serial))
@@ -98,16 +115,26 @@ public sealed class SetInstrumentRouteUseCase
         if (!string.IsNullOrWhiteSpace(input.HotFolderDir) && FolderSafety.IsUnsafe(input.HotFolderDir))
             return OperationResult.Invalid($"la carpeta de exportación apunta a una ruta de sistema peligrosa: {input.HotFolderDir}");
 
-        var cfg = _config.Snapshot();
-        var route = cfg.InstrumentRoutes.TryGetValue(serial, out var existing) ? existing : new InstrumentRoute();
+        // el alias de un equipo vive en el catalogo. Si el equipo ya esta ahi, el
+        // alias se guarda ahi y no en la ruta, para que haya uno solo.
+        var aliasGoesToCatalog = input.Alias is not null
+            && await _instruments.FindBySerialAsync(serial, ct) is not null;
+        if (aliasGoesToCatalog)
+            await _instruments.UpdateAliasAsync(serial, NullIfBlank(input.Alias!), ct);
 
-        if (input.HotFolderFormat is not null) route.HotFolderFormat = format;
-        if (input.HotFolderDir is not null) route.HotFolderDir = NullIfBlank(input.HotFolderDir);
-        if (input.Alias is not null) route.Alias = NullIfBlank(input.Alias);
-        if (input.HotFolderTemplate is not null) route.HotFolderTemplate = NullIfBlank(input.HotFolderTemplate);
+        // leer, cambiar y guardar como una sola operacion: dos cambios simultaneos no se pisan
+        _config.Update(cfg =>
+        {
+            var route = cfg.InstrumentRoutes.TryGetValue(serial, out var existing) ? existing : new InstrumentRoute();
 
-        cfg.InstrumentRoutes[serial] = route;
-        _config.Replace(cfg);
+            if (input.HotFolderFormat is not null) route.HotFolderFormat = format;
+            if (input.HotFolderDir is not null) route.HotFolderDir = NullIfBlank(input.HotFolderDir);
+            if (aliasGoesToCatalog) route.Alias = null;
+            else if (input.Alias is not null) route.Alias = NullIfBlank(input.Alias);
+            if (input.HotFolderTemplate is not null) route.HotFolderTemplate = NullIfBlank(input.HotFolderTemplate);
+
+            cfg.InstrumentRoutes[serial] = route;
+        });
         return OperationResult.Success();
     }
 

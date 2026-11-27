@@ -61,11 +61,18 @@ public sealed class SampleProcessingService
     public Task<bool> ProcessPrintMessageAsync(ReadOnlyMemory<byte> raw, string? sourceIp, CancellationToken ct = default)
         => ProcessAsync(RawMessageChannel.Print, raw, sourceIp, ct);
 
+    // un resultado que entrego un equipo al que se le pregunto. El tipo de equipo
+    // no viene en el mensaje: lo sabe el conector por el catalogo.
+    public Task<bool> ProcessPollResultAsync(
+        ReadOnlyMemory<byte> raw, string analyzerType, string? sourceIp, CancellationToken ct = default)
+        => ProcessAsync(RawMessageChannel.Poll, raw, sourceIp, ct, analyzerType);
+
     private async Task<bool> ProcessAsync(
         RawMessageChannel channel,
         ReadOnlyMemory<byte> raw,
         string? sourceIp,
-        CancellationToken ct)
+        CancellationToken ct,
+        string? knownAnalyzerType = null)
     {
         var now = _time.GetUtcNow();
         var contentHash = Convert.ToHexStringLower(SHA256.HashData(raw.Span));
@@ -76,9 +83,11 @@ public sealed class SampleProcessingService
         // 2) quien lo interpreta, y 3) interpretar
         Sample sample;
         string? analyzerType;
-        if (channel == RawMessageChannel.Lims)
+        if (channel is RawMessageChannel.Lims or RawMessageChannel.Poll)
         {
-            var (interpreter, type, unknownReason) = FindLimsInterpreter(raw);
+            var (interpreter, type, unknownReason) = channel == RawMessageChannel.Poll
+                ? FindInterpreterForType(knownAnalyzerType!)
+                : FindLimsInterpreter(raw);
             analyzerType = type;
             if (interpreter is null)
             {
@@ -216,6 +225,14 @@ public sealed class SampleProcessingService
         _events.Publish(new DomainEvent.PluginParseFailed(analyzerType, e.Message));
     }
 
+    private (IMessageInterpreter? Interpreter, string? AnalyzerType, string? Reason) FindInterpreterForType(string analyzerType)
+    {
+        var interpreter = _plugins.FindForType(analyzerType);
+        return interpreter is null
+            ? (null, analyzerType, $"no plugin registered for AnalyzerType '{analyzerType}'")
+            : (interpreter, analyzerType, null);
+    }
+
     private (IMessageInterpreter? Interpreter, string? AnalyzerType, string? Reason) FindLimsInterpreter(ReadOnlyMemory<byte> raw)
     {
         var text = MessageText.Decode(raw.Span);
@@ -292,9 +309,12 @@ public sealed class SampleProcessingService
         }
 
         var discovered = Instrument.NewDiscovered(AnalyzerSerial.Create(serial), analyzerType, sourceIp, now);
-        discovered.Connection = channel == RawMessageChannel.Print
-            ? InstrumentConnection.Print
-            : InstrumentConnection.LimsEthernet;
+        discovered.Connection = channel switch
+        {
+            RawMessageChannel.Print => InstrumentConnection.Print,
+            RawMessageChannel.Poll => InstrumentConnection.Poll,
+            _ => InstrumentConnection.LimsEthernet,
+        };
         await _instruments.UpsertOnContactAsync(discovered, ct);
         _events.Publish(new DomainEvent.InstrumentDiscovered(serial, analyzerType, sourceIp));
         return true;

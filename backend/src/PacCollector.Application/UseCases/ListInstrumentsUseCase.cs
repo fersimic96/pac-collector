@@ -32,7 +32,10 @@ public sealed record SaveInstrumentInput(
     bool? Enabled = null,
     string? Connection = null,
     string? Notes = null,
-    string? Ip = null);
+    string? Ip = null,
+    int? PollPort = null,
+    int? PollIntervalMs = null,
+    bool? PollReadResults = null);
 
 public sealed record SaveInstrumentResult(bool Ok, IReadOnlyList<string> Errors, bool Created, InstrumentOutputDto? Instrument);
 
@@ -42,11 +45,13 @@ public sealed class SaveInstrumentUseCase
 {
     private readonly IInstrumentRepository _instruments;
     private readonly TimeProvider _time;
+    private readonly IListenerControl _listeners;
 
-    public SaveInstrumentUseCase(IInstrumentRepository instruments, TimeProvider time)
+    public SaveInstrumentUseCase(IInstrumentRepository instruments, TimeProvider time, IListenerControl listeners)
     {
         _instruments = instruments;
         _time = time;
+        _listeners = listeners;
     }
 
     public async Task<SaveInstrumentResult> ExecuteAsync(SaveInstrumentInput input, CancellationToken ct = default)
@@ -96,7 +101,21 @@ public sealed class SaveInstrumentUseCase
         if (input.Notes is not null) instrument.Notes = string.IsNullOrWhiteSpace(input.Notes) ? null : input.Notes.Trim();
         if (input.Ip is not null) instrument.LastIp = string.IsNullOrWhiteSpace(input.Ip) ? null : input.Ip.Trim();
 
+        if (input.PollPort is { } port)
+        {
+            if (port is < 1 or > 65535) return Fail("el puerto de consulta tiene que estar entre 1 y 65535");
+            instrument.PollPort = port;
+        }
+        if (input.PollIntervalMs is { } interval)
+        {
+            if (interval is < 200 or > 60_000) return Fail("el intervalo de consulta tiene que estar entre 200 y 60000 milisegundos");
+            instrument.PollIntervalMs = interval;
+        }
+        if (input.PollReadResults is { } read) instrument.PollReadResults = read;
+
         await _instruments.SaveAsync(instrument, ct);
+        // si se esta consultando a los equipos, que tome el cambio
+        _listeners.RefreshPoll();
         return new SaveInstrumentResult(true, Array.Empty<string>(), created, InstrumentOutputDto.FromEntity(instrument, now));
     }
 

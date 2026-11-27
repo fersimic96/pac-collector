@@ -8,6 +8,7 @@ public enum ReceptionKind
 {
     Lims,   // por red: aviso UDP + mensaje TCP
     Print,  // por impresion
+    Poll,   // por consulta: el programa llama al equipo
 }
 
 // arranca una recepcion. Si ya estaba corriendo no hace nada.
@@ -25,6 +26,11 @@ public sealed class StartReceptionUseCase
             _listeners.StartLims();
             return _listeners.LimsRunning ? null : _listeners.LimsError ?? "no se pudo arrancar la recepción por red";
         }
+        if (kind == ReceptionKind.Poll)
+        {
+            _listeners.StartPoll();
+            return _listeners.PollRunning ? null : _listeners.PollError ?? "no se pudo arrancar la consulta a los equipos";
+        }
         _listeners.StartPrint();
         return _listeners.PrintRunning ? null : _listeners.PrintError ?? "no se pudo arrancar la recepción por impresión";
     }
@@ -40,6 +46,7 @@ public sealed class StopReceptionUseCase
     public void Execute(ReceptionKind kind)
     {
         if (kind == ReceptionKind.Lims) _listeners.StopLims();
+        else if (kind == ReceptionKind.Poll) _listeners.StopPoll();
         else _listeners.StopPrint();
     }
 }
@@ -62,6 +69,7 @@ public sealed class AutoStartReceptionUseCase
         if (!general.AutoStartServer) return;
         _listeners.StartLims();
         if (general.PrintServerEnabled) _listeners.StartPrint();
+        if (general.PollEnabled) _listeners.StartPoll();
     }
 }
 
@@ -109,6 +117,9 @@ public sealed class GetServerStatusUseCase
             // si esta corriendo, el puerto realmente abierto; si no, el que se va a usar al arrancar
             PrintPort: _listeners.PrintRunning ? _listeners.PrintPort : general.PrintPort,
             ListenerError: _listeners.LimsError,
-            PrintListenerError: _listeners.PrintError);
+            PrintListenerError: _listeners.PrintError,
+            PollRunning: _listeners.PollRunning,
+            PollError: _listeners.PollError,
+            PollDevices: _listeners.PollDevices);
     }
 }
