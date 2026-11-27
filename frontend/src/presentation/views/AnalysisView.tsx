@@ -5,30 +5,26 @@ import { samples as repo } from "@/adapters/ui/services";
 import type { SamplePage } from "@/application/ports/ISampleRepository";
 import type { SampleOutputDTO } from "@/domain/outputDTO/SampleOutputDTO";
 import { chartBackground, chartPalette } from "@/design-tokens/colors";
+import type { InstrumentTypeOutputDTO, Visualization } from "@/domain/outputDTO/InstrumentTypeOutputDTO";
+import { primaryValue } from "@/domain/entities/SampleResult";
+import { useInstrumentTypes } from "@/adapters/ui/instrumentTypes";
 
 
 const COLORS = chartPalette;
 
 type VizType = "distillation-overlay" | "scalar-trend" | "dual-axis" | "composition" | "unknown";
 
-const VIZ_BY_TYPE: Record<string, VizType> = {
-  OptiPMD: "distillation-overlay",
-  OptiCPP: "scalar-trend",
-  OptiFPP: "scalar-trend",
-  OptiFZP: "scalar-trend",
-  OptiMPP: "scalar-trend",
-  OptiMVD: "dual-axis",
-  OptiFuel: "composition",
-};
-
-const SCALAR_FIELD_BY_TYPE: Record<string, { key: string; label: string; unit: string }> = {
-  OptiCPP: { key: "CloudpointResult", label: "Cloud Point", unit: "°C" },
-  OptiFPP: { key: "Cfpp_Result", label: "CFPP", unit: "°C" },
-  OptiFZP: { key: "Freeze", label: "Freeze Point", unit: "°C" },
-  OptiMPP: { key: "PourpointResult", label: "Pour Point", unit: "°C" },
+// cómo se dibuja cada forma de mostrar que declara el backend para un tipo de equipo
+const VIZ_BY_VISUALIZATION: Record<Visualization, VizType> = {
+  distillation: "distillation-overlay",
+  scalar: "scalar-trend",
+  dual: "dual-axis",
+  composition: "composition",
+  none: "unknown",
 };
 
 export function AnalysisView() {
+  const types = useInstrumentTypes();
   const [samples, setSamples] = useState<SampleOutputDTO[]>([]);
   const [selected, setSelected] = useState<Set<string>>(new Set());
 
@@ -53,8 +49,9 @@ export function AnalysisView() {
   
   const vizType: VizType = useMemo(() => {
     if (selectedSamples.length === 0) return "unknown";
-    return VIZ_BY_TYPE[selectedSamples[0].analyzerType] ?? "unknown";
-  }, [selectedSamples]);
+    const type = types[selectedSamples[0].analyzerType];
+    return type ? VIZ_BY_VISUALIZATION[type.visualization] : "unknown";
+  }, [selectedSamples, types]);
 
   const lockedAnalyzerType = selectedSamples[0]?.analyzerType ?? null;
 
@@ -160,7 +157,7 @@ export function AnalysisView() {
           ) : vizType === "distillation-overlay" ? (
             <DistillationOverlay samples={selectedSamples} />
           ) : vizType === "scalar-trend" ? (
-            <ScalarTrend samples={selectedSamples} />
+            <ScalarTrend samples={selectedSamples} type={types[selectedSamples[0].analyzerType]} />
           ) : vizType === "dual-axis" ? (
             <DualAxisStub samples={selectedSamples} />
           ) : vizType === "composition" ? (
@@ -302,15 +299,16 @@ function DistillationOverlay({ samples }: { samples: SampleOutputDTO[] }) {
   );
 }
 
-function ScalarTrend({ samples }: { samples: SampleOutputDTO[] }) {
-  const type = samples[0].analyzerType;
-  const meta = SCALAR_FIELD_BY_TYPE[type];
-  if (!meta) return <Empty text={`No hay configuración de scalar para ${type}`} />;
+function ScalarTrend({ samples, type }: { samples: SampleOutputDTO[]; type: InstrumentTypeOutputDTO | undefined }) {
+  // qué campo es el resultado, con qué etiqueta y en qué unidad, lo dice el backend
+  if (!type || type.primaryKeys.length === 0) {
+    return <Empty text={`El plugin de ${samples[0].analyzerType} no declara cuál es su resultado principal`} />;
+  }
+  const meta = { label: type.primaryLabel, unit: type.primaryUnit };
 
   const values = samples
     .map((s) => {
-      const raw = s.extra[meta.key];
-      const v = raw ? parseFloat(raw) : NaN;
+      const v = primaryValue(s, type)?.value ?? NaN;
       return { sample: s, x: new Date(s.startAt ?? s.receivedAt).getTime(), y: v };
     })
     .filter((p) => Number.isFinite(p.y))
