@@ -26,6 +26,7 @@ try
     {
         "ipp" => await IppCommand.RunAsync(rest),
         "lims" => await LimsCommand.RunAsync(rest),
+        "optidist" => await OptiDistCommand.RunAsync(rest),
         _ => Fail($"unknown command '{args[0]}'. Try --help"),
     };
 }
@@ -49,6 +50,7 @@ static void PrintUsage()
     Console.WriteLine("COMMANDS:");
     Console.WriteLine("    ipp send    Send an IPP print job to a target (collector as printer).");
     Console.WriteLine("    lims send   Simulate full LIMS Ethernet handshake (UDP beacon + ACK + TCP JSON).");
+    Console.WriteLine("    optidist serve  Simulate an OptiDist equipment (PollStatus + Result over TCP).");
     Console.WriteLine();
     Console.WriteLine("EXAMPLES:");
     Console.WriteLine("    pac-mock ipp send --target 127.0.0.1:631 --payload optipmd.bin");
