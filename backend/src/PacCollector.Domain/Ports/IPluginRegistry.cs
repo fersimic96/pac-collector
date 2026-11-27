@@ -4,8 +4,25 @@ namespace PacCollector.Domain.Ports;
 
 public interface IPluginRegistry
 {
-    IInstrumentPlugin? FindForType(string analyzerType);
-    IInstrumentPlugin? FindForPrint(ReadOnlyMemory<byte> raw);
+    // el interprete habilitado para ese tipo de equipo, o null si no hay
+    IMessageInterpreter? FindForType(string analyzerType);
+
+    // los interpretes de impresion habilitados que reconocen ese informe como
+    // suyo, en orden de preferencia. Vacio si ninguno lo reconoce.
+    IReadOnlyList<IPrintInterpreter> FindPrintCandidates(ReadOnlyMemory<byte> raw);
+
     IReadOnlyList<PluginInfo> List();
     void SetEnabled(string id, bool enabled);
+
+    // vuelve a leer los plugins desde su origen y reemplaza los activos.
+    // Conserva el estado habilitado de los que siguen existiendo. Si la lectura
+    // falla, lanza la excepcion y deja los plugins activos como estaban.
+    void Reload();
+
+    // identificadores de todos los plugins activos (de red y de impresion)
+    IReadOnlyCollection<string> AllPluginIds();
+
+    // problemas encontrados en la ultima carga que no impidieron arrancar
+    // (por ejemplo, dos plugins para el mismo tipo de equipo)
+    IReadOnlyList<string> LoadWarnings { get; }
 }

@@ -2,6 +2,14 @@ using PacCollector.Domain.ValueObjects;
 
 namespace PacCollector.Domain.Entities;
 
+// las formas en que un equipo puede entregar sus resultados
+public enum InstrumentConnection
+{
+    LimsEthernet,   // el equipo avisa por UDP y manda el resultado por TCP
+    Print,          // el equipo imprime y el programa recibe la impresión
+    Poll,           // hay que preguntarle al equipo (todavía sin conector)
+}
+
 public sealed class Instrument
 {
     public AnalyzerSerial Serial { get; }
@@ -18,6 +26,12 @@ public sealed class Instrument
         set => _totalSamples = value;
     }
     public bool Enabled { get; set; }
+
+    // cómo se comunica este equipo con el programa
+    public InstrumentConnection Connection { get; set; } = InstrumentConnection.LimsEthernet;
+
+    // texto libre del laboratorio (ubicación, responsable, etc.)
+    public string? Notes { get; set; }
 
     // increment atomico para el caso concurrente de muestras del mismo serial
     public ulong IncrementTotalSamples() => Interlocked.Increment(ref _totalSamples);

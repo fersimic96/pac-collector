@@ -54,6 +54,14 @@ public sealed class Sample
     public DateTimeOffset ReceivedAt { get; set; }     // cuándo LA RECIBIMOS nosotros (siempre presente)
     public string RawJson { get; set; } = string.Empty;// el JSON crudo original del equipo (para auditoría)
 
+    // huella (SHA-256 en hexadecimal) del mensaje original tal como llegó.
+    // Dos mensajes idénticos tienen la misma huella: sirve para detectar repetidos.
+    public string ContentHash { get; set; } = string.Empty;
+
+    // true si es un ensayo de destilación: lleva el archivo de texto clásico de LIMS.
+    // Lo marca el plugin que interpretó el mensaje, según su especificación.
+    public bool IsDistillation { get; set; }
+
     // ─── MÉTODOS: pequeñas preguntas sobre la muestra ────────────────────────
     // El "=>" [C#] es un método de una sola línea (expression body).
 

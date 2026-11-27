@@ -1,0 +1,86 @@
+namespace PacCollector.Domain.Config;
+
+public sealed class AppConfig
+{
+    public const uint CurrentVersion = 1;
+
+    public uint Version { get; set; } = CurrentVersion;
+    public GeneralSettings General { get; set; } = new();
+    public OutputFormats OutputFormats { get; set; } = new();
+    public Dictionary<string, InstrumentSettings> Instruments { get; set; } = new(StringComparer.Ordinal);
+    public Dictionary<string, InstrumentRoute> InstrumentRoutes { get; set; } = new(StringComparer.Ordinal);
+
+    // deep clone para que Snapshot del ConfigStore no comparta referencias mutables
+    public AppConfig Clone()
+    {
+        var copy = new AppConfig
+        {
+            Version = Version,
+            General = General.Clone(),
+            OutputFormats = OutputFormats.Clone(),
+            Instruments = new Dictionary<string, InstrumentSettings>(StringComparer.Ordinal),
+            InstrumentRoutes = new Dictionary<string, InstrumentRoute>(StringComparer.Ordinal),
+        };
+        foreach (var (k, v) in Instruments)
+            copy.Instruments[k] = v.Clone();
+        foreach (var (k, v) in InstrumentRoutes)
+            copy.InstrumentRoutes[k] = v.Clone();
+        return copy;
+    }
+
+    public IReadOnlyList<string> Validate()
+    {
+        var errs = new List<string>();
+        if (string.IsNullOrEmpty(General.Delimiter))
+            errs.Add("general.delimiter no puede estar vacío");
+        if (General.RecentKeep == 0)
+            errs.Add("general.recent_keep debe ser >= 1");
+        if (General.PrintPort == 0)
+            errs.Add("general.print_port debe ser > 0");
+        if (General.LimsUdpPort == 0)
+            errs.Add("general.lims_udp_port debe ser > 0");
+        if (General.LimsTcpPort == 0)
+            errs.Add("general.lims_tcp_port debe ser > 0");
+        if (General.LimsTcpPort == General.PrintPort)
+            errs.Add("general.lims_tcp_port y general.print_port no pueden ser el mismo puerto");
+        if (General.LimsReadTimeoutMs is < 200 or > 120_000)
+            errs.Add("general.lims_read_timeout_ms debe estar entre 200 y 120000");
+        if (General.MaxMessageBytes is < 1024 or > 64 * 1024 * 1024)
+            errs.Add("general.max_message_bytes debe estar entre 1024 y 67108864");
+
+        ValidatePath("db_dir", General.DbDir, errs, "general");
+        ValidatePath("recent_dir", General.RecentDir, errs, "general");
+
+        foreach (var (analyzerType, inst) in Instruments)
+        {
+            ValidatePath("output_dir", inst.OutputDir, errs, $"instruments[{analyzerType}]");
+            ValidatePath("recent_dir", inst.RecentDir, errs, $"instruments[{analyzerType}]");
+            ValidateOptionalPath("hot_folder_dir", inst.HotFolderDir, errs, $"instruments[{analyzerType}]");
+        }
+
+        foreach (var (serial, route) in InstrumentRoutes)
+            ValidateOptionalPath("hot_folder_dir", route.HotFolderDir, errs, $"instrument_routes[{serial}]");
+
+        return errs;
+    }
+
+    private static void ValidatePath(string key, string? value, List<string> errs, string scope)
+    {
+        if (value is null) return;
+        if (string.IsNullOrWhiteSpace(value))
+        {
+            errs.Add($"{scope}.{key} no puede estar vacío");
+            return;
+        }
+        if (FolderSafety.IsUnsafe(value))
+            errs.Add($"{scope}.{key} apunta a una ruta de sistema peligrosa: {value}");
+    }
+
+    // igual que ValidatePath, pero un texto vacio significa "sin carpeta" y es valido
+    private static void ValidateOptionalPath(string key, string? value, List<string> errs, string scope)
+    {
+        if (string.IsNullOrWhiteSpace(value)) return;
+        if (FolderSafety.IsUnsafe(value))
+            errs.Add($"{scope}.{key} apunta a una ruta de sistema peligrosa: {value}");
+    }
+}
