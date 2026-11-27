@@ -26,6 +26,9 @@ public interface IPluginRegistry
     // identificadores de todos los plugins activos (de red y de impresion)
     IReadOnlyCollection<string> AllPluginIds();
 
+    // por donde recibe el plugin con ese identificador ("lims", "print" o "poll"); null si no existe
+    string? KindOf(string pluginId);
+
     // problemas encontrados en la ultima carga que no impidieron arrancar
     // (por ejemplo, dos plugins para el mismo tipo de equipo)
     IReadOnlyList<string> LoadWarnings { get; }

@@ -9,9 +9,14 @@ public sealed class GeneralSettings
     public bool ShowAnalyzerSn { get; set; } = true;
     public bool ShowSampleId { get; set; } = true;
     public bool ShowStartTime { get; set; } = true;
-    public string? DbDir { get; set; }
-    public string? RecentDir { get; set; }
     public uint RecentKeep { get; set; } = 50;
+    // cuantas copias de mensajes no reconocidos quedan en la carpeta, por grupo. 0 = sin limite.
+    // (El mensaje original esta siempre en la base de datos; esto es solo la copia en archivo.)
+    public uint UnknownKeep { get; set; } = 500;
+    // cuantos dias se conservan los archivos del historico. 0 = para siempre (de fabrica).
+    public uint HistoryKeepDays { get; set; }
+    // un equipo figura "en linea" si dio señales de vida hace menos de estos segundos
+    public int OnlineThresholdSeconds { get; set; } = 60;
     public string? SelectedIp { get; set; }
     public bool AutoStartServer { get; set; } = true;
     public bool PrintServerEnabled { get; set; }
@@ -45,9 +50,10 @@ public sealed class GeneralSettings
         ShowAnalyzerSn = ShowAnalyzerSn,
         ShowSampleId = ShowSampleId,
         ShowStartTime = ShowStartTime,
-        DbDir = DbDir,
-        RecentDir = RecentDir,
         RecentKeep = RecentKeep,
+        UnknownKeep = UnknownKeep,
+        HistoryKeepDays = HistoryKeepDays,
+        OnlineThresholdSeconds = OnlineThresholdSeconds,
         SelectedIp = SelectedIp,
         AutoStartServer = AutoStartServer,
         PrintServerEnabled = PrintServerEnabled,
