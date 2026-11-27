@@ -30,6 +30,6 @@ export class SampleRepositoryImpl implements ISampleRepository {
   // único punto donde la respuesta del backend se convierte en lo que usan las
   // pantallas: las listas y diccionarios nunca quedan en undefined
   private _toOutputDTO(raw: SampleOutputDTO): SampleOutputDTO {
-    return { ...raw, curve: raw.curve ?? [], extra: raw.extra ?? {} };
+    return { ...raw, curve: raw.curve ?? [], extra: raw.extra ?? {}, warnings: raw.warnings ?? [] };
   }
 }
