@@ -46,6 +46,11 @@ public sealed class ConfigurablePrintPlugin : IPrintInterpreter
     public string Vendor => _spec.Vendor;
     public IReadOnlyList<string> SupportedTypes => new[] { _spec.AnalyzerType };
     public IReadOnlyDictionary<string, FieldMeta> FieldDescriptions => _fields;
+    public InstrumentTypePresentation Presentation => _spec.Distillation
+        ? InstrumentTypePresentation.Distillation
+        : new InstrumentTypePresentation(
+            string.IsNullOrWhiteSpace(_spec.Visualization) ? "none" : _spec.Visualization,
+            _spec.PrimaryKeys ?? new List<string>(), _spec.PrimaryLabel ?? "", _spec.PrimaryUnit ?? "");
     public bool AcceptsPrintFormat(ReadOnlyMemory<byte> raw)
     {
         var head = raw.Span[..Math.Min(raw.Length, 8192)];
@@ -299,9 +304,9 @@ public sealed class ConfigurablePrintPlugin : IPrintInterpreter
         var combined = $"{m.Groups[1].Value.Trim()} {m.Groups[2].Value.Trim()}";
         if (DateTime.TryParseExact(
                 combined, "dd/MM/yyyy HH:mm:ss", Inv,
-                DateTimeStyles.AssumeUniversal | DateTimeStyles.AdjustToUniversal,
+                DateTimeStyles.None,
                 out var dt))
-            return new DateTimeOffset(dt, TimeSpan.Zero);
+            return InstrumentClock.ToInstant(dt);
         return null;
     }
 
@@ -372,9 +377,9 @@ public sealed class ConfigurablePrintPlugin : IPrintInterpreter
         var combined = $"{m.Groups[1].Value.Trim()} {m.Groups[2].Value.Trim()}";
         if (DateTime.TryParseExact(
                 combined, DateFormats, Inv,
-                DateTimeStyles.AllowInnerWhite | DateTimeStyles.AssumeUniversal | DateTimeStyles.AdjustToUniversal,
+                DateTimeStyles.AllowInnerWhite,
                 out var dt))
-            return new DateTimeOffset(dt, TimeSpan.Zero);
+            return InstrumentClock.ToInstant(dt);
         return null;
     }
 

@@ -2,6 +2,10 @@
   "pluginId": "optimvd-builtin",
   "displayName": "PAC OptiMVD",
   "analyzerType": "OptiMVD",
+  "visualization": "dual",
+  "primaryKeys": ["Viscosity", "DynamicViscosity"],
+  "primaryLabel": "Viscosidad",
+  "primaryUnit": "cSt",
   "vendor": "PAC Collector",
   "version": "0.1.0",
   "fieldSpecs": [
