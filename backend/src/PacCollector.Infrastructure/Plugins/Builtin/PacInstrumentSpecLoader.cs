@@ -91,9 +91,8 @@ public static class PacInstrumentSpecLoader
 
     private static void ValidateOrThrow(PacInstrumentSpec spec, string source)
     {
-        var errors = new List<string>();
-        if (string.IsNullOrWhiteSpace(spec.PluginId)) errors.Add("pluginId is required");
-        if (string.IsNullOrWhiteSpace(spec.AnalyzerType)) errors.Add("analyzerType is required");
+        // las mismas reglas que al subir un plugin por la API
+        var errors = PluginSpecRules.Check(spec);
         if (errors.Count > 0)
             throw new ConfigInvalidException("lims_plugin_spec", $"{source}: {string.Join("; ", errors)}");
     }

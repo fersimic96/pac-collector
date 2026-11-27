@@ -7,6 +7,9 @@ namespace PacCollector.Infrastructure.Plugins;
 // carpeta por tipo. Al pisar una existente deja una copia ".bak-<fecha>" al lado.
 public sealed class FilePluginStorage : IPluginStorage
 {
+    // cuantas copias de respaldo quedan de cada plugin (antes se acumulaban sin limite)
+    public const int BackupsToKeep = 3;
+
     private readonly string _limsDir;
     private readonly string _printDir;
 
@@ -35,7 +38,8 @@ public sealed class FilePluginStorage : IPluginStorage
                 File.Copy(path, backupPath, overwrite: true);
             }
 
-            File.WriteAllText(path, json);
+            PacCollector.Infrastructure.Filesystem.AtomicWriter.WriteAllText(path, json);
+            KeepNewestBackups(path, BackupsToKeep);
             return new PluginSaveReceipt(kind, pluginId, ReplacedPrevious: backupPath is not null, BackupToken: backupPath);
         }
         catch
@@ -57,6 +61,18 @@ public sealed class FilePluginStorage : IPluginStorage
         {
             try { File.Copy(backupPath, path, overwrite: true); } catch { /* best-effort */ }
         }
+    }
+
+    private static void KeepNewestBackups(string path, int keep)
+    {
+        try
+        {
+            var dir = Path.GetDirectoryName(path)!;
+            var old = Directory.GetFiles(dir, Path.GetFileName(path) + ".bak-*")
+                .OrderByDescending(f => f, StringComparer.Ordinal).Skip(keep);
+            foreach (var file in old) File.Delete(file);
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { /* se reintenta con la proxima subida */ }
     }
 
     private string DirFor(PluginKind kind) => kind == PluginKind.Lims ? _limsDir : _printDir;

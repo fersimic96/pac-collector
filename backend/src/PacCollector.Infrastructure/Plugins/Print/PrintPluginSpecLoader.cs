@@ -106,10 +106,8 @@ public static class PrintPluginSpecLoader
 
     private static void ValidateOrThrow(PrintPluginSpec spec, string source)
     {
-        var errors = new List<string>();
-        if (string.IsNullOrWhiteSpace(spec.Id)) errors.Add("id is required");
-        if (string.IsNullOrWhiteSpace(spec.AnalyzerType)) errors.Add("analyzerType is required");
-        if (string.IsNullOrWhiteSpace(spec.HeaderMarker)) errors.Add("headerMarker is required");
+        // las mismas reglas que al subir un plugin por la API
+        var errors = PluginSpecRules.Check(spec);
         if (errors.Count > 0)
             throw new ConfigInvalidException("print_plugin_spec", $"{source}: {string.Join("; ", errors)}");
     }

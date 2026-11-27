@@ -1,6 +1,6 @@
 namespace PacCollector.Infrastructure.Plugins.Builtin;
 
-// puntero a los 7 specs LIMS de PAC cargados desde JSON (embedded + override de disco).
+// las especificaciones de equipos por red incluidas en el programa, cargadas desde JSON (embedded + override de disco).
 // El loader busca primero los .json embebidos como recursos y los pisa con los .json
 // del DataDir/plugins/lims/ si existen. Esto permite agregar/cambiar equipos sin recompilar.
 public static class BuiltinSpecs
@@ -32,16 +32,10 @@ public static class BuiltinSpecs
 
     private static readonly IReadOnlyList<PacInstrumentSpec> _embedded = PacInstrumentSpecLoader.LoadAll();
 
-    public static PacInstrumentSpec OptiPmd => FindByType("OptiPMD");
-    public static PacInstrumentSpec OptiCpp => FindByType("OptiCPP");
-    public static PacInstrumentSpec OptiFpp => FindByType("OptiFPP");
-    public static PacInstrumentSpec OptiFzp => FindByType("OptiFZP");
-    public static PacInstrumentSpec OptiMpp => FindByType("OptiMPP");
-    public static PacInstrumentSpec OptiMvd => FindByType("OptiMVD");
-    public static PacInstrumentSpec OptiFuel => FindByType("OptiFuel");
+    // la especificacion incluida de un tipo de equipo. No hay una propiedad por equipo:
+    // agregar un .json nuevo no obliga a tocar este archivo.
+    public static PacInstrumentSpec ForType(string analyzerType)
+        => _embedded.Single(s => string.Equals(s.AnalyzerType, analyzerType, StringComparison.Ordinal));
 
     public static IReadOnlyList<PacInstrumentSpec> All => _embedded;
-
-    private static PacInstrumentSpec FindByType(string analyzerType)
-        => _embedded.Single(s => string.Equals(s.AnalyzerType, analyzerType, StringComparison.Ordinal));
 }
