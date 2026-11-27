@@ -1,17 +1,8 @@
 
 
 import { useEffect, useMemo, useState } from "react";
-import { ipcInvoke } from "@/infrastructure/ipc/tauriClient";
-
-interface NetInterface {
-  name: string;
-  ip: string;
-  netmask: string;
-  prefixLen: number;
-  isLinkLocal: boolean;
-}
-
-type OsPlatform = "macos" | "windows" | "linux" | "unknown";
+import { server } from "@/adapters/ui/services";
+import type { NetInterfaceDTO as NetInterface, OsPlatform } from "@/domain/outputDTO/ServerOutputDTO";
 
 export function NetworkDiagnostics() {
   const [ifaces, setIfaces] = useState<NetInterface[]>([]);
@@ -25,8 +16,8 @@ export function NetworkDiagnostics() {
     setLoading(true);
     try {
       const [nics, plat] = await Promise.all([
-        ipcInvoke<NetInterface[]>("list_network_interfaces"),
-        ipcInvoke<OsPlatform>("os_platform"),
+        server.listNetworkInterfaces(),
+        server.getPlatform(),
       ]);
       setIfaces(nics);
       setOs(plat);
@@ -244,21 +235,6 @@ function Verdict({
 
       <PlatformSteps os={os} suggestedIp={suggestedIp} suggestedNic={nicName} />
 
-      <button
-        onClick={() => ipcInvoke("open_network_settings").catch(() => undefined)}
-        style={{
-          alignSelf: "flex-start",
-          fontSize: 12,
-          padding: "6px 12px",
-          borderRadius: 6,
-          border: "none",
-          background: "var(--accent)",
-          color: "white",
-          cursor: "pointer",
-        }}
-      >
-        Abrir Configuración de red {osLabel(os)}
-      </button>
     </div>
   );
 }
@@ -324,10 +300,6 @@ function PlatformSteps({
     );
   }
   return null;
-}
-
-function osLabel(os: OsPlatform): string {
-  return os === "macos" ? "(macOS)" : os === "windows" ? "(Windows)" : os === "linux" ? "(Linux)" : "";
 }
 
 interface MatchOk {

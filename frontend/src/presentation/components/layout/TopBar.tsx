@@ -1,14 +1,8 @@
 
 
 import { useEffect, useState } from "react";
-import {
-  getServerStatus,
-  startListeners,
-  stopListeners,
-  startPrintListener,
-  stopPrintListener,
-  type ServerStatusDTO,
-} from "@/infrastructure/repositories/SampleRepositoryImpl";
+import { server } from "@/adapters/ui/services";
+import type { ServerStatusDTO } from "@/domain/outputDTO/ServerOutputDTO";
 
 export function TopBar() {
   const [status, setStatus] = useState<ServerStatusDTO | null>(null);
@@ -18,7 +12,7 @@ export function TopBar() {
 
   const refresh = async () => {
     try {
-      const s = await getServerStatus();
+      const s = await server.getStatus();
       setStatus(s);
       setError(null);
     } catch (e) {
@@ -37,9 +31,9 @@ export function TopBar() {
     setBusy(true);
     try {
       if (status.running) {
-        await stopListeners();
+        await server.stopReception("lims");
       } else {
-        await startListeners();
+        await server.startReception("lims");
       }
       await refresh();
     } catch (e) {
@@ -54,9 +48,9 @@ export function TopBar() {
     setPrintBusy(true);
     try {
       if (status.printRunning) {
-        await stopPrintListener();
+        await server.stopReception("print");
       } else {
-        await startPrintListener();
+        await server.startReception("print");
       }
       await refresh();
     } catch (e) {

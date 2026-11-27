@@ -1,23 +1,21 @@
 
 
 import { useEffect, useState, useMemo } from "react";
-import { ipcListenAppEvent } from "@/infrastructure/ipc/tauriClient";
-import {
-  SampleRepositoryImpl,
-  type SampleFilters,
-  type SamplePage,
-} from "@/infrastructure/repositories/SampleRepositoryImpl";
+import { events, samples as repo } from "@/adapters/ui/services";
+import { useViewState } from "@/adapters/ui/viewState";
+import type { SamplePage } from "@/application/ports/ISampleRepository";
+import type { SampleFiltersInputDTO as SampleFilters } from "@/application/inputDTO/SampleFiltersInputDTO";
 import type { SampleOutputDTO } from "@/domain/outputDTO/SampleOutputDTO";
-import type { AppEvent } from "@/lib/events";
 
-const repo = new SampleRepositoryImpl();
 const PAGE_SIZE = 50;
 
 export function SamplesView() {
   const [page, setPage] = useState<SamplePage | null>(null);
-  const [offset, setOffset] = useState(0);
-  const [filters, setFilters] = useState<SampleFilters>({});
-  const [selectedUuid, setSelectedUuid] = useState<string | null>(null);
+  // filtros, página y muestra elegida se guardan fuera de la pantalla: al ir a otra
+  // pantalla y volver, siguen como se dejaron
+  const [offset, setOffset] = useViewState("samples.offset", 0);
+  const [filters, setFilters] = useViewState<SampleFilters>("samples.filters", {});
+  const [selectedUuid, setSelectedUuid] = useViewState<string | null>("samples.selectedUuid", null);
   const [selectedSample, setSelectedSample] = useState<SampleOutputDTO | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -29,15 +27,13 @@ export function SamplesView() {
 
   
   useEffect(() => {
-    const unsub = ipcListenAppEvent<AppEvent>((e) => {
+    const unsub = events.subscribe((e) => {
       if (e.type === "sample_received") {
         
         if (offset === 0) fetchPage();
       }
     });
-    return () => {
-      unsub.then((fn) => fn());
-    };
+    return unsub;
   }, [offset]);
 
   
