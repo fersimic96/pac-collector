@@ -10,7 +10,10 @@ public sealed record SampleSearchRequest(
     DateTimeOffset? From,
     DateTimeOffset? To,
     uint Offset = 0,
-    uint Limit = 50);
+    uint Limit = 50,
+    string? AnalyzerType = null,
+    string? SortBy = null,
+    bool Descending = true);
 
 public static class SampleEndpoints
 {
@@ -35,7 +38,10 @@ public static class SampleEndpoints
                 Program: req.Program,
                 Operator: req.Operator,
                 From: req.From,
-                To: req.To);
+                To: req.To,
+                AnalyzerType: req.AnalyzerType,
+                SortBy: req.SortBy,
+                Descending: req.Descending);
             var page = await uc.ExecuteAsync(filters, req.Offset, req.Limit, ct);
             return Results.Ok(page);
         });
