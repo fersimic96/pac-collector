@@ -23,6 +23,7 @@ const sample = (over: Partial<SampleOutputDTO>): SampleOutputDTO => ({
   extra: {},
   sourceIp: null,
   receivedAt: "2026-11-20T13:00:00Z",
+  warnings: [],
   ...over,
 });
 
