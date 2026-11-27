@@ -12,16 +12,15 @@ const base: InstrumentOutputDTO = {
   lastSeenAt: "2026-05-06T19:00:00Z",
   totalSamples: 5,
   enabled: true,
+  connection: "lims_ethernet",
+  notes: null,
+  online: false,
 };
 
 describe("Instrument.isOnline", () => {
-  it("is true when last_seen within 60s", () => {
-    const now = new Date("2026-05-06T19:00:30Z");
-    expect(Instrument.isOnline(base, now)).toBe(true);
-  });
-  it("is false when last_seen >60s ago", () => {
-    const now = new Date("2026-05-06T19:02:00Z");
-    expect(Instrument.isOnline(base, now)).toBe(false);
+  it("usa lo que informa el backend", () => {
+    expect(Instrument.isOnline({ ...base, online: true })).toBe(true);
+    expect(Instrument.isOnline({ ...base, online: false })).toBe(false);
   });
 });
 
