@@ -1,80 +1,93 @@
-
-
 import { useEffect, useState, useMemo } from "react";
 import { events, samples as repo } from "@/adapters/ui/services";
 import { useViewState } from "@/adapters/ui/viewState";
-import type { SamplePage } from "@/application/ports/ISampleRepository";
-import type { SampleFiltersInputDTO as SampleFilters } from "@/application/inputDTO/SampleFiltersInputDTO";
+import { errorText, isAbort, useDebounced, useLoad } from "@/adapters/ui/useLoad";
+import { nextSort, type SortState } from "@/adapters/ui/sorting";
+import type { SampleFiltersInputDTO as SampleFilters, SampleSortKey } from "@/application/inputDTO/SampleFiltersInputDTO";
 import type { SampleOutputDTO } from "@/domain/outputDTO/SampleOutputDTO";
 import type { InstrumentTypeOutputDTO } from "@/domain/outputDTO/InstrumentTypeOutputDTO";
 import { primaryResultText, resultKeys, resultRows } from "@/domain/entities/SampleResult";
 import { useInstrumentTypes } from "@/adapters/ui/instrumentTypes";
+import { ErrorNotice, SortHeader } from "@/presentation/components/common/Feedback";
 
 const PAGE_SIZE = 50;
 
+// cuánto se espera después de la última tecla antes de buscar
+const FILTER_DELAY_MS = 350;
+
+// de fábrica: lo más nuevo arriba
+const DEFAULT_SORT: SortState = { key: "received", descending: true };
+
+// columnas de la tabla. Las que tienen clave se ordenan en el backend, sobre TODAS
+// las muestras y no solo sobre la página que se ve. "Resultado" no tiene: depende
+// del tipo de equipo y no es una columna de la base.
+const COLUMNS: Array<{ label: string; sortKey?: SampleSortKey }> = [
+  { label: "Recibido", sortKey: "received" },
+  { label: "Equipo", sortKey: "serial" },
+  { label: "Muestra", sortKey: "sample" },
+  { label: "Operador", sortKey: "operator" },
+  { label: "Programa", sortKey: "program" },
+  { label: "Resultado" },
+];
+
 export function SamplesView() {
-  const [page, setPage] = useState<SamplePage | null>(null);
-  // filtros, página y muestra elegida se guardan fuera de la pantalla: al ir a otra
-  // pantalla y volver, siguen como se dejaron
+  // filtros, orden, página y muestra elegida se guardan fuera de la pantalla: al ir a
+  // otra pantalla y volver, siguen como se dejaron
   const [offset, setOffset] = useViewState("samples.offset", 0);
   const [filters, setFilters] = useViewState<SampleFilters>("samples.filters", {});
+  const [sort, setSort] = useViewState<SortState>("samples.sort", DEFAULT_SORT);
   const [selectedUuid, setSelectedUuid] = useViewState<string | null>("samples.selectedUuid", null);
-  const [selectedSample, setSelectedSample] = useState<SampleOutputDTO | null>(null);
-  const [loading, setLoading] = useState(false);
-  const [error, setError] = useState<string | null>(null);
 
-  
+  // lo que se está escribiendo. Recién pasa a "filters" (y sale el pedido) cuando
+  // se deja de escribir: antes salía un pedido por cada tecla.
+  const [typed, setTyped] = useState({ serial: filters.serial ?? "", operator: filters.operator ?? "" });
+  const settled = useDebounced(typed, FILTER_DELAY_MS);
   useEffect(() => {
-    fetchPage();
-  }, [filters, offset]);
+    const serial = settled.serial.trim() || null;
+    const operator = settled.operator.trim() || null;
+    if (serial === (filters.serial ?? null) && operator === (filters.operator ?? null)) return;
+    setOffset(0);
+    setFilters({ ...filters, serial, operator });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [settled]);
 
-  
+  // si sale un pedido nuevo, el anterior se cancela (useLoad)
+  const { data: page, error, loading, reload } = useLoad(
+    (signal) =>
+      repo.listPaginated(
+        { ...filters, sortBy: sort.key as SampleSortKey, descending: sort.descending },
+        offset,
+        PAGE_SIZE,
+        signal,
+      ),
+    [filters, offset, sort],
+  );
+
   useEffect(() => {
-    const unsub = events.subscribe((e) => {
-      if (e.type === "sample_received") {
-        
-        if (offset === 0) fetchPage();
-      }
+    return events.subscribe((e) => {
+      // una muestra nueva solo cambia lo que se ve si se está en la primera página
+      if (e.type === "sample_received" && offset === 0) reload();
     });
-    return unsub;
-  }, [offset]);
-
-  
-  useEffect(() => {
-    if (!selectedUuid) {
-      setSelectedSample(null);
-      return;
-    }
-    repo.getByUuid(selectedUuid).then(setSelectedSample);
-  }, [selectedUuid]);
-
-  const fetchPage = async () => {
-    setLoading(true);
-    setError(null);
-    try {
-      const p = await repo.listPaginated(filters, offset, PAGE_SIZE);
-      setPage(p);
-    } catch (e) {
-      setError(String(e));
-    } finally {
-      setLoading(false);
-    }
-  };
+  }, [offset, reload]);
 
   const total = page?.total ?? 0;
   const items = page?.items ?? [];
+  const filtering = Boolean(filters.serial || filters.operator);
 
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 16, height: "100%" }}>
       <header style={{ display: "flex", alignItems: "baseline", justifyContent: "space-between" }}>
         <div>
           <h1 style={{ margin: 0, fontSize: 22, fontWeight: 600 }}>Muestras</h1>
-          <p style={{ margin: "4px 0 0", color: "var(--fg-muted)", fontSize: 12 }}>
+          <p style={{ margin: "4px 0 0", color: "var(--fg-muted)", fontSize: 12 }} aria-live="polite">
             {total} {total === 1 ? "muestra" : "muestras"} · página {Math.floor(offset / PAGE_SIZE) + 1}
+            {loading ? " · buscando…" : ""}
           </p>
         </div>
-        <FilterBar filters={filters} onChange={(f) => { setOffset(0); setFilters(f); }} />
+        <FilterBar typed={typed} onChange={setTyped} />
       </header>
+
+      {error && <ErrorNotice message={`No se pudieron cargar las muestras: ${error}`} onRetry={reload} />}
 
       <div
         style={{
@@ -95,62 +108,61 @@ export function SamplesView() {
             flexDirection: "column",
           }}
         >
-          {error ? (
-            <Empty text={`Error: ${error}`} />
-          ) : items.length === 0 && !loading ? (
-            <Empty
-              text="Sin muestras todavía"
-              hint="Cuando llegue una corrida del equipo va a aparecer acá."
-            />
+          {page === null ? (
+            <Empty text={error ? "No hay datos para mostrar" : "Cargando…"} />
+          ) : items.length === 0 ? (
+            filtering ? (
+              <Empty
+                text="Ninguna muestra coincide con el filtro"
+                hint="El filtro busca en cualquier parte del número de serie o del operador."
+              />
+            ) : (
+              <Empty text="Sin muestras todavía" hint="Cuando llegue una corrida del equipo va a aparecer acá." />
+            )
           ) : (
             <SampleTable
               items={items}
               selectedUuid={selectedUuid}
               onSelect={setSelectedUuid}
+              sort={sort}
+              onSort={(key) => {
+                setOffset(0);
+                setSort(nextSort(sort, key));
+              }}
             />
           )}
-          <Pagination
-            offset={offset}
-            limit={PAGE_SIZE}
-            total={total}
-            onChange={setOffset}
-          />
+          <Pagination offset={offset} limit={PAGE_SIZE} total={total} onChange={setOffset} />
         </div>
 
-        {selectedUuid && (
-          <SampleDetailPanel
-            sample={selectedSample}
-            onClose={() => setSelectedUuid(null)}
-          />
-        )}
+        {selectedUuid && <SampleDetailPanel uuid={selectedUuid} onClose={() => setSelectedUuid(null)} />}
       </div>
     </div>
   );
 }
 
 function FilterBar({
-  filters,
+  typed,
   onChange,
 }: {
-  filters: SampleFilters;
-  onChange: (f: SampleFilters) => void;
+  typed: { serial: string; operator: string };
+  onChange: (t: { serial: string; operator: string }) => void;
 }) {
   return (
-    <div style={{ display: "flex", gap: 8 }}>
+    <div role="search" style={{ display: "flex", gap: 8 }}>
       <input
-        placeholder="Filtrar por SN"
-        value={filters.serial ?? ""}
-        onChange={(e) =>
-          onChange({ ...filters, serial: e.currentTarget.value || null })
-        }
+        type="search"
+        aria-label="Filtrar por número de serie"
+        placeholder="Serie contiene…"
+        value={typed.serial}
+        onChange={(e) => onChange({ ...typed, serial: e.currentTarget.value })}
         style={inputStyle}
       />
       <input
-        placeholder="Filtrar por operador"
-        value={filters.operator ?? ""}
-        onChange={(e) =>
-          onChange({ ...filters, operator: e.currentTarget.value || null })
-        }
+        type="search"
+        aria-label="Filtrar por operador"
+        placeholder="Operador contiene…"
+        value={typed.operator}
+        onChange={(e) => onChange({ ...typed, operator: e.currentTarget.value })}
         style={inputStyle}
       />
     </div>
@@ -171,10 +183,14 @@ function SampleTable({
   items,
   selectedUuid,
   onSelect,
+  sort,
+  onSort,
 }: {
   items: SampleOutputDTO[];
   selectedUuid: string | null;
   onSelect: (uuid: string | null) => void;
+  sort: SortState;
+  onSort: (key: string) => void;
 }) {
   const types = useInstrumentTypes();
   return (
@@ -182,9 +198,13 @@ function SampleTable({
       <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 12 }}>
         <thead>
           <tr>
-            {["Recibido", "Equipo", "Muestra", "Operador", "Programa", "Resultado"].map((h) => (
-              <th
-                key={h}
+            {COLUMNS.map((c) => (
+              <SortHeader
+                key={c.label}
+                label={c.label}
+                sortKey={c.sortKey}
+                sort={sort}
+                onSort={onSort}
                 style={{
                   textAlign: "left",
                   padding: "10px 12px",
@@ -196,18 +216,19 @@ function SampleTable({
                   top: 0,
                   background: "var(--bg-elev-2)",
                 }}
-              >
-                {h}
-              </th>
+              />
             ))}
           </tr>
         </thead>
         <tbody>
           {items.map((s) => {
             const active = s.uuid === selectedUuid;
+            const received = new Date(s.receivedAt).toLocaleString("es-AR", { dateStyle: "short", timeStyle: "medium" });
             return (
               <tr
                 key={s.uuid}
+                // el clic en cualquier parte de la fila es una comodidad para el mouse;
+                // con teclado se usa el botón de la primera celda
                 onClick={() => onSelect(active ? null : s.uuid)}
                 style={{
                   cursor: "pointer",
@@ -221,7 +242,20 @@ function SampleTable({
                   if (!active) (e.currentTarget.style.background = "transparent");
                 }}
               >
-                <Td>{new Date(s.receivedAt).toLocaleString("es-AR", { dateStyle: "short", timeStyle: "medium" })}</Td>
+                <Td>
+                  <button
+                    type="button"
+                    className="pac-row-button"
+                    aria-pressed={active}
+                    aria-label={`${active ? "Cerrar" : "Ver"} el detalle de la muestra ${s.sampleIdentifier}, recibida ${received}`}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      onSelect(active ? null : s.uuid);
+                    }}
+                  >
+                    {received}
+                  </button>
+                </Td>
                 <Td mono>{s.serial} · {s.analyzerType}</Td>
                 <Td>{s.sampleIdentifier}</Td>
                 <Td>{s.operator ?? "—"}</Td>
@@ -277,13 +311,14 @@ function Pagination({
         color: "var(--fg-muted)",
       }}
     >
-      <button onClick={() => onChange(Math.max(0, offset - limit))} disabled={offset === 0} style={btnStyle}>
+      <button type="button" onClick={() => onChange(Math.max(0, offset - limit))} disabled={offset === 0} style={btnStyle}>
         ← anterior
       </button>
       <span>
         {page} / {totalPages}
       </span>
       <button
+        type="button"
         onClick={() => onChange(offset + limit)}
         disabled={offset + limit >= total}
         style={btnStyle}
@@ -312,17 +347,37 @@ function Empty({ text, hint }: { text: string; hint?: string }) {
   );
 }
 
-function SampleDetailPanel({
-  sample,
-  onClose,
-}: {
-  sample: SampleOutputDTO | null;
-  onClose: () => void;
-}) {
+// en qué está la carga del detalle
+type DetailState =
+  | { kind: "loading" }
+  | { kind: "missing" }
+  | { kind: "error"; message: string }
+  | { kind: "ready"; sample: SampleOutputDTO };
+
+function SampleDetailPanel({ uuid, onClose }: { uuid: string; onClose: () => void }) {
   const types = useInstrumentTypes();
-  if (!sample) {
+  const [state, setState] = useState<DetailState>({ kind: "loading" });
+  const [attempt, setAttempt] = useState(0);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    setState({ kind: "loading" });
+    repo
+      .getByUuid(uuid, controller.signal)
+      // el repositorio devuelve null cuando el backend dice que no existe
+      .then((found) => {
+        if (!controller.signal.aborted) setState(found ? { kind: "ready", sample: found } : { kind: "missing" });
+      })
+      .catch((e: unknown) => {
+        if (!controller.signal.aborted && !isAbort(e)) setState({ kind: "error", message: errorText(e) });
+      });
+    return () => controller.abort();
+  }, [uuid, attempt]);
+
+  if (state.kind !== "ready") {
     return (
-      <div
+      <aside
+        aria-label="Detalle de la muestra"
         style={{
           background: "var(--bg-elev-2)",
           border: "1px solid var(--border)",
@@ -330,14 +385,36 @@ function SampleDetailPanel({
           padding: 16,
           color: "var(--fg-muted)",
           fontSize: 12,
+          display: "flex",
+          flexDirection: "column",
+          gap: 12,
+          alignItems: "flex-start",
         }}
       >
-        Cargando…
-      </div>
+        {state.kind === "loading" && <span>Cargando…</span>}
+        {state.kind === "missing" && (
+          <span role="alert">
+            Esta muestra ya no existe. Puede haberse borrado, o el identificador quedó de una sesión anterior.
+          </span>
+        )}
+        {state.kind === "error" && (
+          <ErrorNotice
+            message={`No se pudo cargar la muestra: ${state.message}`}
+            onRetry={() => setAttempt((n) => n + 1)}
+          />
+        )}
+        {state.kind !== "loading" && (
+          <button type="button" onClick={onClose} style={btnStyle}>
+            Cerrar
+          </button>
+        )}
+      </aside>
     );
   }
+  const sample = state.sample;
   return (
     <aside
+      aria-label="Detalle de la muestra"
       style={{
         background: "var(--bg-elev-2)",
         border: "1px solid var(--border)",
@@ -359,7 +436,7 @@ function SampleDetailPanel({
         <strong style={{ fontSize: 13 }}>
           Muestra {sample.sampleIdentifier}
         </strong>
-        <button onClick={onClose} style={{ ...btnStyle, padding: "2px 8px" }}>×</button>
+        <button type="button" onClick={onClose} aria-label="Cerrar el detalle" style={{ ...btnStyle, padding: "2px 8px" }}>×</button>
       </header>
       <div style={{ padding: 16, fontSize: 12 }}>
         <Section title="Identificación">
@@ -483,7 +560,7 @@ function DistillationChart({ curve }: { curve: { pctRecovered: number; temperatu
     [curve],
   );
   return (
-    <svg width={W} height={H} style={{ display: "block" }}>
+    <svg width={W} height={H} style={{ display: "block" }} role="img" aria-label={`Curva de destilación, ${curve.length} puntos, de ${minY.toFixed(0)} a ${maxY.toFixed(0)} grados`}>
       <rect x={pad} y={pad} width={W - 2 * pad} height={H - 2 * pad} fill="none" stroke="var(--border)" />
       <path d={path} fill="none" stroke="var(--accent)" strokeWidth="1.5" />
       {curve.map((p, i) => (

@@ -3,12 +3,16 @@
 import { useEffect, useMemo, useState } from "react";
 import { server } from "@/adapters/ui/services";
 import type { NetInterfaceDTO as NetInterface, OsPlatform } from "@/domain/outputDTO/ServerOutputDTO";
+import { errorText } from "@/adapters/ui/useLoad";
+import { useSortedRows } from "@/adapters/ui/sorting";
+import { ErrorNotice, SortHeader } from "@/presentation/components/common/Feedback";
 
 export function NetworkDiagnostics() {
   const [ifaces, setIfaces] = useState<NetInterface[]>([]);
   const [equipmentIp, setEquipmentIp] = useState("");
   const [os, setOs] = useState<OsPlatform>("unknown");
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
   
   const [pickedNicName, setPickedNicName] = useState<string>("");
 
@@ -21,6 +25,10 @@ export function NetworkDiagnostics() {
       ]);
       setIfaces(nics);
       setOs(plat);
+      setError(null);
+    } catch (e) {
+      // antes el error no se capturaba: la tabla quedaba como si no hubiera interfaces
+      setError(errorText(e));
     } finally {
       setLoading(false);
     }
@@ -54,12 +62,19 @@ export function NetworkDiagnostics() {
   );
 
   const match = useMemo(() => analyzeMatch(equipmentIp, ifaces), [equipmentIp, ifaces]);
+  const { sorted, sort, toggle: toggleSort } = useSortedRows(ifaces, {
+    name: (n) => n.name,
+    ip: (n) => n.ip,
+    mask: (n) => n.prefixLen,
+    subnet: (n) => subnetOf(n.ip, n.prefixLen),
+  });
 
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
         <strong style={{ fontSize: 13 }}>Interfaces de red detectadas</strong>
         <button
+          type="button"
           onClick={refresh}
           disabled={loading}
           style={{
@@ -76,24 +91,26 @@ export function NetworkDiagnostics() {
         </button>
       </div>
 
+      {error && <ErrorNotice message={`No se pudieron leer las interfaces de red: ${error}`} onRetry={refresh} />}
+
       <table style={{ width: "100%", fontSize: 12, borderCollapse: "collapse" }}>
         <thead>
           <tr style={{ color: "var(--fg-muted)", textAlign: "left", borderBottom: "1px solid var(--border)" }}>
-            <th style={{ padding: "6px 8px" }}>Interfaz</th>
-            <th style={{ padding: "6px 8px" }}>IP</th>
-            <th style={{ padding: "6px 8px" }}>Máscara</th>
-            <th style={{ padding: "6px 8px" }}>Subred</th>
+            <SortHeader label="Interfaz" sortKey="name" sort={sort} onSort={toggleSort} style={{ padding: "6px 8px" }} />
+            <SortHeader label="IP" sortKey="ip" sort={sort} onSort={toggleSort} style={{ padding: "6px 8px" }} />
+            <SortHeader label="Máscara" sortKey="mask" sort={sort} onSort={toggleSort} style={{ padding: "6px 8px" }} />
+            <SortHeader label="Subred" sortKey="subnet" sort={sort} onSort={toggleSort} style={{ padding: "6px 8px" }} />
           </tr>
         </thead>
         <tbody>
           {ifaces.length === 0 ? (
             <tr>
               <td colSpan={4} style={{ padding: 12, color: "var(--fg-muted)", textAlign: "center" }}>
-                No se detectaron interfaces (¿conectaste cable / activaste Wi-Fi?)
+                {error ? "No hay datos para mostrar." : loading ? "Buscando interfaces…" : "No se detectaron interfaces (¿conectaste cable / activaste Wi-Fi?)"}
               </td>
             </tr>
           ) : (
-            ifaces.map((nic) => {
+            sorted.map((nic) => {
               const subnet = subnetOf(nic.ip, nic.prefixLen);
               const isMatching = match && match.matchingNic?.name === nic.name;
               return (
@@ -126,8 +143,9 @@ export function NetworkDiagnostics() {
 
       <div style={{ display: "flex", gap: 16, marginTop: 6, flexWrap: "wrap" }}>
         <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
-          <label style={{ fontSize: 12, color: "var(--fg-muted)" }}>IP del equipo PAC (la que muestra en su pantalla / Service)</label>
+          <label htmlFor="netdiag-equipment-ip" style={{ fontSize: 12, color: "var(--fg-muted)" }}>IP del equipo PAC (la que muestra en su pantalla / Service)</label>
           <input
+            id="netdiag-equipment-ip"
             type="text"
             placeholder="ej. 192.168.0.100"
             value={equipmentIp}
@@ -144,8 +162,9 @@ export function NetworkDiagnostics() {
           />
         </div>
         <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
-          <label style={{ fontSize: 12, color: "var(--fg-muted)" }}>Interfaz a configurar (la del cable al equipo)</label>
+          <label htmlFor="netdiag-nic" style={{ fontSize: 12, color: "var(--fg-muted)" }}>Interfaz a configurar (la del cable al equipo)</label>
           <select
+            id="netdiag-nic"
             value={pickedNicName}
             onChange={(e) => setPickedNicName(e.currentTarget.value)}
             style={{

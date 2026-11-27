@@ -1,6 +1,6 @@
 
 
-import React, { useEffect, useState } from "react";
+import React, { createContext, useContext, useEffect, useId, useState } from "react";
 import type {
   AppConfigDTO,
   HotFolderFormat,
@@ -18,10 +18,18 @@ import {
 } from "@/adapters/ui/services";
 import type { PluginOutputDTO } from "@/domain/outputDTO/PluginOutputDTO";
 import { NetworkDiagnostics } from "@/presentation/components/network/NetworkDiagnostics";
+import { errorText } from "@/adapters/ui/useLoad";
+import { useViewState } from "@/adapters/ui/viewState";
+import { ErrorNotice } from "@/presentation/components/common/Feedback";
 
 
 export function ConfigView() {
-  const [config, setConfig] = useState<AppConfigDTO | null>(null);
+  // lo editado y todavía no guardado vive fuera de la pantalla: al ir a otra pantalla y
+  // volver, sigue ahí. Antes se perdía sin aviso.
+  const [unsaved, setUnsaved] = useViewState<AppConfigDTO | null>("config.unsaved", null);
+  const [config, setConfig] = useState<AppConfigDTO | null>(unsaved);
+  const [dirty, setDirty] = useState(unsaved !== null);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [plugins, setPlugins] = useState<PluginOutputDTO[]>([]);
   const [instruments, setInstruments] = useState<InstrumentOutputDTO[]>([]);
   const [ips, setIps] = useState<string[]>([]);
@@ -35,56 +43,81 @@ export function ConfigView() {
       setInstruments(list);
     } catch (e) {
       
-      console.warn("list_instruments failed", e);
+      setError(`No se pudo actualizar la lista de equipos: ${errorText(e)}`);
+    }
+  };
+
+  // trae todo lo que la pantalla necesita. keepEdits = no pisar lo que se estaba editando.
+  const loadAll = async (keepEdits: boolean) => {
+    try {
+      const [cfg, plg, lips, insts] = await Promise.all([
+        configRepo.load(),
+        pluginRepo.listAll(),
+        server.listLocalIps(),
+        instrumentRepo.listAll(),
+      ]);
+      setPlugins(plg);
+      setIps(lips);
+      setInstruments(insts);
+      setLoadError(null);
+      if (keepEdits) return;
+
+      const instrumentsMap = { ...cfg.instruments };
+      for (const p of plg) {
+        const t = p.supportedTypes[0];
+        if (!instrumentsMap[t]) {
+          instrumentsMap[t] = {
+            enabled: true,
+            alias: null,
+            outputDir: null,
+            recentDir: null,
+            showKey: null,
+            showUnit: null,
+            selectedParameters: null,
+            hotFolderDir: null,
+            hotFolderFormat: null,
+          };
+        }
+      }
+      setConfig({
+        ...cfg,
+        instruments: instrumentsMap,
+        instrumentRoutes: cfg.instrumentRoutes ?? {},
+      });
+      setDirty(false);
+    } catch (e) {
+      setLoadError(errorText(e));
     }
   };
 
   useEffect(() => {
-    Promise.all([
-      configRepo.load(),
-      pluginRepo.listAll(),
-      server.listLocalIps(),
-      instrumentRepo.listAll(),
-    ])
-      .then(([cfg, plg, lips, insts]) => {
-        const instrumentsMap = { ...cfg.instruments };
-        for (const p of plg) {
-          const t = p.supportedTypes[0];
-          if (!instrumentsMap[t]) {
-            instrumentsMap[t] = {
-              enabled: true,
-              alias: null,
-              outputDir: null,
-              recentDir: null,
-              showKey: null,
-              showUnit: null,
-              selectedParameters: null,
-              hotFolderDir: null,
-              hotFolderFormat: null,
-            };
-          }
-        }
-        setConfig({
-          ...cfg,
-          instruments: instrumentsMap,
-          instrumentRoutes: cfg.instrumentRoutes ?? {},
-        });
-        setPlugins(plg);
-        setIps(lips);
-        setInstruments(insts);
-      })
-      .catch((e) => setError(String(e)));
+    // si quedaron cambios sin guardar de una visita anterior, se conservan
+    loadAll(unsaved !== null);
 
-    
-    
-    
     const unsub = events.subscribe((e) => {
       if (e.type === "instrument_discovered") {
         refreshInstruments();
       }
     });
     return unsub;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  // lo editado se guarda fuera de la pantalla mientras no esté guardado
+  useEffect(() => {
+    setUnsaved(dirty ? config : null);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [config, dirty]);
+
+  // aviso del navegador al cerrar o recargar la página con cambios sin guardar
+  useEffect(() => {
+    if (!dirty) return;
+    const warn = (e: BeforeUnloadEvent) => {
+      e.preventDefault();
+    };
+    window.addEventListener("beforeunload", warn);
+    return () => window.removeEventListener("beforeunload", warn);
+  }, [dirty]);
 
   const save = async () => {
     if (!config) return;
@@ -93,27 +126,41 @@ export function ConfigView() {
     try {
       await configRepo.save(config);
       setSavedAt(Date.now());
+      setDirty(false);
     } catch (e) {
-      setError(String(e));
+      // lo editado queda en pantalla para corregir y volver a guardar
+      setError(`No se pudo guardar la configuración: ${errorText(e)}`);
     } finally {
       setSaving(false);
     }
   };
 
-  if (error) {
-    return <div style={{ color: "var(--red)", fontSize: 12 }}>Error: {error}</div>;
-  }
+  const discard = () => {
+    setSavedAt(null);
+    setError(null);
+    loadAll(false);
+  };
+
   if (!config) {
-    return <div style={{ color: "var(--fg-muted)", fontSize: 12 }}>Cargando…</div>;
+    return loadError ? (
+      <ErrorNotice message={`No se pudo cargar la configuración: ${loadError}`} onRetry={() => loadAll(false)} />
+    ) : (
+      <div style={{ color: "var(--fg-muted)", fontSize: 12 }}>Cargando…</div>
+    );
   }
+
+  const markDirty = () => {
+    setSavedAt(null);
+    setDirty(true);
+  };
 
   const updateGeneral = (patch: Partial<AppConfigDTO["general"]>) => {
     setConfig({ ...config, general: { ...config.general, ...patch } });
-    setSavedAt(null);
+    markDirty();
   };
   const updateOutputFormats = (patch: Partial<AppConfigDTO["outputFormats"]>) => {
     setConfig({ ...config, outputFormats: { ...config.outputFormats, ...patch } });
-    setSavedAt(null);
+    markDirty();
   };
   const updateInstrument = (type: string, patch: Partial<InstrumentSettingsDTO>) => {
     setConfig({
@@ -123,7 +170,7 @@ export function ConfigView() {
         [type]: { ...config.instruments[type], ...patch },
       },
     });
-    setSavedAt(null);
+    markDirty();
   };
 
   return (
@@ -132,19 +179,35 @@ export function ConfigView() {
         <div>
           <h1 style={{ margin: 0, fontSize: 22, fontWeight: 600 }}>Configuración</h1>
           <p style={{ margin: "4px 0 0", color: "var(--fg-muted)", fontSize: 12 }}>
-            Cambios en delimiter, EOL, paths y parámetros se persisten
-            automáticamente al cerrar la app.
+            Los cambios se aplican recién al tocar <strong>Guardar configuración</strong>. La excepción
+            son las salidas por equipo (alias, formato y carpeta), que se guardan solas.
           </p>
         </div>
         <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
-          {savedAt && (
-            <span style={{ fontSize: 11, color: "var(--green)" }}>
-              ✓ Guardado
-            </span>
+          <span role="status" style={{ fontSize: 11, color: dirty ? "var(--amber)" : "var(--green)" }}>
+            {dirty ? "Cambios sin guardar" : savedAt ? "✓ Guardado" : ""}
+          </span>
+          {dirty && (
+            <button
+              type="button"
+              onClick={discard}
+              disabled={saving}
+              style={{
+                background: "var(--bg-elev-3)",
+                border: "1px solid var(--border)",
+                borderRadius: "var(--radius-sm)",
+                padding: "8px 12px",
+                color: "var(--fg)",
+                fontSize: 12,
+              }}
+            >
+              Descartar
+            </button>
           )}
           <button
+            type="button"
             onClick={save}
-            disabled={saving}
+            disabled={saving || !dirty}
             style={{
               background: "var(--accent)",
               border: "none",
@@ -153,8 +216,7 @@ export function ConfigView() {
               color: "white",
               fontSize: 12,
               fontWeight: 500,
-              cursor: saving ? "wait" : "pointer",
-              opacity: saving ? 0.6 : 1,
+              cursor: saving ? "wait" : undefined,
             }}
           >
             {saving ? "Guardando..." : "Guardar configuración"}
@@ -162,18 +224,23 @@ export function ConfigView() {
         </div>
       </header>
 
+      {loadError && (
+        <ErrorNotice message={`No se pudieron actualizar los datos de la pantalla: ${loadError}`} onRetry={() => loadAll(true)} />
+      )}
+      {error && <ErrorNotice message={error} onDismiss={() => setError(null)} />}
+
       <Card title="General — Formato de archivos de salida">
         <Row label="Delimitador entre campos">
-          <input
+          <RowInput
             value={config.general.delimiter}
             onChange={(e) => updateGeneral({ delimiter: e.currentTarget.value })}
             maxLength={4}
             style={{ ...inputStyle, width: 80, fontFamily: "ui-monospace, monospace" }}
           />
-          <Hint>Default: <code>;</code> · Tab: escribí "\t" o usá <code>TAB</code></Hint>
+          <Hint>De fábrica: <code>;</code> · Para tabulación escribí la palabra <code>TAB</code></Hint>
         </Row>
         <Row label="Fin de línea (EOL)">
-          <select
+          <RowSelect
             value={config.general.eol}
             onChange={(e) => updateGeneral({ eol: e.currentTarget.value })}
             style={{ ...inputStyle, width: 140 }}
@@ -182,7 +249,7 @@ export function ConfigView() {
             <option value="CR">CR</option>
             <option value="LF">LF</option>
             <option value="CR-LF">CR-LF</option>
-          </select>
+          </RowSelect>
         </Row>
         <Row label="Mostrar clave del campo (key)">
           <Switch
@@ -265,29 +332,27 @@ export function ConfigView() {
           <Switch
             checked={config.outputFormats.writeGlobalMasterCsv}
             onChange={(v) => updateOutputFormats({ writeGlobalMasterCsv: v })}
-            hint="DB/_global/master.csv con TODAS las muestras de todos los equipos"
+            hint="Un solo master.csv con las muestras de todos los equipos"
           />
         </Row>
         <Row label="Espejar a carpeta Recientes">
           <Switch
             checked={config.outputFormats.mirrorToRecent}
             onChange={(v) => updateOutputFormats({ mirrorToRecent: v })}
-            hint="Copia los archivos a recent_dir además de db_dir"
+            hint="Además del archivo histórico, copia los archivos a la carpeta de recientes"
           />
         </Row>
       </Card>
 
       <Card title="Carpetas de almacenamiento">
         <p style={{ margin: "0 0 8px", fontSize: 11, color: "var(--fg-muted)" }}>
-          El archivo histórico (json/reports/curves/master.csv) se guarda automáticamente en{" "}
-          <code style={{ background: "var(--bg-elev-3)", padding: "1px 4px", borderRadius: 3 }}>
-            ~/Documents/PAC-Collector/DB
-          </code>{" "}
-          y no se puede mover por la UI (evita que se confunda con la carpeta destino LIMS). Si
-          <em> realmente</em> necesitás moverlo, editá <code>settings.json</code> a mano.
+          Las muestras quedan en la base de datos del programa. Los archivos históricos (json, informes,
+          curvas, master.csv) se escriben en la subcarpeta <code>db</code> de la carpeta de datos del
+          programa, y los recientes en la subcarpeta <code>recent</code>. La carpeta de datos se elige al
+          instalar (variable <code>PAC_COLLECTOR_DATA_DIR</code>) y no se cambia desde esta pantalla.
         </p>
         <Row label="Mantener últimas N en Recientes">
-          <input
+          <RowInput
             type="number"
             min={1}
             max={1000}
@@ -297,24 +362,28 @@ export function ConfigView() {
             }
             style={{ ...inputStyle, width: 80 }}
           />
+          <Hint>Por cada tipo de archivo, en la carpeta de recientes quedan solo los últimos N.</Hint>
         </Row>
       </Card>
 
       <Card title="Servidor de red">
-        <Row label="IP del servidor (override)">
-          <select
+        <Row label="IP del servidor (la que se anuncia a los equipos)">
+          <RowInput
+            list="server-ip-options"
             value={config.general.selectedIp ?? ""}
-            onChange={(e) => updateGeneral({ selectedIp: e.currentTarget.value || null })}
-            style={{ ...inputStyle, width: 240 }}
-          >
-            <option value="">(automático — IP por routing)</option>
+            placeholder="(automático)"
+            onChange={(e) => updateGeneral({ selectedIp: e.currentTarget.value.trim() || null })}
+            style={{ ...inputStyle, width: 240, fontFamily: "ui-monospace, monospace" }}
+          />
+          <datalist id="server-ip-options">
             {ips.map((ip) => (
-              <option key={ip} value={ip}>{ip}</option>
+              <option key={ip} value={ip} />
             ))}
-          </select>
+          </datalist>
           <Hint>
-            En automático la app responde a cada equipo con la IP local que rutea hacia él (multi-NIC OK).
-            Override solo si tenés VPN / NAT que confunda al kernel.
+            Vacío = automático: a cada equipo se le anuncia la dirección de esta máquina por la que se llega a él.
+            Se puede elegir una de la lista o escribirla. En Docker hay que escribir la dirección de la PC en la
+            red del laboratorio, que no figura en la lista.
           </Hint>
         </Row>
         <Row label="Auto-start del servidor al abrir">
@@ -337,7 +406,7 @@ export function ConfigView() {
           </Hint>
         </Row>
         <Row label="Puerto IPP">
-          <input
+          <RowInput
             type="number"
             min={1}
             max={65535}
@@ -399,7 +468,7 @@ export function ConfigView() {
                   alias: next.alias,
 });
               } catch (e) {
-                setError(String(e));
+                setError(`No se pudo guardar la salida del equipo: ${errorText(e)}`);
               }
             }}
             onPickFolder={async (serial, label) => {
@@ -427,7 +496,7 @@ export function ConfigView() {
                     alias: next.alias,
 });
                 } catch (e) {
-                  setError(String(e));
+                  setError(`No se pudo guardar la salida del equipo: ${errorText(e)}`);
                 }
               }
             }}
@@ -452,12 +521,6 @@ export function ConfigView() {
               }}
             >
               <summary style={{ cursor: "pointer", display: "flex", alignItems: "center", gap: 10 }}>
-                <input
-                  type="checkbox"
-                  checked={inst.enabled}
-                  onClick={(e) => e.stopPropagation()}
-                  onChange={(e) => updateInstrument(type, { enabled: e.currentTarget.checked })}
-                />
                 <strong style={{ fontSize: 13 }}>{p.displayName}</strong>
                 <span style={{ fontSize: 11, color: "var(--fg-muted)" }}>{type}</span>
               </summary>
@@ -465,10 +528,12 @@ export function ConfigView() {
                 <p style={{ margin: 0, fontSize: 11, color: "var(--fg-muted)" }}>
                   Las carpetas destino se configuran arriba en{" "}
                   <strong>“Salidas para automatización (hot folders)”</strong>{" "}
-                  por equipo y serial. Acá quedan sólo overrides de formato.
+                por equipo y serial. Acá quedan sólo overrides de formato. Para dejar de procesar un
+                  modelo, deshabilitá su plugin en <strong>Plugins</strong>; para un equipo puntual,
+                  en <strong>Equipos</strong>.
                 </p>
                 <Row label="Override ShowKey (override del global)">
-                  <select
+                  <RowSelect
                     value={inst.showKey === null ? "" : inst.showKey ? "true" : "false"}
                     onChange={(e) => {
                       const v = e.currentTarget.value;
@@ -481,10 +546,10 @@ export function ConfigView() {
                     <option value="">(usar global: {String(config.general.showKey)})</option>
                     <option value="true">true</option>
                     <option value="false">false</option>
-                  </select>
+                  </RowSelect>
                 </Row>
                 <Row label="Override ShowUnit">
-                  <select
+                  <RowSelect
                     value={inst.showUnit === null ? "" : inst.showUnit ? "true" : "false"}
                     onChange={(e) => {
                       const v = e.currentTarget.value;
@@ -497,7 +562,7 @@ export function ConfigView() {
                     <option value="">(usar global: {String(config.general.showUnit)})</option>
                     <option value="true">true</option>
                     <option value="false">false</option>
-                  </select>
+                  </RowSelect>
                 </Row>
               </div>
             </details>
@@ -550,8 +615,9 @@ function EquipmentRoutePanel({
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 12, fontSize: 12 }}>
       <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
-        <label style={{ color: "var(--fg-muted)", minWidth: 110 }}>Equipo:</label>
+        <label htmlFor="route-serial" style={{ color: "var(--fg-muted)", minWidth: 110 }}>Equipo:</label>
         <select
+          id="route-serial"
           value={selectedSerial}
           onChange={(e) => setSelectedSerial(e.currentTarget.value)}
           style={{ ...inputStyle, flex: 1 }}
@@ -586,21 +652,22 @@ function EquipmentRoutePanel({
       {inst && route ? (
         <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
           <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
-            <label style={{ color: "var(--fg-muted)", minWidth: 110 }}>Alias:</label>
-            <input
+            <label htmlFor="route-alias" style={{ color: "var(--fg-muted)", minWidth: 110 }}>Alias:</label>
+            <CommitInput
+              id="route-alias"
+              key={inst.serial}
               type="text"
               placeholder={`p.ej. ${inst.analyzerType}-${inst.serial.slice(0, 4)}`}
               value={route.alias ?? ""}
-              onChange={(e) =>
-                onChange(inst.serial, { alias: e.currentTarget.value || null })
-              }
+              onCommit={(v) => onChange(inst.serial, { alias: v.trim() || null })}
               style={{ ...inputStyle, flex: 1 }}
             />
           </div>
 
           <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
-            <label style={{ color: "var(--fg-muted)", minWidth: 110 }}>Formato:</label>
+            <label htmlFor="route-format" style={{ color: "var(--fg-muted)", minWidth: 110 }}>Formato:</label>
             <select
+              id="route-format"
               value={route.hotFolderFormat ?? ""}
               onChange={(e) => {
                 const v = e.currentTarget.value;
@@ -619,13 +686,14 @@ function EquipmentRoutePanel({
           </div>
 
           <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
-            <label style={{ color: "var(--fg-muted)", minWidth: 110 }}>Carpeta:</label>
+            <label htmlFor="route-folder" style={{ color: "var(--fg-muted)", minWidth: 110 }}>Carpeta:</label>
             <span style={{ flex: 1 }}>
               {active ? (
                 <FolderInput
+                  key={inst.serial}
                   value={route.hotFolderDir ?? ""}
-                  placeholder="(elegí la carpeta que LIMS watchea)"
-                  onChange={(v) => onChange(inst.serial, { hotFolderDir: v || null })}
+                  placeholder="ruta completa de la carpeta que lee el LIMS"
+                  onChange={(v) => onChange(inst.serial, { hotFolderDir: v.trim() || null })}
                   onBrowse={() =>
                     onPickFolder(
                       inst.serial,
@@ -662,7 +730,11 @@ function Card({ title, children }: { title: string; children: React.ReactNode })
   );
 }
 
+// el id del campo de la fila, para que la etiqueta quede asociada a su campo
+const RowIdContext = createContext<string | undefined>(undefined);
+
 function Row({ label, children }: { label: string; children: React.ReactNode }) {
+  const id = useId();
   return (
     <div
       style={{
@@ -673,12 +745,30 @@ function Row({ label, children }: { label: string; children: React.ReactNode }) 
         fontSize: 12,
       }}
     >
-      <label style={{ color: "var(--fg-muted)" }}>{label}</label>
-      <div style={{ display: "flex", gap: 10, alignItems: "center" }}>{children}</div>
+      {label ? (
+        <label htmlFor={id} style={{ color: "var(--fg-muted)" }}>
+          {label}
+        </label>
+      ) : (
+        <span />
+      )}
+      <div style={{ display: "flex", gap: 10, alignItems: "center" }}>
+        <RowIdContext.Provider value={id}>{children}</RowIdContext.Provider>
+      </div>
     </div>
   );
 }
 
+// campo de texto y lista que toman el id de la fila donde están
+function RowInput(props: React.InputHTMLAttributes<HTMLInputElement>) {
+  return <input id={useContext(RowIdContext)} {...props} />;
+}
+
+function RowSelect(props: React.SelectHTMLAttributes<HTMLSelectElement>) {
+  return <select id={useContext(RowIdContext)} {...props} />;
+}
+
+// interruptor: un botón de verdad, que se maneja con teclado y dice su estado
 function Switch({
   checked,
   onChange,
@@ -688,17 +778,25 @@ function Switch({
   onChange: (v: boolean) => void;
   hint?: string;
 }) {
+  const id = useContext(RowIdContext);
   return (
-    <label style={{ display: "flex", alignItems: "center", gap: 8, cursor: "pointer" }}>
-      <span
+    <span style={{ display: "flex", alignItems: "center", gap: 8 }}>
+      <button
+        type="button"
+        role="switch"
+        id={id}
+        aria-checked={checked}
+        onClick={() => onChange(!checked)}
         style={{
           width: 32,
           height: 18,
           borderRadius: 18,
           background: checked ? "var(--accent)" : "var(--bg-elev-3)",
-          border: "1px solid var(--border)",
+          border: "1px solid var(--border-strong)",
           position: "relative",
           transition: "background 100ms ease",
+          padding: 0,
+          flexShrink: 0,
         }}
       >
         <span
@@ -713,16 +811,35 @@ function Switch({
             transition: "left 100ms ease",
           }}
         />
-      </span>
-      <input
-        type="checkbox"
-        checked={checked}
-        onChange={(e) => onChange(e.currentTarget.checked)}
-        style={{ position: "absolute", opacity: 0, pointerEvents: "none" }}
-      />
-      <span style={{ fontSize: 11, color: "var(--fg)" }}>{checked ? "ON" : "OFF"}</span>
+      </button>
+      <span aria-hidden="true" style={{ fontSize: 11, color: "var(--fg)" }}>{checked ? "ON" : "OFF"}</span>
       {hint && <span style={{ fontSize: 11, color: "var(--fg-dim)" }}>{hint}</span>}
-    </label>
+    </span>
+  );
+}
+
+// Campo de texto que avisa el cambio recién al salir del campo o al tocar Enter.
+// Para los datos que se guardan solos: antes salía un pedido de guardado por cada tecla.
+function CommitInput({
+  value,
+  onCommit,
+  ...rest
+}: { value: string; onCommit: (v: string) => void } & Omit<React.InputHTMLAttributes<HTMLInputElement>, "value" | "onChange">) {
+  const [text, setText] = useState(value);
+  useEffect(() => setText(value), [value]);
+  const commit = () => {
+    if (text !== value) onCommit(text);
+  };
+  return (
+    <input
+      {...rest}
+      value={text}
+      onChange={(e) => setText(e.currentTarget.value)}
+      onBlur={commit}
+      onKeyDown={(e) => {
+        if (e.key === "Enter") commit();
+      }}
+    />
   );
 }
 
@@ -739,13 +856,15 @@ function FolderInput({
 }) {
   return (
     <span style={{ display: "flex", gap: 6, flex: 1, alignItems: "center" }}>
-      <input
+      <CommitInput
+        id="route-folder"
         value={value}
         placeholder={placeholder}
-        onChange={(e) => onChange(e.currentTarget.value)}
+        onCommit={onChange}
         style={{ ...inputStyle, flex: 1, fontFamily: "ui-monospace, monospace" }}
       />
       <button
+        type="button"
         onClick={onBrowse}
         style={{
           background: "var(--bg-elev-3)",
@@ -757,7 +876,7 @@ function FolderInput({
           cursor: "pointer",
         }}
       >
-        Examinar…
+        Escribir ruta…
       </button>
     </span>
   );

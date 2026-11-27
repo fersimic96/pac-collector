@@ -8,6 +8,9 @@ import type {
 } from "@/domain/outputDTO/InstrumentOutputDTO";
 import type { PollDeviceStatusDTO, ServerStatusDTO } from "@/domain/outputDTO/ServerOutputDTO";
 import { onAccent } from "@/design-tokens/colors";
+import { errorText } from "@/adapters/ui/useLoad";
+import { useSortedRows } from "@/adapters/ui/sorting";
+import { ErrorNotice, SortHeader } from "@/presentation/components/common/Feedback";
 
 // El catálogo de equipos: los que el programa descubrió porque mandaron algo y
 // los que se cargan a mano. Acá se dan de alta, se editan y se habilitan.
@@ -17,6 +20,18 @@ const CONNECTION_LABEL: Record<InstrumentConnection, string> = {
   print: "Impresión",
   poll: "Consulta (el programa pregunta)",
 };
+
+// columnas de la tabla que se pueden ordenar
+const COLUMNS: Array<{ key: string; label: string }> = [
+  { key: "state", label: "Estado" },
+  { key: "serial", label: "Serie" },
+  { key: "type", label: "Tipo" },
+  { key: "alias", label: "Alias" },
+  { key: "connection", label: "Conexión" },
+  { key: "ip", label: "Dirección" },
+  { key: "samples", label: "Muestras" },
+  { key: "seen", label: "Última actividad" },
+];
 
 // lo que se está escribiendo en el formulario
 interface Draft {
@@ -87,15 +102,19 @@ export function InstrumentsView() {
   const [status, setStatus] = useState<ServerStatusDTO | null>(null);
   const [draft, setDraft] = useState<Draft | null>(null);
   const [saving, setSaving] = useState(false);
+  // error de una acción (guardar, iniciar la consulta)
   const [error, setError] = useState<string | null>(null);
+  // error al traer la lista. Va aparte: se borra solo cuando la lista vuelve a cargar.
+  const [loadError, setLoadError] = useState<string | null>(null);
 
   const refresh = async () => {
     try {
       const [items, st] = await Promise.all([repo.listAll(), server.getStatus()]);
       setList(items);
       setStatus(st);
+      setLoadError(null);
     } catch (e) {
-      setError(e instanceof Error ? e.message : String(e));
+      setLoadError(errorText(e));
     }
   };
 
@@ -137,6 +156,16 @@ export function InstrumentsView() {
 
   const pollBySerial = new Map((status?.pollDevices ?? []).map((d) => [d.serial, d]));
   const hasPollDevices = list.some((i) => i.connection === "poll");
+  const { sorted, sort, toggle: toggleSort } = useSortedRows(list, {
+    state: (i) => (!i.enabled ? 2 : i.online ? 0 : 1),
+    serial: (i) => i.serial,
+    type: (i) => i.analyzerType,
+    alias: (i) => i.alias,
+    connection: (i) => CONNECTION_LABEL[i.connection],
+    ip: (i) => i.lastIp,
+    samples: (i) => i.totalSamples,
+    seen: (i) => i.lastSeenAt,
+  });
 
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
@@ -152,11 +181,8 @@ export function InstrumentsView() {
         </button>
       </header>
 
-      {error && (
-        <div role="alert" style={{ ...panel, borderColor: "var(--red)", color: "var(--red)", fontSize: 12 }}>
-          {error}
-        </div>
-      )}
+      {loadError && <ErrorNotice message={`No se pudo actualizar la lista de equipos: ${loadError}`} onRetry={refresh} />}
+      {error && <ErrorNotice message={error} onDismiss={() => setError(null)} />}
 
       {hasPollDevices && status && (
         <div style={{ ...panel, display: "flex", alignItems: "center", gap: 12, fontSize: 12 }}>
@@ -191,13 +217,14 @@ export function InstrumentsView() {
           <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 12 }}>
             <thead>
               <tr>
-                {["Estado", "Serie", "Tipo", "Alias", "Conexión", "Dirección", "Muestras", "Última actividad", ""].map((h) => (
-                  <th key={h} style={thStyle}>{h}</th>
+                {COLUMNS.map((c) => (
+                  <SortHeader key={c.key} label={c.label} sortKey={c.key} sort={sort} onSort={toggleSort} style={thStyle} />
                 ))}
+                <th scope="col" style={thStyle}><span className="pac-visually-hidden">Acciones</span></th>
               </tr>
             </thead>
             <tbody>
-              {list.map((inst) => (
+              {sorted.map((inst) => (
                 <tr key={inst.serial} style={{ opacity: inst.enabled ? 1 : 0.55 }}>
                   <td style={cellStyle}><StateCell inst={inst} poll={pollBySerial.get(inst.serial)} /></td>
                   <td style={{ ...cellStyle, fontFamily: MONO }}>{inst.serial}</td>
@@ -208,7 +235,7 @@ export function InstrumentsView() {
                   <td style={cellStyle}>{inst.totalSamples}</td>
                   <td style={cellStyle}>{lastSeenText(inst.lastSeenAt)}</td>
                   <td style={{ ...cellStyle, textAlign: "right" }}>
-                    <button type="button" onClick={() => { setError(null); setDraft(draftOf(inst)); }} style={secondaryBtn}>
+                    <button type="button" aria-label={`Editar el equipo ${inst.serial}`} onClick={() => { setError(null); setDraft(draftOf(inst)); }} style={secondaryBtn}>
                       Editar
                     </button>
                   </td>
