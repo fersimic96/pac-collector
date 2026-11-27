@@ -174,13 +174,14 @@ public sealed class PrintConnector : ConnectorBase
 
     protected override Task[] Open(CancellationToken ct)
     {
-        var port = _config.Snapshot().General.PrintPort;
+        var general = _config.Snapshot().General;
+        var port = general.PrintPort;
         var bind = new IPEndPoint(IPAddress.Any, port);
         var listener = new TcpListener(bind);
         listener.Start();
         Port = port;
 
-        var print = new PrintServer(bind, _receivePrint, Log);
+        var print = new PrintServer(bind, _receivePrint, Log, general.PrintReadTimeoutMs, general.PrintIdleGapMs);
         return new[] { Task.Run(() => print.RunAsync(listener, ct)) };
     }
 }
