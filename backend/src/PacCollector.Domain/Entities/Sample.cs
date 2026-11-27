@@ -61,6 +61,10 @@ public sealed class Sample
 
     public string ContentHash { get; set; } = string.Empty;
 
+    // cosas del mensaje que no se pudieron leer bien (un valor que no es un número,
+    // un punto de la curva fuera de rango). La muestra se guarda igual, con el aviso.
+    public List<string> Warnings { get; set; } = new();
+
     // true si es un ensayo de destilación: lleva el archivo de texto clásico de LIMS.
     // Lo marca el plugin que interpretó el mensaje, según su especificación.
     public bool IsDistillation { get; set; }
