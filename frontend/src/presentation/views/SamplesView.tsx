@@ -369,6 +369,15 @@ function SampleDetailPanel({
           <KV label="Inicio" value={sample.startAt ? new Date(sample.startAt).toLocaleString("es-AR") : "—"} />
           <KV label="Fin" value={sample.endAt ? new Date(sample.endAt).toLocaleString("es-AR") : "—"} />
         </Section>
+        {sample.warnings.length > 0 && (
+          <Section title="Avisos de lectura">
+            <ul role="alert" style={{ margin: 0, paddingLeft: 16, color: "var(--amber)" }}>
+              {sample.warnings.map((w) => (
+                <li key={w}>{w}</li>
+              ))}
+            </ul>
+          </Section>
+        )}
         <Section title="Resultados">
           <ResultsByType sample={sample} type={types[sample.analyzerType]} />
         </Section>
