@@ -14,6 +14,10 @@ export interface InstrumentOutputDTO {
   enabled: boolean;
   connection: InstrumentConnection;
   notes: string | null;
+  // solo para la conexión por consulta
+  pollPort: number;
+  pollIntervalMs: number;
+  pollReadResults: boolean;
   // lo calcula el backend: el equipo dio señales de vida hace poco
   online: boolean;
 }
@@ -26,4 +30,7 @@ export interface SaveInstrumentInputDTO {
   connection?: InstrumentConnection;
   notes?: string;
   ip?: string;
+  pollPort?: number;
+  pollIntervalMs?: number;
+  pollReadResults?: boolean;
 }

@@ -41,6 +41,11 @@ export interface GeneralSettingsDTO {
   limsTcpPort: number;
   limsReadTimeoutMs: number;
   maxMessageBytes: number;
+  // conexión por consulta
+  pollEnabled: boolean;
+  pollConnectTimeoutMs: number;
+  pollReceiveTimeoutMs: number;
+  pollReconnectDelayMs: number;
 }
 
 export interface OutputFormatsDTO {

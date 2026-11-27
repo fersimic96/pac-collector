@@ -7,6 +7,13 @@ import type {
 } from "@/domain/outputDTO/ServerOutputDTO";
 import { request } from "@/infrastructure/api/httpClient";
 
+// la dirección de cada forma de recibir
+const PATH: Record<ReceptionKind, string> = {
+  lims: "/api/listeners",
+  print: "/api/print-listener",
+  poll: "/api/poll-listener",
+};
+
 const PLATFORMS: readonly OsPlatform[] = ["macos", "windows", "linux", "unknown"];
 
 export class ServerRepositoryImpl implements IServerRepository {
@@ -15,11 +22,11 @@ export class ServerRepositoryImpl implements IServerRepository {
   }
 
   async startReception(kind: ReceptionKind): Promise<void> {
-    await request<void>("POST", kind === "lims" ? "/api/listeners/start" : "/api/print-listener/start");
+    await request<void>("POST", PATH[kind] + "/start");
   }
 
   async stopReception(kind: ReceptionKind): Promise<void> {
-    await request<void>("POST", kind === "lims" ? "/api/listeners/stop" : "/api/print-listener/stop");
+    await request<void>("POST", PATH[kind] + "/stop");
   }
 
   async listLocalIps(): Promise<string[]> {
@@ -42,6 +49,9 @@ export class ServerRepositoryImpl implements IServerRepository {
       ...raw,
       listenerError: raw.listenerError ?? null,
       printListenerError: raw.printListenerError ?? null,
+      pollRunning: raw.pollRunning === true,
+      pollError: raw.pollError ?? null,
+      pollDevices: raw.pollDevices ?? [],
     };
   }
 }

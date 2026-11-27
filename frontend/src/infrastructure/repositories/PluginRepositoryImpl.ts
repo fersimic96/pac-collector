@@ -1,4 +1,5 @@
 import type { IPluginRepository } from "@/application/ports/IPluginRepository";
+import type { InstrumentTypeOutputDTO } from "@/domain/outputDTO/InstrumentTypeOutputDTO";
 import type { PluginOutputDTO } from "@/domain/outputDTO/PluginOutputDTO";
 import { request, seg } from "@/infrastructure/api/httpClient";
 
@@ -10,6 +11,11 @@ export class PluginRepositoryImpl implements IPluginRepository {
 
   async setEnabled(id: string, enabled: boolean): Promise<void> {
     await request<void>("PATCH", `/api/plugins/${seg(id)}/enabled`, { enabled });
+  }
+
+  async listInstrumentTypes(): Promise<InstrumentTypeOutputDTO[]> {
+    const list = await request<InstrumentTypeOutputDTO[]>("GET", "/api/instrument-types");
+    return list.map((t) => ({ ...t, primaryKeys: t.primaryKeys ?? [], fields: t.fields ?? {} }));
   }
 
   // único punto de conversión de la respuesta del backend
