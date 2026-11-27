@@ -18,8 +18,8 @@ La pantalla queda en <http://127.0.0.1:5174>, solo desde esta PC.
 Para correr los tests dentro de Docker:
 
 ```
-docker build --target test .            backend (472 tests)
-docker build --target frontend-test .   pantalla: tipos y 32 tests
+docker build --target test .            backend (516 tests)
+docker build --target frontend-test .   pantalla: tipos y 48 tests
 ```
 
 En Windows conviene correrlos así y no con `dotnet test`: Smart App Control
@@ -129,6 +129,7 @@ docker compose -f docker-compose.yml -f docker-compose.linux-host.yml up --build
 - Un mensaje con coma decimal, un valor que no es número y un punto de curva
   ilegible: queda guardado con el número bien leído, el texto original y avisos.
 - Al detener el contenedor, la recepción espera a las conexiones en curso antes de cerrar.
-- Los 472 tests del backend y los 48 de la pantalla pasan dentro de Docker.
+- La hora de inicio de una muestra queda con la hora local del laboratorio (-03:00).
+- Los 516 tests del backend y los 48 de la pantalla pasan dentro de Docker.
 
 No se probó: equipos reales, la recepción por impresión, ni la variante para Linux.
