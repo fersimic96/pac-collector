@@ -19,6 +19,7 @@ internal sealed class HotFolderExporter
         AppConfig cfg,
         string baseName,
         bool isDistillation,
+        string? catalogAlias,
         CancellationToken ct)
     {
         HotFolderFormat? fmt = null;
@@ -39,6 +40,10 @@ internal sealed class HotFolderExporter
             routeAlias = string.IsNullOrWhiteSpace(inst.Alias) ? null : inst.Alias;
             templateName = inst.HotFolderTemplate;
         }
+        // el alias del equipo es el del catalogo. Los de la ruta y del tipo quedan solo
+        // como respaldo para configuraciones anteriores.
+        if (!string.IsNullOrWhiteSpace(catalogAlias)) routeAlias = catalogAlias;
+
         if (string.IsNullOrEmpty(dir)) return;
 
         try { Directory.CreateDirectory(dir); }
