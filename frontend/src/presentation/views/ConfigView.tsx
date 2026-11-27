@@ -21,6 +21,7 @@ import { NetworkDiagnostics } from "@/presentation/components/network/NetworkDia
 import { errorText } from "@/adapters/ui/useLoad";
 import { useViewState } from "@/adapters/ui/viewState";
 import { ErrorNotice } from "@/presentation/components/common/Feedback";
+import { useInstrumentTypes } from "@/adapters/ui/instrumentTypes";
 
 
 export function ConfigView() {
@@ -364,6 +365,28 @@ export function ConfigView() {
           />
           <Hint>Por cada tipo de archivo, en la carpeta de recientes quedan solo los últimos N.</Hint>
         </Row>
+        <Row label="Conservar el histórico (días)">
+          <RowInput
+            type="number"
+            min={0}
+            max={36500}
+            value={config.general.historyKeepDays}
+            onChange={(e) => updateGeneral({ historyKeepDays: Math.max(0, parseInt(e.currentTarget.value) || 0) })}
+            style={{ ...inputStyle, width: 80 }}
+          />
+          <Hint>0 = conservar siempre. Con otro valor, se borran los archivos por muestra más viejos (nunca master.csv ni la base de datos).</Hint>
+        </Row>
+        <Row label="Copias de mensajes no reconocidos">
+          <RowInput
+            type="number"
+            min={0}
+            max={100000}
+            value={config.general.unknownKeep}
+            onChange={(e) => updateGeneral({ unknownKeep: Math.max(0, parseInt(e.currentTarget.value) || 0) })}
+            style={{ ...inputStyle, width: 80 }}
+          />
+          <Hint>Cuántas copias en archivo quedan por grupo. 0 = sin límite. El mensaje original está siempre en la base.</Hint>
+        </Row>
       </Card>
 
       <Card title="Servidor de red">
@@ -385,6 +408,16 @@ export function ConfigView() {
             Se puede elegir una de la lista o escribirla. En Docker hay que escribir la dirección de la PC en la
             red del laboratorio, que no figura en la lista.
           </Hint>
+        </Row>
+        <Row label="Equipo en línea si avisó hace menos de (segundos)">
+          <RowInput
+            type="number"
+            min={5}
+            max={86400}
+            value={config.general.onlineThresholdSeconds}
+            onChange={(e) => updateGeneral({ onlineThresholdSeconds: Math.max(5, parseInt(e.currentTarget.value) || 60) })}
+            style={{ ...inputStyle, width: 80 }}
+          />
         </Row>
         <Row label="Auto-start del servidor al abrir">
           <Switch
@@ -585,6 +618,7 @@ function EquipmentRoutePanel({
   onPickFolder: (serial: string, label: string) => void;
 }) {
   
+  const types = useInstrumentTypes();
   const sorted = [...instruments].sort((a, b) => a.serial.localeCompare(b.serial));
   const [selectedSerial, setSelectedSerial] = useState<string>(() => sorted[0]?.serial ?? "");
 
@@ -679,7 +713,8 @@ function EquipmentRoutePanel({
             >
               <option value="">— desactivado —</option>
               <option value="csv_all">CSV (todos los datos)</option>
-              {inst.analyzerType === "OptiPMD" && (
+              {/* el formato clásico es para ensayos de destilación: lo dice la descripción del tipo que da el backend */}
+              {types[inst.analyzerType]?.visualization === "distillation" && (
                 <option value="lims_ethernet">TXT LIMS clásico</option>
               )}
             </select>
