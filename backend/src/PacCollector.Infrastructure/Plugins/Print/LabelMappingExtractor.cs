@@ -21,7 +21,8 @@ internal static class LabelMappingExtractor
     private static string? ExtractByLabel(string label, string text)
     {
         if (string.IsNullOrEmpty(label)) return null;
-        var pat = $@"(?m)^\s*{Regex.Escape(label)}\s*:\s*(.+?)\s*$";
+        // solo espacios y tabulaciones alrededor del valor: un campo vacio no captura la linea siguiente
+        var pat = $@"(?m)^[ \t]*{Regex.Escape(label)}[ \t]*:[ \t]*([^\r\n]+?)[ \t\r]*$";
         Regex re;
         try { re = new Regex(pat); }
         catch (ArgumentException) { return null; }

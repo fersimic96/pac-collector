@@ -54,13 +54,15 @@ public sealed class ConfigurablePrintPlugin : IPrintInterpreter
     public bool AcceptsPrintFormat(ReadOnlyMemory<byte> raw)
     {
         var head = raw.Span[..Math.Min(raw.Length, 8192)];
-        var text = Encoding.UTF8.GetString(head);
+        var text = MessageText.Decode(head);
         return text.Contains(_spec.HeaderMarker, StringComparison.Ordinal);
     }
 
     public Sample ParsePrintMessage(ReadOnlyMemory<byte> raw, string? sourceIp, DateTimeOffset receivedAt)
     {
-        var rawText = Encoding.UTF8.GetString(raw.Span);
+        // los informes no vienen en UTF-8 (el simbolo de grado es el byte 0xB0): se leen
+        // como Latin-1 cuando no son UTF-8 valido, para no dañar acentos ni simbolos
+        var rawText = MessageText.Decode(raw.Span);
         var cleaned = PclStripper.Strip(rawText);
 
         var headerMatch = _headerRegex.Match(cleaned);
@@ -195,9 +197,10 @@ public sealed class ConfigurablePrintPlugin : IPrintInterpreter
         var hpglIdx = rawText.IndexOf("%1BIN;", StringComparison.Ordinal);
         if (hpglIdx >= 0) extra["hpgl_curve"] = rawText[hpglIdx..];
 
-        DistillationCurve curve;
-        try { curve = DistillationCurve.Create(table.CurvePoints); }
-        catch (InvalidCurvePointException) { curve = DistillationCurve.Empty(); }
+        var curve = DistillationCurve.CreateSkippingInvalid(table.CurvePoints, out var skippedPoints);
+        var curveWarnings = skippedPoints > 0
+            ? new List<string> { $"{skippedPoints} punto(s) de la curva estaban fuera de rango y se descartaron" }
+            : new List<string>();
 
         bool? endOfTest = (table.Ibp is not null && table.Fbp is not null) ? true : null;
 
@@ -224,6 +227,7 @@ public sealed class ConfigurablePrintPlugin : IPrintInterpreter
             ReceivedAt = receivedAt,
             RawJson = rawText,
             IsDistillation = _spec.Distillation,
+            Warnings = curveWarnings,
         };
     }
 
@@ -329,7 +333,7 @@ public sealed class ConfigurablePrintPlugin : IPrintInterpreter
     {
         var m = re.Match(text);
         if (!m.Success || m.Groups.Count < 2) return null;
-        return double.TryParse(m.Groups[1].Value, NumberStyles.Float, Inv, out var v) ? v : null;
+        return PacNumber.TryParse(m.Groups[1].Value, out var v) ? v : null;
     }
 
     private static double? ExtractOptidistIbp(string cleaned)
@@ -340,7 +344,7 @@ public sealed class ConfigurablePrintPlugin : IPrintInterpreter
         var searchIn = idx >= 0 ? cleaned[idx..] : cleaned;
         var m = PrintRegex.OptidistIbp().Match(searchIn);
         if (!m.Success || m.Groups.Count < 2) return null;
-        return double.TryParse(m.Groups[1].Value, NumberStyles.Float, Inv, out var v) ? v : null;
+        return PacNumber.TryParse(m.Groups[1].Value, out var v) ? v : null;
     }
 
     // ── helpers ──
@@ -355,7 +359,8 @@ public sealed class ConfigurablePrintPlugin : IPrintInterpreter
 
     private static string? CaptureLabel(string text, string label)
     {
-        var pat = $@"(?m)^\s*{Regex.Escape(label)}\s*:\s*(.+?)\s*$";
+        // solo espacios y tabulaciones alrededor del valor: un campo vacio no captura la linea siguiente
+        var pat = $@"(?m)^[ \t]*{Regex.Escape(label)}[ \t]*:[ \t]*([^\r\n]+?)[ \t\r]*$";
         Regex re;
         try { re = new Regex(pat); }
         catch (ArgumentException) { return null; }
