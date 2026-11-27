@@ -27,6 +27,8 @@ public sealed class GeneralSettings
     public int LimsReadTimeoutMs { get; set; } = 5000;
     // tamaño maximo de un mensaje; uno mas grande se rechaza
     public int MaxMessageBytes { get; set; } = 4 * 1024 * 1024;
+    // al detener la recepcion, cuanto se espera a que terminen las conexiones en curso
+    public int ShutdownGraceMs { get; set; } = 10_000;
 
     // conexion por consulta (el programa llama al equipo). Apagada de fabrica.
     public bool PollEnabled { get; set; }
@@ -56,6 +58,7 @@ public sealed class GeneralSettings
         LimsTcpPort = LimsTcpPort,
         LimsReadTimeoutMs = LimsReadTimeoutMs,
         MaxMessageBytes = MaxMessageBytes,
+        ShutdownGraceMs = ShutdownGraceMs,
         PollEnabled = PollEnabled,
         PollConnectTimeoutMs = PollConnectTimeoutMs,
         PollReceiveTimeoutMs = PollReceiveTimeoutMs,
