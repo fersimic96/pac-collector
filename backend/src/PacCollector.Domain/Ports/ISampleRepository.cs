@@ -2,12 +2,28 @@ using PacCollector.Domain.Entities;
 
 namespace PacCollector.Domain.Ports;
 
+// por que columna se ordena una busqueda de muestras
+public enum SampleSort
+{
+    ReceivedAt,
+    Serial,
+    AnalyzerType,
+    SampleIdentifier,
+    Operator,
+    Program,
+}
+
+// Serial, Program y Operator buscan por "contiene", sin distinguir mayusculas:
+// "21" encuentra el equipo 2125. AnalyzerType es exacto.
 public sealed record SampleQueryFilters(
     string? Serial = null,
     string? Program = null,
     string? Operator = null,
     DateTimeOffset? From = null,
-    DateTimeOffset? To = null);
+    DateTimeOffset? To = null,
+    string? AnalyzerType = null,
+    SampleSort SortBy = SampleSort.ReceivedAt,
+    bool Descending = true);
 
 // en que quedo la escritura de los archivos de exportacion de una muestra
 public enum SampleExportState
