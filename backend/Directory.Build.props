@@ -6,6 +6,9 @@
     <TreatWarningsAsErrors>false</TreatWarningsAsErrors>
     <WarningsAsErrors>nullable</WarningsAsErrors>
     <InvariantGlobalization>true</InvariantGlobalization>
+    <!-- deja anotada en packages.lock.json la version exacta de cada paquete NuGet,
+         incluidos los que entran de forma indirecta -->
+    <RestorePackagesWithLockFile>true</RestorePackagesWithLockFile>
     <DefaultItemExcludes>$(DefaultItemExcludes);**/._*;**/.DS_Store</DefaultItemExcludes>
   </PropertyGroup>
 

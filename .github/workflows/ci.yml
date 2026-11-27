@@ -1,0 +1,45 @@
+# Integración continua de PAC Collector.
+#
+# Todo corre dentro de Docker, con las mismas versiones fijadas en el Dockerfile:
+# lo que pasa acá es lo mismo que pasa en la PC de quien desarrolla.
+#
+# Este es el ÚNICO workflow. GitHub solo lee los que están en .github/workflows
+# de la raíz del repositorio; antes había siete repartidos en subcarpetas y
+# ninguno corría.
+
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  tests:
+    name: Tests y construcción de la imagen
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Tests del backend
+        run: docker build --target test .
+
+      - name: Tipos y tests de la pantalla
+        run: docker build --target frontend-test .
+
+      - name: Construir la imagen final
+        run: docker build --tag pac-collector:ci .
+
+      - name: La imagen arranca y responde
+        run: |
+          docker run --detach --name pac-ci --publish 127.0.0.1:5174:5174 pac-collector:ci
+          for i in $(seq 1 30); do
+            if curl --silent --fail http://127.0.0.1:5174/api/health; then exit 0; fi
+            sleep 1
+          done
+          docker logs pac-ci
+          exit 1

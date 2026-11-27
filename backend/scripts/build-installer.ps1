@@ -48,14 +48,30 @@ if (-not (Test-Path (Join-Path $publishDir "PacCollector.Shell.exe"))) {
     throw "PacCollector.Shell.exe NO se encontro en $publishDir post-publish"
 }
 
-# 4) (opcional) copiar el frontend buildeado al wwwroot del Api
-$frontendDist = Join-Path $root "frontend/dist"
-if (Test-Path $frontendDist) {
-    $wwwroot = Join-Path $publishDir "wwwroot"
-    if (Test-Path $wwwroot) { Remove-Item -Recurse -Force $wwwroot }
-    Copy-Item -Recurse $frontendDist $wwwroot
-    Write-Host "wwwroot/ poblado desde frontend/dist/"
+# 4) la pantalla: sin ella el instalador queda con la interfaz en blanco, asi que
+#    no es opcional. Vive en la carpeta "frontend" de la raiz del repositorio.
+$frontendDir = Join-Path (Split-Path -Parent $root) "frontend"
+$frontendDist = Join-Path $frontendDir "dist"
+if (-not (Test-Path (Join-Path $frontendDist "index.html"))) {
+    if (-not (Get-Command pnpm -ErrorAction SilentlyContinue)) {
+        throw "No hay pantalla compilada en $frontendDist y no esta pnpm para compilarla. Instalar pnpm o correr 'pnpm install; pnpm build' en $frontendDir."
+    }
+    Write-Host "Compilando la pantalla..."
+    Push-Location $frontendDir
+    try {
+        pnpm install --frozen-lockfile
+        if ($LASTEXITCODE -ne 0) { throw "pnpm install fallo con exit code $LASTEXITCODE" }
+        pnpm build
+        if ($LASTEXITCODE -ne 0) { throw "pnpm build fallo con exit code $LASTEXITCODE" }
+    } finally { Pop-Location }
 }
+if (-not (Test-Path (Join-Path $frontendDist "index.html"))) {
+    throw "La pantalla no quedo compilada en $frontendDist"
+}
+$wwwroot = Join-Path $publishDir "wwwroot"
+if (Test-Path $wwwroot) { Remove-Item -Recurse -Force $wwwroot }
+Copy-Item -Recurse $frontendDist $wwwroot
+Write-Host "wwwroot/ poblado desde $frontendDist"
 
 # 5) empaquetar con vpk
 $releasesDir = Join-Path $root "releases"
