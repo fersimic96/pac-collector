@@ -14,7 +14,9 @@ public sealed class GetConfigUseCase
     public AppConfig Execute() => _config.Snapshot();
 }
 
-// guarda una configuracion nueva completa. Pasos, siempre en este orden:
+// guarda la configuracion que edita la pantalla: general, formatos de salida y opciones
+// por tipo de equipo. Las salidas por equipo (instrumentRoutes) y los plugins deshabilitados
+// tienen su propia operacion y aca no se tocan. Pasos, siempre en este orden:
 //   1) revisar que este completa y sea valida
 //   2) guardarla
 //   3) reiniciar la recepcion que estaba corriendo, si cambio algo de lo que
@@ -50,7 +52,17 @@ public sealed class UpdateConfigUseCase
         if (errors.Count > 0) return OperationResult.Invalid(errors);
 
         var before = _config.Snapshot();
-        _config.Replace(newConfig);
+        // Se guarda bajo el mismo candado que los cambios parciales, y NO se pisan las dos
+        // cosas que se editan por su propio camino: las salidas por equipo y los plugins
+        // deshabilitados. La pantalla manda la copia que tenia al abrirse; si entre tanto
+        // alguien cambio una salida o deshabilito un plugin, ese cambio se perdia.
+        _config.Update(current =>
+        {
+            current.Version = newConfig.Version;
+            current.General = newConfig.General!.Clone();
+            current.OutputFormats = newConfig.OutputFormats!.Clone();
+            current.Instruments = newConfig.Instruments!.ToDictionary(kv => kv.Key, kv => kv.Value.Clone(), StringComparer.Ordinal);
+        });
 
         var after = newConfig.General!;
         var limsChanged = !string.Equals(before.General.SelectedIp, after.SelectedIp, StringComparison.Ordinal)

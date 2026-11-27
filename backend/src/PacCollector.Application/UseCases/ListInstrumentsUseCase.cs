@@ -9,18 +9,21 @@ public sealed class ListInstrumentsUseCase
 {
     private readonly IInstrumentRepository _instruments;
     private readonly TimeProvider _time;
+    private readonly IConfigStore _config;
 
-    public ListInstrumentsUseCase(IInstrumentRepository instruments, TimeProvider time)
+    public ListInstrumentsUseCase(IInstrumentRepository instruments, TimeProvider time, IConfigStore config)
     {
         _instruments = instruments;
         _time = time;
+        _config = config;
     }
 
     public async Task<IReadOnlyList<InstrumentOutputDto>> ExecuteAsync(CancellationToken ct = default)
     {
         var now = _time.GetUtcNow();
         var entities = await _instruments.ListAllAsync(ct);
-        return entities.Select(i => InstrumentOutputDto.FromEntity(i, now)).ToList();
+        var threshold = TimeSpan.FromSeconds(_config.Snapshot().General.OnlineThresholdSeconds);
+        return entities.Select(i => InstrumentOutputDto.FromEntity(i, now, threshold)).ToList();
     }
 }
 
@@ -43,12 +46,14 @@ public sealed record SaveInstrumentResult(bool Ok, IReadOnlyList<string> Errors,
 // operacion que modifica el tipo, el habilitado, la conexion y las notas.
 public sealed class SaveInstrumentUseCase
 {
+    private readonly IConfigStore _config;
     private readonly IInstrumentRepository _instruments;
     private readonly TimeProvider _time;
     private readonly IListenerControl _listeners;
 
-    public SaveInstrumentUseCase(IInstrumentRepository instruments, TimeProvider time, IListenerControl listeners)
+    public SaveInstrumentUseCase(IInstrumentRepository instruments, TimeProvider time, IListenerControl listeners, IConfigStore config)
     {
+        _config = config;
         _instruments = instruments;
         _time = time;
         _listeners = listeners;
@@ -116,7 +121,8 @@ public sealed class SaveInstrumentUseCase
         await _instruments.SaveAsync(instrument, ct);
         // si se esta consultando a los equipos, que tome el cambio
         _listeners.RefreshPoll();
-        return new SaveInstrumentResult(true, Array.Empty<string>(), created, InstrumentOutputDto.FromEntity(instrument, now));
+        return new SaveInstrumentResult(true, Array.Empty<string>(), created, InstrumentOutputDto.FromEntity(instrument, now,
+            TimeSpan.FromSeconds(_config.Snapshot().General.OnlineThresholdSeconds)));
     }
 
     private static SaveInstrumentResult Fail(string error) => new(false, new[] { error }, false, null);

@@ -125,6 +125,14 @@ public sealed class SampleProcessingService
             sample = await ParseWithFirstThatWorksAsync(rawId, candidates, raw, sourceIp, now, ct);
         }
 
+        // la muestra interpretada tiene que ser coherente antes de seguir
+        if (sample.Validate() is { Count: > 0 } problems)
+        {
+            var invalid = new MalformedMessageException("la muestra interpretada no es válida: " + string.Join("; ", problems));
+            await ParseFailedAsync(rawId, analyzerType ?? sample.AnalyzerType, invalid, ct);
+            throw invalid;
+        }
+
         analyzerType ??= sample.AnalyzerType;
         sample.ContentHash = contentHash;
         if (string.IsNullOrWhiteSpace(sample.SampleIdentifier))
