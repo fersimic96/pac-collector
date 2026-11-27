@@ -27,19 +27,22 @@ public sealed class TcpServer
     // Salen de la configuracion (antes estaban fijos en el codigo).
     private readonly int _readTimeoutMs;
     private readonly int _maxMessageBytes;
+    private readonly TimeSpan _shutdownGrace;
 
     public TcpServer(
         IPEndPoint bindAddr,
         ReceiveSampleUseCase receiveSample,
         Action<string>? log = null,
         int readTimeoutMs = Protocol.TcpReadTimeoutMs,
-        int maxMessageBytes = Protocol.MaxMessageBytes)
+        int maxMessageBytes = Protocol.MaxMessageBytes,
+        int shutdownGraceMs = 10_000)
     {
         _bindAddr = bindAddr;
         _receiveSample = receiveSample;
         _log = log;
         _readTimeoutMs = readTimeoutMs;
         _maxMessageBytes = maxMessageBytes;
+        _shutdownGrace = TimeSpan.FromMilliseconds(Math.Max(0, shutdownGraceMs));
     }
 
     // ─── EL LOOP QUE ACEPTA CONEXIONES ────────────────────────────────────────
@@ -55,6 +58,7 @@ public sealed class TcpServer
     public async Task RunAsync(TcpListener listener, CancellationToken ct)
     {
         _log?.Invoke($"TCP listening on {_bindAddr}");
+        var connections = new ConnectionTracker();
         try
         {
             while (!ct.IsCancellationRequested)
@@ -63,15 +67,17 @@ public sealed class TcpServer
                 try { client = await listener.AcceptTcpClientAsync(ct).ConfigureAwait(false); }
                 // └─ AcceptTcpClientAsync [.NET] = ESPERA a que un equipo se conecte
                 catch (OperationCanceledException) { break; }
-                _ = HandleConnectionAsync(client, ct);
-                // └─ "_ =" [C#] = FIRE-AND-FORGET: atender esta conexión SIN esperarla, para poder
-                //    aceptar otras al mismo tiempo. Varios equipos pueden mandar a la vez.
-                //    Es seguro porque HandleConnectionAsync tiene su propio try/catch adentro.
+                // se atiende SIN esperarla, para poder aceptar otras al mismo tiempo, pero queda
+                // anotada: al detener el servidor se espera a que termine. La conexión recibe su
+                // propia señal de corte, que solo se dispara si se vence el plazo de espera.
+                connections.Run(token => HandleConnectionAsync(client, token));
             }
         }
         finally
         {
-            listener.Stop();                                // finally [C#] = pase lo que pase, cerrar el listener
+            listener.Stop();                                // ya no se aceptan conexiones nuevas
+            var cut = await connections.DrainAsync(_shutdownGrace).ConfigureAwait(false);
+            if (cut > 0) _log?.Invoke($"TCP: al detener se cortaron {cut} conexión(es) que no terminaron a tiempo");
         }
     }
 

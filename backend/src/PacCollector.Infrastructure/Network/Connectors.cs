@@ -103,16 +103,22 @@ public sealed class LimsEthernetConnector : ConnectorBase
     private readonly IConfigStore _config;
     private readonly HandleBeaconUseCase _handleBeacon;
     private readonly ReceiveSampleUseCase _receiveSample;
+    private readonly IHostInfo _host;
+
+    // algo a revisar sobre la direccion que se anuncia a los equipos; null si esta bien
+    public string? Warning { get; private set; }
 
     public LimsEthernetConnector(
         IConfigStore config,
         HandleBeaconUseCase handleBeacon,
         ReceiveSampleUseCase receiveSample,
-        Action<string>? log = null) : base(log)
+        Action<string>? log = null,
+        IHostInfo? host = null) : base(log)
     {
         _config = config;
         _handleBeacon = handleBeacon;
         _receiveSample = receiveSample;
+        _host = host ?? new PacCollector.Infrastructure.Platform.HostInfo();
     }
 
     public override InstrumentConnection Kind => InstrumentConnection.LimsEthernet;
@@ -146,7 +152,10 @@ public sealed class LimsEthernetConnector : ConnectorBase
         TcpPort = general.LimsTcpPort;
 
         var udp = new UdpServer(udpBind, general.SelectedIp, general.LimsTcpPort, _handleBeacon, Log);
-        var tcp = new TcpServer(tcpBind, _receiveSample, Log, general.LimsReadTimeoutMs, general.MaxMessageBytes);
+        var tcp = new TcpServer(tcpBind, _receiveSample, Log, general.LimsReadTimeoutMs, general.MaxMessageBytes, general.ShutdownGraceMs);
+
+        Warning = AnnouncedAddressCheck.Check(general.SelectedIp, _host.ListLocalIps());
+        if (Warning is not null) Log?.Invoke($"AVISO: {Warning}");
 
         return new[]
         {
@@ -181,7 +190,7 @@ public sealed class PrintConnector : ConnectorBase
         listener.Start();
         Port = port;
 
-        var print = new PrintServer(bind, _receivePrint, Log, general.PrintReadTimeoutMs, general.PrintIdleGapMs);
+        var print = new PrintServer(bind, _receivePrint, Log, general.PrintReadTimeoutMs, general.PrintIdleGapMs, general.ShutdownGraceMs);
         return new[] { Task.Run(() => print.RunAsync(listener, ct)) };
     }
 }

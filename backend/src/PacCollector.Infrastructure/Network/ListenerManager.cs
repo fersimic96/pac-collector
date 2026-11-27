@@ -35,9 +35,10 @@ public sealed class ListenerManager : IListenerControl
         ReceivePrintUseCase receivePrint,       // [NUESTRO] qué hacer con una impresión
         ReceivePollResultUseCase receivePoll,   // [NUESTRO] qué hacer con un resultado pedido al equipo
         IInstrumentRepository instruments,      // [NUESTRO] el catálogo: de ahí salen los equipos a consultar
-        Action<string>? log = null)             // [.NET] para loguear
+        Action<string>? log = null,             // [.NET] para loguear
+        IHostInfo? host = null)                 // [NUESTRO] las direcciones de esta máquina, para revisar la que se anuncia
     {
-        _lims = new LimsEthernetConnector(config, handleBeacon, receiveSample, log);
+        _lims = new LimsEthernetConnector(config, handleBeacon, receiveSample, log, host);
         _print = new PrintConnector(config, receivePrint, log);
         _poll = new PollConnector(config, instruments, receivePoll, log);
     }
@@ -53,6 +54,9 @@ public sealed class ListenerManager : IListenerControl
     // Antes un puerto ocupado quedaba escondido y la pantalla decía "corriendo".
     public string? LimsError => _lims.LastError;
     public string? PrintError => _print.LastError;
+
+    // la dirección que se anuncia a los equipos no es de esta máquina (ver AnnouncedAddressCheck)
+    public string? LimsWarning => _lims.Running ? _lims.Warning : null;
 
     // los puertos realmente abiertos (los de la última vez que arrancó cada conector)
     public ushort LimsUdpPort => _lims.UdpPort;

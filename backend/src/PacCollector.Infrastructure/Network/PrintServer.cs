@@ -11,16 +11,15 @@ namespace PacCollector.Infrastructure.Network;
 // se clasifica con los primeros bytes (sniff de hasta 32) y se rutea.
 public sealed class PrintServer
 {
-    private const int HeadersMax = 65_536;
     // salen de la configuracion (antes estaban fijos en el codigo)
     private readonly int _readTimeoutMs;
     private readonly int _idleGapMs;
+    private readonly TimeSpan _shutdownGrace;
     private const int RawMaxBytes = 4 * 1024 * 1024;
     private const int DetectMinBytes = 32;
     private const int DetectPerReadMs = 300;
     private const int MaxDetectReads = 8;
     private static readonly byte[] Uel = { 0x1B, (byte)'%', (byte)'-', (byte)'1', (byte)'2', (byte)'3', (byte)'4', (byte)'5', (byte)'X' };
-    private static readonly byte[] HeaderTerminator = { (byte)'\r', (byte)'\n', (byte)'\r', (byte)'\n' };
 
     private readonly IPEndPoint _bindAddr;
     private readonly ReceivePrintUseCase _receivePrint;
@@ -31,8 +30,10 @@ public sealed class PrintServer
         ReceivePrintUseCase receivePrint,
         Action<string>? log = null,
         int readTimeoutMs = 15_000,
-        int idleGapMs = 800)
+        int idleGapMs = 800,
+        int shutdownGraceMs = 10_000)
     {
+        _shutdownGrace = TimeSpan.FromMilliseconds(Math.Max(0, shutdownGraceMs));
         _readTimeoutMs = Math.Clamp(readTimeoutMs, 500, 300_000);
         _idleGapMs = Math.Clamp(idleGapMs, 50, 60_000);
         _bindAddr = bindAddr;
@@ -51,6 +52,7 @@ public sealed class PrintServer
     public async Task RunAsync(TcpListener listener, CancellationToken ct)
     {
         _log?.Invoke($"Print server listening on {_bindAddr} (IPP + raw serial-over-TCP)");
+        var connections = new ConnectionTracker();
         try
         {
             while (!ct.IsCancellationRequested)
@@ -58,12 +60,15 @@ public sealed class PrintServer
                 TcpClient client;
                 try { client = await listener.AcceptTcpClientAsync(ct).ConfigureAwait(false); }
                 catch (OperationCanceledException) { break; }
-                _ = HandleConnectionAsync(client, ct);
+                // queda anotada: al detener el servidor se espera a que termine
+                connections.Run(token => HandleConnectionAsync(client, token));
             }
         }
         finally
         {
             listener.Stop();
+            var cut = await connections.DrainAsync(_shutdownGrace).ConfigureAwait(false);
+            if (cut > 0) _log?.Invoke($"Print: al detener se cortaron {cut} conexión(es) que no terminaron a tiempo");
         }
     }
 
@@ -171,89 +176,48 @@ public sealed class PrintServer
     private async Task HandleIppAsync(NetworkStream stream, string? remoteIp, byte[] head, CancellationToken ct)
     {
         _log?.Invoke($">>> Print/IPP connection from {remoteIp}");
-        var buf = new List<byte>(8192);
-        buf.AddRange(head);
-        var chunk = new byte[16_384];
 
-        var headersEnd = IndexOfSubseq(buf, HeaderTerminator);
-        if (headersEnd >= 0) headersEnd += HeaderTerminator.Length;
-
-        while (headersEnd < 0 && buf.Count < HeadersMax)
+        // el pedido se lee completo, venga con el largo declarado o "en partes", y con tope de tamaño
+        IppRequest request;
+        try
         {
-            var n = await ReadWithTimeoutAsync(stream, chunk, _readTimeoutMs, ct).ConfigureAwait(false);
-            if (n <= 0) break;
-            buf.AddRange(chunk[..n]);
-            headersEnd = IndexOfSubseq(buf, HeaderTerminator);
-            if (headersEnd >= 0) headersEnd += HeaderTerminator.Length;
+            request = await IppRequestReader.ReadAsync(stream, head, _readTimeoutMs, RawMaxBytes, ct).ConfigureAwait(false);
         }
-
-        if (headersEnd < 0)
+        catch (PacCollector.Domain.Errors.MalformedMessageException e)
         {
-            _log?.Invoke($"Print {remoteIp}: no HTTP headers terminator received");
+            _log?.Invoke($"Print {remoteIp}: pedido IPP incompleto o demasiado grande: {e.Message}");
+            await RespondAsync(stream, remoteIp, IppResponseBuilder.BuildError(new byte[] { 0, 0, 0, 1 }), ct).ConfigureAwait(false);
             return;
         }
 
-        var headerText = Encoding.ASCII.GetString(buf.GetRange(0, headersEnd - HeaderTerminator.Length).ToArray());
-        var contentLength = ParseContentLength(headerText);
-
-        // leer el cuerpo segun Content-Length
-        while (buf.Count < headersEnd + contentLength)
+        // solo los trabajos de impresion traen un informe. Una consulta de estado de la
+        // impresora se contesta y nada mas: antes se procesaba como si fuera un informe y
+        // dejaba un archivo en la carpeta de desconocidos por cada consulta.
+        var outcome = PrintReceiveOutcome.Kept;
+        if (request.CarriesDocument)
         {
-            var need = headersEnd + contentLength - buf.Count;
-            var want = Math.Min(need, chunk.Length);
-            var n = await ReadWithTimeoutAsync(stream, chunk.AsMemory(0, want), _readTimeoutMs, ct).ConfigureAwait(false);
-            if (n <= 0) break;
-            buf.AddRange(chunk[..n]);
+            // PRIMERO se guarda el informe y DESPUES se le contesta al equipo. Antes era al
+            // reves: el equipo recibia "recibido", no reintentaba, y si el guardado fallaba
+            // el informe se perdia.
+            outcome = await _receivePrint.ExecuteAsync(request.Body, remoteIp, ct).ConfigureAwait(false);
+            if (outcome == PrintReceiveOutcome.NotStored)
+                _log?.Invoke($"Print {remoteIp}: el informe no se pudo guardar; se le responde error al equipo");
         }
 
-        // request_id IPP: bytes 4..7 del cuerpo IPP
-        // el numero de pedido que hay que repetir en la respuesta
-        var requestIdBytes = buf.Count >= headersEnd + 8
-            ? new[] { buf[headersEnd + 4], buf[headersEnd + 5], buf[headersEnd + 6], buf[headersEnd + 7] }
-            : new byte[] { 0, 0, 0, 1 };
-
-        // PRIMERO se guarda el informe y DESPUES se le contesta al equipo. Antes era al
-        // reves: el equipo recibia "recibido", no reintentaba, y si el guardado fallaba
-        // el informe se perdia.
-        var outcome = PrintReceiveOutcome.Kept;
-        var body = buf.Count > headersEnd ? buf.GetRange(headersEnd, buf.Count - headersEnd).ToArray() : Array.Empty<byte>();
-        if (body.Length > 0)
-            outcome = await _receivePrint.ExecuteAsync(body, remoteIp, ct).ConfigureAwait(false);
-
         var response = outcome == PrintReceiveOutcome.NotStored
-            ? IppResponseBuilder.BuildError(requestIdBytes)
-            : IppResponseBuilder.BuildOk(requestIdBytes);
-        if (outcome == PrintReceiveOutcome.NotStored)
-            _log?.Invoke($"Print {remoteIp}: el informe no se pudo guardar; se le responde error al equipo");
+            ? IppResponseBuilder.BuildError(request.RequestId)
+            : IppResponseBuilder.BuildOk(request.RequestId);
+        await RespondAsync(stream, remoteIp, response, ct).ConfigureAwait(false);
+    }
 
+    private async Task RespondAsync(NetworkStream stream, string? remoteIp, byte[] response, CancellationToken ct)
+    {
         try { await stream.WriteAsync(response, ct).ConfigureAwait(false); }
         catch (Exception e) when (e is not OutOfMemoryException)
         {
             _log?.Invoke($"Print {remoteIp}: write response: {e.Message}");
         }
         try { stream.Socket.Shutdown(SocketShutdown.Both); } catch { /* best-effort */ }
-    }
-
-    private static async Task<int> ReadWithTimeoutAsync(NetworkStream stream, Memory<byte> buf, int timeoutMs, CancellationToken ct)
-    {
-        using var cts = CancellationTokenSource.CreateLinkedTokenSource(ct);
-        cts.CancelAfter(timeoutMs);
-        try { return await stream.ReadAsync(buf, cts.Token).ConfigureAwait(false); }
-        catch (OperationCanceledException) when (!ct.IsCancellationRequested) { return 0; }
-    }
-
-    private static int ParseContentLength(string headers)
-    {
-        foreach (var line in headers.Split('\n'))
-        {
-            var trimmed = line.Trim();
-            if (trimmed.StartsWith("Content-Length:", StringComparison.OrdinalIgnoreCase))
-            {
-                var v = trimmed["Content-Length:".Length..].Trim();
-                if (int.TryParse(v, out var n)) return n;
-            }
-        }
-        return 0;
     }
 
     internal static int IndexOfSubseq(List<byte> haystack, byte[] needle)

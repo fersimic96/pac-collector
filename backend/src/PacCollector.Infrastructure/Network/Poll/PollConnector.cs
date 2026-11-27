@@ -96,7 +96,9 @@ public sealed class PollConnector : ConnectorBase
     }
 
     private Task<bool> OnResultAsync(string resultXml, string ip, CancellationToken ct)
-        => _receive.ExecuteAsync(Encoding.UTF8.GetBytes(resultXml), OptiDistProtocol.AnalyzerType, ip, ct);
+        // el resultado ya se le pidio al equipo, que lo da por entregado: el guardado no se
+        // corta aunque en ese momento se este deteniendo la consulta
+        => _receive.ExecuteAsync(Encoding.UTF8.GetBytes(resultXml), OptiDistProtocol.AnalyzerType, ip, CancellationToken.None);
 }
 
 public sealed record PollDevice(string Serial, string Ip, int Port, bool ReadResults, int IntervalMs);
