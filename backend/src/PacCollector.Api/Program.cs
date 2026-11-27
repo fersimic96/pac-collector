@@ -189,6 +189,7 @@ try
     // ─── registrar los servicios de Application (use cases + el pipeline) ─────
     // Estos NO reciben objetos ya creados: solo el TIPO. La moza sabe construirlos sola,
     // porque sus dependencias (repos, eventBus, etc.) ya están registradas arriba.
+    // AVISAN QUE EL CU EXISTE 
     builder.Services.AddSingleton<SampleProcessingService>();     // el pipeline (corazón)
     builder.Services.AddSingleton<HandleBeaconUseCase>();         // procesa el beacon UDP
     builder.Services.AddSingleton<ReceiveSampleUseCase>();        // recibe muestra LIMS
