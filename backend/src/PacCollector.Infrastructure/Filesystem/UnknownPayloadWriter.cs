@@ -15,9 +15,18 @@ internal sealed class UnknownPayloadWriter
 {
     private static readonly CultureInfo Inv = CultureInfo.InvariantCulture;
 
-    private readonly string _unknownRoot;
+    // cada mensaje deja dos archivos: el mensaje y sus datos
+    public const int FilesPerMessage = 2;
 
-    public UnknownPayloadWriter(string unknownRoot) => _unknownRoot = unknownRoot;
+    private readonly string _unknownRoot;
+    // cuantos mensajes se conservan por grupo; 0 = sin limite
+    private readonly Func<int> _keep;
+
+    public UnknownPayloadWriter(string unknownRoot, Func<int>? keep = null)
+    {
+        _unknownRoot = unknownRoot;
+        _keep = keep ?? (() => 0);
+    }
 
     public async Task<UnknownPayloadSaved> WriteAsync(
         ReadOnlyMemory<byte> raw,
@@ -62,6 +71,9 @@ internal sealed class UnknownPayloadWriter
             await AtomicWriter.WriteAllTextAsync(metaPath, metaJson, ct);
         }
         catch (Exception e) when (e is not OutOfMemoryException) { /* metadata is best-effort */ }
+
+        // quedan solo los ultimos: el mensaje original esta siempre en la base de datos
+        if (_keep() is > 0 and var keep) ExportPaths.KeepNewest(unknownRoot, keep * FilesPerMessage);
 
         return new UnknownPayloadSaved(payloadPath);
     }
