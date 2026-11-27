@@ -41,6 +41,12 @@ public sealed class UdpServer
     public async Task RunAsync(CancellationToken ct)
     {
         using var udp = new UdpClient(_bindAddr);            // UdpClient [.NET] = el "enchufe" UDP, escuchando en _bindAddr
+        await RunAsync(udp, ct).ConfigureAwait(false);
+    }
+
+    // igual que RunAsync(ct), pero con el puerto ya abierto por quien llama
+    public async Task RunAsync(UdpClient udp, CancellationToken ct)
+    {
         try { udp.EnableBroadcast = true; } catch { /* best-effort */ }   // permitir mensajes broadcast
         _log?.Invoke($"UDP listening on {_bindAddr}");        // _log?.Invoke [C#] = "si _log no es null, llamalo"
 
@@ -74,7 +80,7 @@ public sealed class UdpServer
                     var ackBytes = System.Text.Encoding.ASCII.GetBytes(ack);   // texto → bytes ASCII
                     await udp.SendAsync(ackBytes, remote, ct).ConfigureAwait(false);   // SendAsync [.NET] = responder al equipo
                     _log?.Invoke($"ACK to {remote} → IP={localIp}");
-                    _handleBeacon.Execute(remote.Address.ToString());     // [NUESTRO] avisar al frontend "equipo detectado"
+                    await _handleBeacon.ExecuteAsync(remote.Address.ToString(), ct).ConfigureAwait(false);   // anotar que el equipo sigue vivo y avisar a la pantalla
                 }
                 catch (Exception e) when (e is not OutOfMemoryException)
                 {
