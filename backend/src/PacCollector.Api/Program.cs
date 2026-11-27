@@ -251,7 +251,8 @@ try
         sp.GetRequiredService<ReceivePrintUseCase>(),    // qué hacer con una impresión
         sp.GetRequiredService<ReceivePollResultUseCase>(),   // qué hacer con un resultado pedido al equipo
         sp.GetRequiredService<IInstrumentRepository>(),  // el catálogo: de ahí salen los equipos a consultar
-        log: msg => Log.Information("[net] {Message}", msg)));   // [SERILOG] a dónde loguear la red
+        log: msg => Log.Information("[net] {Message}", msg),     // [SERILOG] a dónde loguear la red
+        host: sp.GetRequiredService<IHostInfo>()));              // las direcciones de esta máquina
 
     // ─── configuración de cómo se serializa el JSON hacia el frontend ────────
     // camelCase para propiedades + snake_case para enums (matchea convención del frontend React)
@@ -337,6 +338,15 @@ try
     if (retried.Tried > 0)
         Log.Information("Exportaciones pendientes: {Tried} intentadas, {Exported} hechas, {Failing} siguen fallando",
             retried.Tried, retried.Exported, retried.StillFailing);
+
+    // al cerrar el programa: dejar de aceptar conexiones y ESPERAR a que terminen las que
+    // estaban en curso, para no dejar una muestra guardada a medias
+    app.Lifetime.ApplicationStopping.Register(() =>
+    {
+        Log.Information("Deteniendo la recepción…");
+        app.Services.GetRequiredService<IListenerControl>().StopAll();
+        Log.Information("Recepción detenida");
+    });
 
     app.Services.GetRequiredService<RestorePluginStateUseCase>().Execute();   // plugins que estaban deshabilitados
     app.Services.GetRequiredService<AutoStartReceptionUseCase>().Execute();   // arranca red e impresión según la config
