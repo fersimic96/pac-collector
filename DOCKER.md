@@ -18,8 +18,8 @@ La pantalla queda en <http://127.0.0.1:5174>, solo desde esta PC.
 Para correr los tests dentro de Docker:
 
 ```
-docker build --target test .            backend (355 tests)
-docker build --target frontend-test .   pantalla: tipos y 25 tests
+docker build --target test .            backend (389 tests)
+docker build --target frontend-test .   pantalla: tipos y 32 tests
 ```
 
 En Windows conviene correrlos así y no con `dotnet test`: Smart App Control
@@ -51,6 +51,9 @@ Para agregar o actualizar un paquete NuGet: cambiar el `.csproj`, correr
 | 3000/udp | Aviso de los equipos | La red |
 | 9980/tcp | Resultados de los equipos | La red |
 | 631/tcp | Recepción por impresión | La red |
+
+La consulta a equipos (OptiDist) no necesita publicar puertos: es el programa
+el que llama al equipo, a su puerto 8825.
 
 Los tres puertos de los equipos salen de la configuración (`limsUdpPort`,
 `limsTcpPort`, `printPort`). Si se cambian ahí, hay que cambiar también las
@@ -118,6 +121,9 @@ docker compose -f docker-compose.yml -f docker-compose.linux-host.yml up --build
 - Las muestras siguen estando después de reiniciar el contenedor.
 - Las siete pantallas abren sin errores en el navegador y los avisos en vivo
   aparecen en el panel al llegar una muestra.
-- Los 355 tests del backend y los 25 de la pantalla pasan dentro de Docker.
+- La consulta a un OptiDist simulado: con la lectura de resultados apagada solo
+  mira el estado; al encenderla, guarda la muestra.
+- El alta de un equipo desde la pantalla del catálogo.
+- Los 389 tests del backend y los 32 de la pantalla pasan dentro de Docker.
 
 No se probó: equipos reales, la recepción por impresión, ni la variante para Linux.
