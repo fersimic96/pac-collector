@@ -18,7 +18,7 @@ La pantalla queda en <http://127.0.0.1:5174>, solo desde esta PC.
 Para correr los tests dentro de Docker:
 
 ```
-docker build --target test .            backend (436 tests)
+docker build --target test .            backend (456 tests)
 docker build --target frontend-test .   pantalla: tipos y 32 tests
 ```
 
@@ -126,6 +126,7 @@ docker compose -f docker-compose.yml -f docker-compose.linux-host.yml up --build
 - El alta de un equipo desde la pantalla del catálogo.
 - Un mensaje con coma decimal, un valor que no es número y un punto de curva
   ilegible: queda guardado con el número bien leído, el texto original y avisos.
-- Los 436 tests del backend y los 32 de la pantalla pasan dentro de Docker.
+- Al detener el contenedor, la recepción espera a las conexiones en curso antes de cerrar.
+- Los 456 tests del backend y los 32 de la pantalla pasan dentro de Docker.
 
 No se probó: equipos reales, la recepción por impresión, ni la variante para Linux.
