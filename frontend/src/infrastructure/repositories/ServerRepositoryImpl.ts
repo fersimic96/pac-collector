@@ -49,6 +49,7 @@ export class ServerRepositoryImpl implements IServerRepository {
       ...raw,
       listenerError: raw.listenerError ?? null,
       printListenerError: raw.printListenerError ?? null,
+      listenerWarning: raw.listenerWarning ?? null,
       pollRunning: raw.pollRunning === true,
       pollError: raw.pollError ?? null,
       pollDevices: raw.pollDevices ?? [],
