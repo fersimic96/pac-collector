@@ -12,7 +12,7 @@ namespace PacCollector.Infrastructure.Plugins.Print;
 // el "perfil" del equipo (header marker, mapping de labels, fields) viene de un
 // PrintPluginSpec cargado desde JSON. Para agregar un equipo nuevo basta con un .json,
 // no hace falta tocar este archivo salvo que necesite un parser kind nuevo.
-public sealed class ConfigurablePrintPlugin : IInstrumentPlugin
+public sealed class ConfigurablePrintPlugin : IPrintInterpreter
 {
     private static readonly CultureInfo Inv = CultureInfo.InvariantCulture;
     private static readonly string[] DateFormats =
@@ -46,18 +46,12 @@ public sealed class ConfigurablePrintPlugin : IInstrumentPlugin
     public string Vendor => _spec.Vendor;
     public IReadOnlyList<string> SupportedTypes => new[] { _spec.AnalyzerType };
     public IReadOnlyDictionary<string, FieldMeta> FieldDescriptions => _fields;
-    public bool IsPrintPlugin => true;
-
     public bool AcceptsPrintFormat(ReadOnlyMemory<byte> raw)
     {
         var head = raw.Span[..Math.Min(raw.Length, 8192)];
         var text = Encoding.UTF8.GetString(head);
         return text.Contains(_spec.HeaderMarker, StringComparison.Ordinal);
     }
-
-    public Sample ParseMessage(ReadOnlyMemory<byte> raw, string? sourceIp, DateTimeOffset receivedAt)
-        => throw new MalformedMessageException(
-            $"{_spec.Id} only handles print-mode payloads, not LIMS JSON");
 
     public Sample ParsePrintMessage(ReadOnlyMemory<byte> raw, string? sourceIp, DateTimeOffset receivedAt)
     {
@@ -156,6 +150,7 @@ public sealed class ConfigurablePrintPlugin : IInstrumentPlugin
             SourceIp = sourceIp,
             ReceivedAt = receivedAt,
             RawJson = rawText,
+            IsDistillation = _spec.Distillation,
         };
     }
 
@@ -223,6 +218,7 @@ public sealed class ConfigurablePrintPlugin : IInstrumentPlugin
             SourceIp = sourceIp,
             ReceivedAt = receivedAt,
             RawJson = rawText,
+            IsDistillation = _spec.Distillation,
         };
     }
 
@@ -292,6 +288,7 @@ public sealed class ConfigurablePrintPlugin : IInstrumentPlugin
             SourceIp = sourceIp,
             ReceivedAt = receivedAt,
             RawJson = rawText,
+            IsDistillation = _spec.Distillation,
         };
     }
 

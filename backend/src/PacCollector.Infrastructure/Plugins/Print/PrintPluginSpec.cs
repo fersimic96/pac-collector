@@ -7,6 +7,9 @@ public sealed class PrintPluginSpec
     public string Id { get; set; } = "";
     public string DisplayName { get; set; } = "";
     public string AnalyzerType { get; set; } = "";
+
+    // true si el equipo hace ensayos de destilacion (lleva el archivo de texto clasico de LIMS)
+    public bool Distillation { get; set; }
     public string Vendor { get; set; } = "";
     public string Version { get; set; } = "";
 

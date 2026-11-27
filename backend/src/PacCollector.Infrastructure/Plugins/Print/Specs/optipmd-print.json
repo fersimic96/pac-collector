@@ -2,6 +2,7 @@
   "id": "optipmd-print-builtin",
   "displayName": "PAC OptiPMD (modo Print/Iris)",
   "analyzerType": "OptiPMD",
+  "distillation": true,
   "vendor": "PAC Collector",
   "version": "0.1.0",
   "kind": "distillation",
