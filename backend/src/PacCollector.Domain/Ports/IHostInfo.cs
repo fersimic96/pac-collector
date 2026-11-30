@@ -21,4 +21,14 @@ public interface IHostInfo
 
     // direcciones IPv4 de las placas activas, con mascara
     IReadOnlyList<NetInterface> ListInterfaces();
+
+    // true si el programa corre dentro de un contenedor (Docker). Ahi las placas
+    // de red que ve son las del contenedor, no las de la PC.
+    bool InContainer();
+
+    // true si esa direccion de origen no es la de un equipo sino una compartida:
+    // en Docker Desktop todo lo que entra de afuera llega desde la direccion
+    // interna del contenedor (su puerta de enlace), sea del equipo que sea. Una
+    // direccion asi no sirve para reconocer a un equipo ni para mostrarla como suya.
+    bool IsSharedSourceAddress(string? ip);
 }
