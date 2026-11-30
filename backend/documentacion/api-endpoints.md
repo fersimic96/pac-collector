@@ -138,10 +138,18 @@ Tipos: `beacon_received`, `instrument_discovered`, `sample_received`,
 `sample_duplicate_skipped`, `sample_held`, `plugin_parse_failed`, `unknown_payload_received`,
 `persistence_failed`.
 
-## Lo que todavía viaja con clases internas
+## Nada viaja con clases internas
 
-- `GET/POST /api/config` usa `AppConfig` (clase del dominio) tal cual.
-- `GET /api/plugins` usa `PluginInfo` (entidad del dominio) tal cual.
+Todo lo que entra o sale por la API tiene una copia con forma propia en
+`PacCollector.Application/Dtos/`. Las dos últimas que faltaban se hicieron el
+30/11/2026:
+
+- `GET/POST /api/config` usa `AppConfigDto` (`ConfigDtos.cs`). Antes viajaba
+  `AppConfig`, la clase del dominio.
+- `GET /api/plugins` usa `PluginOutputDto`. Antes viajaba la entidad `PluginInfo`.
+
+Lo que viaja es igual que antes, letra por letra. `ConfigContractTests` avisa si
+una clase de configuración gana o pierde un campo y su copia no lo acompaña.
 
 ## Seguridad
 
