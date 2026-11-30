@@ -4,6 +4,9 @@ public sealed class AppConfig
 {
     public const uint CurrentVersion = 1;
 
+    // cuantos puertos adicionales de impresion se admiten
+    public const int MaxPrintExtraPorts = 8;
+
     public uint Version { get; set; } = CurrentVersion;
     public GeneralSettings General { get; set; } = new();
     public OutputFormats OutputFormats { get; set; } = new();
@@ -47,6 +50,21 @@ public sealed class AppConfig
             errs.Add("general.lims_tcp_port debe ser > 0");
         if (General.LimsTcpPort == General.PrintPort)
             errs.Add("general.lims_tcp_port y general.print_port no pueden ser el mismo puerto");
+        // los puertos adicionales de impresion
+        var extra = General.PrintExtraPorts ?? new List<int>();
+        if (extra.Count > MaxPrintExtraPorts)
+            errs.Add($"general.print_extra_ports admite hasta {MaxPrintExtraPorts} puertos");
+        foreach (var port in extra.Distinct())
+        {
+            if (port is < 1 or > 65535)
+                errs.Add($"general.print_extra_ports: {port} no es un puerto válido (1 a 65535)");
+            else if (port == General.PrintPort)
+                errs.Add($"general.print_extra_ports: {port} ya es el puerto de impresión principal");
+            else if (port == General.LimsTcpPort)
+                errs.Add($"general.print_extra_ports: {port} es el puerto de recepción por red");
+        }
+        if (extra.Count != extra.Distinct().Count())
+            errs.Add("general.print_extra_ports tiene un puerto repetido");
         if (General.PrintReadTimeoutMs is < 500 or > 300_000)
             errs.Add("general.print_read_timeout_ms debe estar entre 500 y 300000");
         if (General.PrintIdleGapMs is < 50 or > 60_000)

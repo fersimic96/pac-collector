@@ -25,6 +25,10 @@ public sealed class GeneralSettings
     public bool AutoStartServer { get; set; } = true;
     public bool PrintServerEnabled { get; set; }
     public ushort PrintPort { get; set; } = 631;
+
+    // Otros puertos donde tambien se reciben informes impresos. Hay equipos que
+    // imprimen al 9100 (el OptiDist) y otros al 631: con esto se atiende a los dos.
+    public List<int> PrintExtraPorts { get; set; } = new();
     // recepcion por impresion: cuanto esperar el siguiente tramo, y cuanto silencio da por terminado el trabajo
     public int PrintReadTimeoutMs { get; set; } = 15_000;
     public int PrintIdleGapMs { get; set; } = 800;
@@ -63,6 +67,7 @@ public sealed class GeneralSettings
         AutoStartServer = AutoStartServer,
         PrintServerEnabled = PrintServerEnabled,
         PrintPort = PrintPort,
+        PrintExtraPorts = new List<int>(PrintExtraPorts ?? new List<int>()),
         PrintReadTimeoutMs = PrintReadTimeoutMs,
         PrintIdleGapMs = PrintIdleGapMs,
         LimsUdpPort = LimsUdpPort,

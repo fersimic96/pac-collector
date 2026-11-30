@@ -34,6 +34,8 @@ public interface IListenerControl
     ushort LimsUdpPort { get; }
     ushort LimsTcpPort { get; }
     ushort PrintPort { get; }
+    // los puertos adicionales de impresion que estan abiertos
+    IReadOnlyList<ushort> PrintExtraPorts { get; }
 
     // arrancar algo que ya esta corriendo, o parar algo detenido, no hace nada.
     // Si no se puede arrancar no lanza: queda detenido y el motivo en LimsError/PrintError.
