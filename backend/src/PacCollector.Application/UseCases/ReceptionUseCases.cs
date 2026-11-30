@@ -15,8 +15,13 @@ public enum ReceptionKind
 public sealed class StartReceptionUseCase
 {
     private readonly IListenerControl _listeners;
+    private readonly IConfigStore? _config;
 
-    public StartReceptionUseCase(IListenerControl listeners) => _listeners = listeners;
+    public StartReceptionUseCase(IListenerControl listeners, IConfigStore? config = null)
+    {
+        _listeners = listeners;
+        _config = config;
+    }
 
     // devuelve null si quedo corriendo, o el motivo por el que no pudo arrancar
     public string? Execute(ReceptionKind kind)
@@ -29,7 +34,12 @@ public sealed class StartReceptionUseCase
         if (kind == ReceptionKind.Poll)
         {
             _listeners.StartPoll();
-            return _listeners.PollRunning ? null : _listeners.PollError ?? "no se pudo arrancar la consulta a los equipos";
+            if (!_listeners.PollRunning) return _listeners.PollError ?? "no se pudo arrancar la consulta a los equipos";
+            // queda anotado en la configuracion: es la misma opcion "Consultar a los equipos" de
+            // la pantalla Configuracion. Antes el boton y la configuracion podian decir cosas
+            // distintas, y guardar cualquier otro cambio detenia una consulta iniciada a mano.
+            _config?.Update(c => c.General.PollEnabled = true);
+            return null;
         }
         _listeners.StartPrint();
         return _listeners.PrintRunning ? null : _listeners.PrintError ?? "no se pudo arrancar la recepción por impresión";
@@ -40,13 +50,23 @@ public sealed class StartReceptionUseCase
 public sealed class StopReceptionUseCase
 {
     private readonly IListenerControl _listeners;
+    private readonly IConfigStore? _config;
 
-    public StopReceptionUseCase(IListenerControl listeners) => _listeners = listeners;
+    public StopReceptionUseCase(IListenerControl listeners, IConfigStore? config = null)
+    {
+        _listeners = listeners;
+        _config = config;
+    }
 
     public void Execute(ReceptionKind kind)
     {
         if (kind == ReceptionKind.Lims) _listeners.StopLims();
-        else if (kind == ReceptionKind.Poll) _listeners.StopPoll();
+        else if (kind == ReceptionKind.Poll)
+        {
+            _listeners.StopPoll();
+            // detenida a mano: tampoco arranca sola la proxima vez
+            _config?.Update(c => c.General.PollEnabled = false);
+        }
         else _listeners.StopPrint();
     }
 }

@@ -10,9 +10,15 @@ public sealed class ListInstrumentsUseCase
     private readonly IInstrumentRepository _instruments;
     private readonly TimeProvider _time;
     private readonly IConfigStore _config;
+    private readonly IListenerControl? _listeners;
+    private readonly IHostInfo? _host;
 
-    public ListInstrumentsUseCase(IInstrumentRepository instruments, TimeProvider time, IConfigStore config)
+    public ListInstrumentsUseCase(
+        IInstrumentRepository instruments, TimeProvider time, IConfigStore config,
+        IListenerControl? listeners = null, IHostInfo? host = null)
     {
+        _listeners = listeners;
+        _host = host;
         _instruments = instruments;
         _time = time;
         _config = config;
@@ -23,7 +29,28 @@ public sealed class ListInstrumentsUseCase
         var now = _time.GetUtcNow();
         var entities = await _instruments.ListAllAsync(ct);
         var threshold = TimeSpan.FromSeconds(_config.Snapshot().General.OnlineThresholdSeconds);
-        return entities.Select(i => InstrumentOutputDto.FromEntity(i, now, threshold)).ToList();
+        // lo que se sabe ahora de los equipos en consulta: de ahi sale su "en linea"
+        var polls = (_listeners?.PollDevices ?? Array.Empty<PollDeviceStatus>())
+            .GroupBy(p => p.Serial, StringComparer.OrdinalIgnoreCase)
+            .ToDictionary(g => g.Key, g => g.First(), StringComparer.OrdinalIgnoreCase);
+        return entities.Select(i => InstrumentOutputDto.FromEntity(
+            i, now, threshold,
+            polls.GetValueOrDefault(i.Serial.AsString),
+            AddressUnavailable(i))).ToList();
+    }
+
+    // true si no hay una direccion del equipo para mostrar porque llega por la direccion
+    // interna compartida de Docker Desktop. Dos casos: la que quedo guardada es esa
+    // direccion (equipos dados de alta antes de este arreglo); o el equipo ya mando
+    // algo y no quedo ninguna, que es lo que pasa ahora cuando llega por ahi.
+    private bool AddressUnavailable(Instrument i)
+    {
+        if (_host is null) return false;
+        if (_host.IsSharedSourceAddress(i.LastIp)) return true;
+        return string.IsNullOrWhiteSpace(i.LastIp)
+               && i.Connection != InstrumentConnection.Poll
+               && i.LastSeenAt > DateTimeOffset.UnixEpoch
+               && _host.InContainer();
     }
 }
 

@@ -59,6 +59,7 @@ public sealed class SampleProcessingService
     private readonly IFileWriter _files;
     private readonly IEventBus _events;
     private readonly TimeProvider _time;
+    private readonly IHostInfo? _host;
 
     public SampleProcessingService(
         IPluginRegistry plugins,
@@ -67,8 +68,10 @@ public sealed class SampleProcessingService
         IRawMessageStore rawMessages,
         IFileWriter files,
         IEventBus events,
-        TimeProvider time)
+        TimeProvider time,
+        IHostInfo? host = null)
     {
+        _host = host;
         _plugins = plugins;
         _samples = samples;
         _instruments = instruments;
@@ -341,15 +344,18 @@ public sealed class SampleProcessingService
         CancellationToken ct)
     {
         var serial = sample.Serial.AsString;
+        // en Docker Desktop todo llega desde la misma direccion interna: no es la del
+        // equipo y no se anota como suya (la del mensaje original se conserva igual)
+        var address = _host?.IsSharedSourceAddress(sourceIp) == true ? null : sourceIp;
         var existing = await _instruments.FindBySerialAsync(serial, ct);
         if (existing is not null)
         {
-            existing.Touch(sourceIp, now);
+            existing.Touch(address, now);
             await _instruments.UpsertOnContactAsync(existing, ct);
             return existing.Enabled;
         }
 
-        var discovered = Instrument.NewDiscovered(AnalyzerSerial.Create(serial), analyzerType, sourceIp, now);
+        var discovered = Instrument.NewDiscovered(AnalyzerSerial.Create(serial), analyzerType, address, now);
         discovered.Connection = channel switch
         {
             RawMessageChannel.Print => InstrumentConnection.Print,
@@ -357,7 +363,7 @@ public sealed class SampleProcessingService
             _ => InstrumentConnection.LimsEthernet,
         };
         await _instruments.UpsertOnContactAsync(discovered, ct);
-        _events.Publish(new DomainEvent.InstrumentDiscovered(serial, analyzerType, sourceIp));
+        _events.Publish(new DomainEvent.InstrumentDiscovered(serial, analyzerType, address));
         return true;
     }
 

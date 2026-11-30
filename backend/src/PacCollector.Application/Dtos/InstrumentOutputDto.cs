@@ -1,4 +1,5 @@
 using PacCollector.Domain.Entities;
+using PacCollector.Domain.Ports;
 
 namespace PacCollector.Application.Dtos;
 
@@ -20,19 +21,35 @@ public sealed record InstrumentOutputDto(
     int PollPort,
     int PollIntervalMs,
     bool PollReadResults,
-    // lo calcula el backend: el equipo dio señales de vida hace menos del plazo configurado
-    bool Online)
+    // lo calcula el backend. Equipo que envia: dio señales de vida hace menos del plazo
+    // configurado. Equipo en consulta: esta contestando ahora.
+    bool Online,
+    // true si la direccion guardada no es la del equipo sino la interna compartida de
+    // Docker Desktop. En ese caso LastIp viaja vacia: no hay direccion que mostrar.
+    bool AddressUnavailable = false)
 {
     // onlineThreshold: el equipo figura en linea si se lo vio hace menos de ese tiempo
     // (sale de la configuracion: general.onlineThresholdSeconds)
-    public static InstrumentOutputDto FromEntity(Instrument i, DateTimeOffset now, TimeSpan onlineThreshold) => new(
+    //
+    // poll: lo que se sabe del equipo si se lo esta consultando. Mientras contesta
+    // esta en linea, mande o no un resultado; antes figuraba fuera de linea porque
+    // solo se miraba cuando habia mandado algo por ultima vez.
+    public static InstrumentOutputDto FromEntity(
+        Instrument i, DateTimeOffset now, TimeSpan onlineThreshold, PollDeviceStatus? poll = null, bool addressShared = false)
+    {
+        var polled = i.Connection == InstrumentConnection.Poll && poll is not null;
+        var lastSeen = poll?.LastSeenAt is { } seen && seen > i.LastSeenAt ? seen : i.LastSeenAt;
+        return FromEntity(i, lastSeen, polled ? poll!.Connected : i.IsOnline(now, onlineThreshold), addressShared);
+    }
+
+    private static InstrumentOutputDto FromEntity(Instrument i, DateTimeOffset lastSeen, bool online, bool addressShared) => new(
         Serial: i.Serial.AsString,
         AnalyzerType: i.AnalyzerType,
         Alias: i.Alias,
-        LastIp: i.LastIp,
+        LastIp: addressShared ? null : i.LastIp,
         Firmware: i.Firmware,
         FirstSeenAt: i.FirstSeenAt,
-        LastSeenAt: i.LastSeenAt,
+        LastSeenAt: lastSeen,
         TotalSamples: i.TotalSamples,
         Enabled: i.Enabled,
         Connection: ConnectionText(i.Connection),
@@ -40,7 +57,8 @@ public sealed record InstrumentOutputDto(
         PollPort: i.PollPort,
         PollIntervalMs: i.PollIntervalMs,
         PollReadResults: i.PollReadResults,
-        Online: i.IsOnline(now, onlineThreshold));
+        Online: online,
+        AddressUnavailable: addressShared);
 
     public static string ConnectionText(InstrumentConnection c) => c switch
     {
