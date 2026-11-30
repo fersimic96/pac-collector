@@ -20,6 +20,15 @@ public sealed class ListSamplesUseCase
         _ => SampleSort.ReceivedAt,
     };
 
+    // solo los tres valores conocidos; cualquier otro texto no filtra
+    public static string? ParseCorrectionStatus(string? name) => name?.Trim().ToLowerInvariant() switch
+    {
+        "held" => "held",
+        "corrected" => "corrected",
+        "excluded" => "excluded",
+        _ => null,
+    };
+
     public async Task<SamplePage> ExecuteAsync(
         SampleFiltersInput filters,
         uint offset,
@@ -34,7 +43,8 @@ public sealed class ListSamplesUseCase
             To: filters.To,
             AnalyzerType: filters.AnalyzerType,
             SortBy: ParseSort(filters.SortBy),
-            Descending: filters.Descending);
+            Descending: filters.Descending,
+            CorrectionStatus: ParseCorrectionStatus(filters.CorrectionStatus));
 
         var entities = await _samples.ListPaginatedAsync(domainFilters, offset, limit, ct);
         var total = await _samples.CountAsync(domainFilters, ct);

@@ -1,4 +1,5 @@
 using System.Runtime.ExceptionServices;
+using PacCollector.Domain.Corrections;
 using PacCollector.Domain.Entities;
 using PacCollector.Domain.Errors;
 using PacCollector.Domain.Ports;
@@ -16,8 +17,10 @@ namespace PacCollector.Application.Services;
 //   3) interpretarlo: sale una muestra                   -> MessageInterpretation, SampleFinisher
 //   4) anotar el equipo en el catalogo                   -> InstrumentCatalogStep
 //   5) ver si la muestra ya estaba guardada (repetida)   -> DuplicateCheck
+//   5b) corregir los valores, si el tipo de equipo tiene reglas -> CorrectionStep
 //   6) guardar la muestra en la base                     -> recien aca se le confirma al equipo
 //   7) escribir los archivos de exportacion              -> SampleExporter
+//      (una muestra retenida por la correccion se guarda, pero no se exporta)
 //   8) avisar a la pantalla
 //
 // PARA AGREGAR UN PASO NUEVO (por ejemplo, corregir un valor antes de guardar): se
@@ -42,6 +45,7 @@ public sealed class SampleProcessingService
     private readonly MessageInterpretation _interpretation;
     private readonly InstrumentCatalogStep _catalog;
     private readonly DuplicateCheck _duplicates;
+    private readonly CorrectionStep _correction;
     private readonly SampleExporter _exporter;
     private readonly SampleReinterpreter _reinterpreter;
 
@@ -53,7 +57,8 @@ public sealed class SampleProcessingService
         IFileWriter files,
         IEventBus events,
         TimeProvider time,
-        IHostInfo? host = null)
+        IHostInfo? host = null,
+        ICorrectionRuleStore? corrections = null)
     {
         _samples = samples;
         _events = events;
@@ -63,8 +68,9 @@ public sealed class SampleProcessingService
         _interpretation = new MessageInterpretation(plugins);
         _catalog = new InstrumentCatalogStep(instruments, events, host);
         _duplicates = new DuplicateCheck(samples);
+        _correction = new CorrectionStep(corrections);
         _exporter = new SampleExporter(files, samples, events);
-        _reinterpreter = new SampleReinterpreter(_interpretation, samples, rawMessages);
+        _reinterpreter = new SampleReinterpreter(_interpretation, samples, rawMessages, _correction);
     }
 
     public Task<bool> ProcessRawMessageAsync(ReadOnlyMemory<byte> raw, string? sourceIp, CancellationToken ct = default)
@@ -83,6 +89,20 @@ public sealed class SampleProcessingService
     // si quedaron escritos. No lanza excepciones.
     public Task<bool> ExportAsync(Sample sample, CancellationToken ct = default)
         => _exporter.ExportAsync(sample, ct);
+
+    // Vuelve a pasar por las reglas de correccion una muestra RETENIDA ya guardada, con
+    // el punto de muestreo que alguien eligio a mano (o sin el, para probar de nuevo
+    // con las reglas de ahora). Si queda corregida, se exporta. Devuelve la muestra
+    // como quedo guardada.
+    public async Task<Sample> ReviewHeldAsync(Sample held, string? assignedPoint, CancellationToken ct = default)
+    {
+        var reviewed = _correction.Apply(held, assignedPoint);
+        await _samples.ReplaceAsync(reviewed, ct);
+        if (reviewed.IsHeldFromExport) return reviewed;
+        await _exporter.ExportAsync(reviewed, ct);
+        Announce(reviewed);
+        return reviewed;
+    }
 
     // vuelve a interpretar el mensaje original de una muestra ya guardada (ver SampleReinterpreter)
     public Task<ReinterpretResult> ReinterpretAsync(RawMessage message, CancellationToken ct = default)
@@ -144,6 +164,9 @@ public sealed class SampleProcessingService
             return false;
         }
 
+        // 5b) corregir. Sin reglas activas para este tipo de equipo, no cambia nada
+        sample = _correction.Apply(sample);
+
         // 6) guardar la muestra
         try
         {
@@ -173,7 +196,7 @@ public sealed class SampleProcessingService
     // se recibio por primera vez; no se cuenta como una muestra mas del equipo.
     private async Task<bool> CompleteStoredAsync(long rawId, Sample stored, Sample complete, CancellationToken ct)
     {
-        var merged = complete with { Uuid = stored.Uuid, ReceivedAt = stored.ReceivedAt };
+        var merged = _correction.Carry(stored, complete with { Uuid = stored.Uuid, ReceivedAt = stored.ReceivedAt });
         try
         {
             await _samples.ReplaceAsync(merged, ct);
@@ -192,10 +215,17 @@ public sealed class SampleProcessingService
     }
 
     private void Announce(Sample sample)
-        => _events.Publish(new DomainEvent.SampleReceived(
+    {
+        // a la pantalla van los valores que se informan (los corregidos, si los hay)
+        var reported = sample.ForReporting();
+        _events.Publish(new DomainEvent.SampleReceived(
             Uuid: sample.Uuid,
             Serial: sample.Serial.AsString,
             SampleIdentifier: sample.SampleIdentifier,
-            Ibp: sample.Ibp,
-            Fbp: sample.Fbp));
+            Ibp: reported.Ibp,
+            Fbp: reported.Fbp));
+        if (sample.Correction is { Status: CorrectionStatus.Held } held)
+            _events.Publish(new DomainEvent.SampleHeld(
+                sample.Uuid, sample.Serial.AsString, sample.SampleIdentifier, held.Reason ?? string.Empty));
+    }
 }

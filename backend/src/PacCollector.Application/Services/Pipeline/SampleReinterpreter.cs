@@ -39,12 +39,16 @@ public sealed class SampleReinterpreter
     private readonly MessageInterpretation _interpretation;
     private readonly ISampleRepository _samples;
     private readonly IRawMessageStore _rawMessages;
+    private readonly CorrectionStep _correction;
 
-    public SampleReinterpreter(MessageInterpretation interpretation, ISampleRepository samples, IRawMessageStore rawMessages)
+    public SampleReinterpreter(
+        MessageInterpretation interpretation, ISampleRepository samples, IRawMessageStore rawMessages,
+        CorrectionStep? correction = null)
     {
         _interpretation = interpretation;
         _samples = samples;
         _rawMessages = rawMessages;
+        _correction = correction ?? new CorrectionStep(null);
     }
 
     public async Task<ReinterpretResult> ReinterpretAsync(RawMessage message, CancellationToken ct = default)
@@ -73,6 +77,8 @@ public sealed class SampleReinterpreter
             return ReinterpretResult.Skip("la muestra interpretada no es válida: " + string.Join("; ", problems));
 
         var updated = SampleFinisher.Finish(parsed with { Uuid = stored.Uuid, ReceivedAt = stored.ReceivedAt }, contentHash);
+        // la correccion que tenia la muestra la acompana; solo se recalcula si cambio un valor de origen
+        updated = _correction.Carry(stored, updated);
         if (SameData(stored, updated))
             return new ReinterpretResult(ReinterpretOutcome.Unchanged);
 
@@ -113,5 +119,6 @@ public sealed class SampleReinterpreter
            && a.Curve.Points.SequenceEqual(b.Curve.Points)
            && a.Extra.SequenceEqual(b.Extra)
            && a.Units.SequenceEqual(b.Units)
-           && a.Warnings.SequenceEqual(b.Warnings);
+           && a.Warnings.SequenceEqual(b.Warnings)
+           && ReferenceEquals(a.Correction, b.Correction);
 }
