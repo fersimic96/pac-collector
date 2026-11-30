@@ -34,6 +34,7 @@ interpretarlo.
 |---|---|---|---|
 | GET | `/api/messages?limit=&status=` | `ListRawMessagesUseCase` | Últimos mensajes y qué pasó con cada uno |
 | GET | `/api/messages/{id}/content` | `GetRawMessageContentUseCase` | El contenido original, byte por byte |
+| GET | `/api/activity?after=&limit=` | `ListActivityUseCase` | Las últimas líneas del registro de actividad (conexiones, muestras, avisos y errores), para la pantalla Logs. `after`: el número de la última línea que la pantalla ya tiene. Cada línea: `id`, `at`, `level` (`info`, `ok`, `warn`, `error`), `text` y `detail` |
 
 Estados: `received`, `processed`, `unknown`, `parse_failed`, `duplicate`,
 `instrument_disabled`, `save_failed`.
@@ -102,6 +103,7 @@ Las respuestas no incluyen rutas del disco.
 |---|---|---|---|
 | GET | `/api/network/local-ips` | `GetNetworkInfoUseCase` | Direcciones IPv4 |
 | GET | `/api/network/interfaces` | `GetNetworkInfoUseCase` | Placas de red con máscara |
+| GET | `/api/network/environment` | `GetNetworkInfoUseCase` | `{ "platform": …, "inContainer": true \| false }`. Dentro de un contenedor las placas de arriba son las del contenedor, no las de la PC |
 | GET | `/api/system/platform` | contrato `IHostInfo` | `{ "platform": "windows" \| "linux" \| "macos" \| "unknown" }` |
 
 ## Avisos en vivo

@@ -94,9 +94,18 @@ Eso tiene tres consecuencias para la recepción por red:
    Configuración, la dirección del servidor tiene que ser la de esta PC en la
    red del laboratorio. En "auto" el programa anunciaría la dirección interna
    del contenedor, a la que los equipos no llegan.
-2. **El programa no ve la dirección real de cada equipo.** Todas las muestras
-   quedan con la dirección interna de Docker como origen. El número de serie
-   sí es el correcto, porque viene dentro del mensaje.
+2. **El programa no ve la dirección real de cada equipo.** Todo lo que entra
+   llega desde la dirección interna de Docker, sea del equipo que sea. El
+   número de serie sí es el correcto, porque viene dentro del mensaje. Por eso:
+   - la dirección de un equipo que envía figura **no disponible** en la
+     pantalla (no se guarda la interna como si fuera la suya);
+   - un aviso o una conexión no dicen de qué equipo vienen, así que un
+     equipo que envía figura **sin señal** salvo en el minuto posterior a
+     cada resultado;
+   - el diagnóstico de red de Configuración avisa que no puede ver las
+     placas de la PC.
+   Los equipos por consulta (OptiDist) no tienen este problema: el programa
+   los llama a su dirección y figuran en línea mientras contestan.
 3. **Falta probarlo con un equipo real.** Un aviso por difusión mandado desde
    esta misma PC (por un adaptador de red interno) llega al contenedor y recibe
    la respuesta. No se probó un aviso que venga de otro aparato por el cable:
