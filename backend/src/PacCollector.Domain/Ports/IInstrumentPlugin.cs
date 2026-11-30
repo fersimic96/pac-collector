@@ -53,6 +53,14 @@ public interface IMessageInterpreter : IInstrumentPlugin
         DateTimeOffset receivedAt);
 }
 
+// interpreta el resultado que un equipo entrega cuando el programa se lo pide (la
+// conexion por consulta). Es un interprete de mensajes como cualquier otro; el
+// contrato aparte solo dice por que camino llega lo que interpreta. Antes eso se
+// sabia preguntando si el plugin era, en concreto, el del OptiDist.
+public interface IPollResultInterpreter : IMessageInterpreter
+{
+}
+
 // interpreta un informe que el equipo mando a imprimir. Como una impresion no
 // declara de que equipo es, cada interprete mira el contenido y dice si es suyo.
 public interface IPrintInterpreter : IInstrumentPlugin
