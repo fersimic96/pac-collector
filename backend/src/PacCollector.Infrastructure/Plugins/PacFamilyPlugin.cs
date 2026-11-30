@@ -151,6 +151,8 @@ public sealed class PacFamilyPlugin : IMessageInterpreter
                     warnings.Add($"el equipo informa las temperaturas en '{tempUnit}'; los archivos de salida las rotulan °C");
             }
 
+            AddSpecUnits(units, dd.Keys);
+
             return new Sample
             {
                 Uuid = Guid.NewGuid().ToString(),
@@ -181,6 +183,15 @@ public sealed class PacFamilyPlugin : IMessageInterpreter
     }
 
     // ── helpers ──
+
+    // para cada dato presente: si el equipo no informo su unidad, vale la que declara la
+    // especificacion de este tipo de equipo. La que informo el equipo no se pisa.
+    private void AddSpecUnits(SortedDictionary<string, string> units, IEnumerable<string> presentKeys)
+    {
+        foreach (var key in presentKeys)
+            if (!units.ContainsKey(key) && _fields.TryGetValue(key, out var meta) && !string.IsNullOrWhiteSpace(meta.Unit))
+                units[key] = meta.Unit;
+    }
 
     private bool IsCurveKey(string key)
         => !string.IsNullOrEmpty(_map.CurvePrefix) && key.StartsWith(_map.CurvePrefix, StringComparison.Ordinal);
@@ -243,6 +254,8 @@ public sealed class PacFamilyPlugin : IMessageInterpreter
             else if (label == fmt.FbpLabel && ParsePacNumber(value, out var f)) fbp = f;
             extra[label] = value;
         }
+
+        AddSpecUnits(units, extra.Keys);
 
         return new Sample
         {
