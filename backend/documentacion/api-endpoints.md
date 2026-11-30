@@ -114,9 +114,9 @@ internas. Los ejemplos de cada aviso están en
 `frontend/src/domain/events/events.contract.json`; un test del backend y uno del
 frontend leen ese mismo archivo.
 
-Tipos: `beacon_received`, `instrument_discovered`, `instrument_touched`,
-`sample_received`, `sample_duplicate_skipped`, `plugin_parse_failed`,
-`unknown_payload_received`, `persistence_failed`, `server_error`.
+Tipos: `beacon_received`, `instrument_discovered`, `sample_received`,
+`sample_duplicate_skipped`, `plugin_parse_failed`, `unknown_payload_received`,
+`persistence_failed`.
 
 ## Lo que todavía viaja con clases internas
 

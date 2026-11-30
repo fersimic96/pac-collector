@@ -56,8 +56,10 @@ mensaje original, con el motivo "no print plugin matched".
   se le responde error.
 - **Un solo lenguaje de impresora.** Los informes se leen quitando los códigos
   de control del lenguaje que usan estos equipos. Otro lenguaje no se entiende.
-- **Las operaciones IPP que no son un trabajo de impresión** (consultar el
-  estado de la impresora, validar un trabajo) se contestan y no se guardan.
+- **Solo se descartan las consultas IPP reconocidas** (datos de la impresora,
+  lista de trabajos, validar, cancelar): se contestan y no se guardan. Todo lo
+  demás se guarda como informe, incluido un cuerpo que no tenga encabezado IPP.
+  Ante la duda no se descarta nada.
 
 ## Para agregar un equipo
 
