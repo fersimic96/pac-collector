@@ -211,8 +211,9 @@ public class PollProtocolTests
         var (onlyBuiltin, _) = NewConnector(PollProtocols.Builtin);
         var (withTest, _) = NewConnector(PollProtocols.Builtin.Append(new TestProtocol()));
 
-        onlyBuiltin.SupportedTypes.Should().BeEquivalentTo(new[] { "OptiDist" });
-        withTest.SupportedTypes.Should().BeEquivalentTo(new[] { "OptiDist", "OptiTest" });
+        // el OptiDist (en codigo) y el OptiFlash (por ficha)
+        onlyBuiltin.SupportedTypes.Should().BeEquivalentTo(new[] { "OptiDist", "OptiFlash" });
+        withTest.SupportedTypes.Should().BeEquivalentTo(new[] { "OptiDist", "OptiFlash", "OptiTest" });
     }
 
     [Fact]
