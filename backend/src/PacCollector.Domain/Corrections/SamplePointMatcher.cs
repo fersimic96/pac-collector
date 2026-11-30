@@ -27,10 +27,13 @@ public sealed record SamplePointMatch(IReadOnlyList<string> PointIds)
 //   4. Un punto coincide si alguno de sus nombres es igual a un tramo o a una
 //      de esas combinaciones.
 //
-// Dos cuidados para no reconocer un punto donde no lo hay:
+// Tres cuidados para no reconocer un punto donde no lo hay:
 //   - No se pegan tramos separados por punto, coma, barra o dos puntos: ahi suele
 //     haber una fecha o un decimal ("20.11" no es "2011").
 //   - No se pegan dos numeros seguidos ("10 9" no es "109").
+//   - Un nombre no puede empezar en el medio de una palabra: "PB111" no es el
+//     tanque "111" (es PB11 con un digito de mas). Si puede tener algo pegado
+//     despues: "TK 109ALC" es el tanque 109.
 //
 // NUNCA SE ADIVINA: si no coincide ninguno, o coinciden dos puntos distintos, lo
 // dice. Quien llama decide retener la muestra.
@@ -50,7 +53,7 @@ public static class SamplePointMatcher
 
     // un nombre de punto, como se compara: mayusculas, sin tildes y solo letras y numeros
     public static string Normalize(string? name)
-        => string.Concat(Segments(name).SelectMany(segment => segment));
+        => string.Concat(Segments(name).SelectMany(segment => segment.Select(token => token.Text)));
 
     // todo lo que, dentro del texto, puede ser el nombre de un punto
     private static HashSet<string> Candidates(string? text)
@@ -60,12 +63,15 @@ public static class SamplePointMatcher
         {
             for (var start = 0; start < segment.Count; start++)
             {
+                // un nombre no empieza en el medio de una palabra
+                if (segment[start].GluedToPrevious) continue;
+
                 var joined = new StringBuilder();
                 for (var end = start; end < segment.Count; end++)
                 {
                     // dos numeros seguidos no se pegan
-                    if (end > start && IsNumber(segment[end - 1]) && IsNumber(segment[end])) break;
-                    joined.Append(segment[end]);
+                    if (end > start && IsNumber(segment[end - 1].Text) && IsNumber(segment[end].Text)) break;
+                    joined.Append(segment[end].Text);
                     candidates.Add(joined.ToString());
                 }
             }
@@ -73,27 +79,35 @@ public static class SamplePointMatcher
         return candidates;
     }
 
+    // un tramo del texto. GluedToPrevious: venia pegado al tramo anterior, sin espacio
+    // ni guion en el medio ("PB111" -> PB, y 111 pegado).
+    private readonly record struct Token(string Text, bool GluedToPrevious);
+
     // Parte el texto en segmentos (separados por punto, coma, barra, dos puntos...)
     // y cada segmento en tramos de solo letras o solo numeros.
-    private static List<List<string>> Segments(string? text)
+    private static List<List<Token>> Segments(string? text)
     {
-        var segments = new List<List<string>>();
-        var current = new List<string>();
+        var segments = new List<List<Token>>();
+        var current = new List<Token>();
         var token = new StringBuilder();
+        var glued = false;       // el tramo que se esta armando viene pegado al anterior
 
-        void EndToken()
+        void EndToken(bool nextIsGlued)
         {
-            if (token.Length == 0) return;
-            current.Add(token.ToString());
-            token.Clear();
+            if (token.Length > 0)
+            {
+                current.Add(new Token(token.ToString(), glued));
+                token.Clear();
+            }
+            glued = nextIsGlued;
         }
 
         void EndSegment()
         {
-            EndToken();
+            EndToken(nextIsGlued: false);
             if (current.Count == 0) return;
             segments.Add(current);
-            current = new List<string>();
+            current = new List<Token>();
         }
 
         foreach (var c in RemoveAccents(text ?? string.Empty).ToUpperInvariant())
@@ -101,12 +115,12 @@ public static class SamplePointMatcher
             if (char.IsLetterOrDigit(c))
             {
                 // un cambio entre letra y numero empieza un tramo nuevo
-                if (token.Length > 0 && char.IsDigit(token[^1]) != char.IsDigit(c)) EndToken();
+                if (token.Length > 0 && char.IsDigit(token[^1]) != char.IsDigit(c)) EndToken(nextIsGlued: true);
                 token.Append(c);
             }
             else if (c is ' ' or '-' or '_' or '\t')
             {
-                EndToken();       // separa tramos, pero se pueden pegar
+                EndToken(nextIsGlued: false);   // separa tramos, pero se pueden pegar
             }
             else
             {

@@ -23,7 +23,9 @@ public sealed record SampleQueryFilters(
     DateTimeOffset? To = null,
     string? AnalyzerType = null,
     SampleSort SortBy = SampleSort.ReceivedAt,
-    bool Descending = true);
+    bool Descending = true,
+    // "held" (retenidas), "corrected" o "excluded"; null = todas
+    string? CorrectionStatus = null);
 
 // en que quedo la escritura de los archivos de exportacion de una muestra
 public enum SampleExportState
@@ -31,11 +33,13 @@ public enum SampleExportState
     Pending,   // guardada, todavia sin exportar
     Exported,  // archivos escritos
     Failed,    // se intento y fallo; se puede reintentar
+    Held,      // retenida: no se exporta hasta que alguien la libere. El reintento no la toma
 }
 
 public interface ISampleRepository
 {
-    // guarda la muestra de forma duradera, en estado Pending. Cuando este metodo
+    // guarda la muestra de forma duradera, en estado Pending (o Held, si la muestra
+    // esta retenida y no se tiene que exportar). Cuando este metodo
     // termina sin error, la muestra ya no se pierde aunque se corte la luz.
     Task SaveReceivedSampleAsync(Sample sample, CancellationToken ct = default);
 
@@ -58,7 +62,8 @@ public interface ISampleRepository
         CancellationToken ct = default);
 
     // reemplaza los datos de una muestra ya guardada (la misma uuid). No cambia
-    // cuando se recibio ni en que quedo su exportacion.
+    // cuando se recibio. La exportacion queda como estaba, salvo que cambie si la
+    // muestra esta retenida: retenida -> Held; liberada -> Pending.
     Task ReplaceAsync(Sample sample, CancellationToken ct = default);
 
     // true si ya hay una muestra de ese equipo nacida de un mensaje identico

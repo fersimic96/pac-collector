@@ -76,13 +76,21 @@ public sealed record CorrectionRuleSet
         var ids = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         foreach (var point in rule.Points)
         {
-            if (point.StartsWith(GroupPrefix, StringComparison.Ordinal)
-                && Groups.TryGetValue(point[GroupPrefix.Length..], out var members))
+            if (point.StartsWith(GroupPrefix, StringComparison.Ordinal) && MembersOf(point[GroupPrefix.Length..]) is { } members)
                 foreach (var member in members) ids.Add(member);
             else
                 ids.Add(point);
         }
         return ids;
+    }
+
+    // los puntos de un grupo, o null si el grupo no existe. El nombre del grupo no
+    // distingue mayusculas, venga de donde venga el diccionario.
+    private IReadOnlyList<string>? MembersOf(string group)
+    {
+        foreach (var (name, members) in Groups)
+            if (string.Equals(name, group, StringComparison.OrdinalIgnoreCase)) return members;
+        return null;
     }
 
     // la regla de un analito para un punto, o null si no hay
@@ -135,7 +143,7 @@ public sealed record CorrectionRuleSet
             {
                 if (point.StartsWith(GroupPrefix, StringComparison.Ordinal))
                 {
-                    if (!Groups.ContainsKey(point[GroupPrefix.Length..]))
+                    if (MembersOf(point[GroupPrefix.Length..]) is null)
                         problems.Add($"la regla de {rule.Analyte} nombra un grupo que no existe: {point}");
                 }
                 else if (!ids.Contains(point))
