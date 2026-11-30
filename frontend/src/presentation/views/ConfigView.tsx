@@ -436,6 +436,17 @@ export function ConfigView() {
             onChange={(v) => updateGeneral({ autoStartServer: v })}
           />
         </Row>
+        <Row label="Consultar a los equipos">
+          <Switch
+            checked={config.general.pollEnabled}
+            onChange={(v) => updateGeneral({ pollEnabled: v })}
+          />
+          <Hint>
+            Encendido: el programa llama a los equipos cargados como "Consulta" (OptiDist), y vuelve a hacerlo
+            solo cada vez que se abre. Apagado: no los consulta. Es lo mismo que el botón Iniciar / Detener
+            consulta de la pantalla Equipos. Que se lean o no los resultados se elige en cada equipo.
+          </Hint>
+        </Row>
       </Card>
 
       <Card title="Print Server (modo Iris)">

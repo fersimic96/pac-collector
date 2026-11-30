@@ -9,6 +9,7 @@ import type { InstrumentTypeOutputDTO } from "@/domain/outputDTO/InstrumentTypeO
 import { primaryResultText, resultKeys, resultRows } from "@/domain/entities/SampleResult";
 import { useInstrumentTypes } from "@/adapters/ui/instrumentTypes";
 import { ErrorNotice, SortHeader } from "@/presentation/components/common/Feedback";
+import { formatDateTime } from "@/adapters/ui/dates";
 
 const PAGE_SIZE = 50;
 
@@ -223,7 +224,7 @@ function SampleTable({
         <tbody>
           {items.map((s) => {
             const active = s.uuid === selectedUuid;
-            const received = new Date(s.receivedAt).toLocaleString("es-AR", { dateStyle: "short", timeStyle: "medium" });
+            const received = formatDateTime(s.receivedAt);
             return (
               <tr
                 key={s.uuid}
@@ -443,8 +444,8 @@ function SampleDetailPanel({ uuid, onClose }: { uuid: string; onClose: () => voi
           <KV label="Equipo" value={`${sample.serial} (${sample.analyzerType})`} />
           <KV label="Operador" value={sample.operator ?? "—"} />
           <KV label="Programa" value={sample.program ?? "—"} />
-          <KV label="Inicio" value={sample.startAt ? new Date(sample.startAt).toLocaleString("es-AR") : "—"} />
-          <KV label="Fin" value={sample.endAt ? new Date(sample.endAt).toLocaleString("es-AR") : "—"} />
+          <KV label="Inicio" value={formatDateTime(sample.startAt)} />
+          <KV label="Fin" value={formatDateTime(sample.endAt)} />
         </Section>
         {sample.warnings.length > 0 && (
           <Section title="Avisos de lectura">

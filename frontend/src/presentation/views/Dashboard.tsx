@@ -8,7 +8,7 @@ import {
   instruments as instrumentRepo,
   server,
 } from "@/adapters/ui/services";
-import type { ServerStatusDTO } from "@/domain/outputDTO/ServerOutputDTO";
+import type { PollDeviceStatusDTO, ServerStatusDTO } from "@/domain/outputDTO/ServerOutputDTO";
 import type { InstrumentOutputDTO } from "@/domain/outputDTO/InstrumentOutputDTO";
 import type { AppEvent } from "@/domain/events/AppEvent";
 import { Instrument } from "@/domain/entities/Instrument";
@@ -16,6 +16,9 @@ import { onAccent } from "@/design-tokens/colors";
 import { errorText } from "@/adapters/ui/useLoad";
 import { useInstrumentTypes } from "@/adapters/ui/instrumentTypes";
 import { Dialog, ErrorNotice } from "@/presentation/components/common/Feedback";
+import { InstrumentStateBadge } from "@/presentation/components/common/InstrumentStateBadge";
+import { addressText, instrumentState } from "@/adapters/ui/instrumentState";
+import { formatTime } from "@/adapters/ui/dates";
 
 interface PendingInstrument {
   serial: string;
@@ -23,6 +26,9 @@ interface PendingInstrument {
   ip: string | null;
 }
 
+
+// cada cuánto se vuelve a pedir el estado de los equipos
+const REFRESH_MS = 5000;
 
 export function Dashboard() {
   const [status, setStatus] = useState<ServerStatusDTO | null>(null);
@@ -34,8 +40,12 @@ export function Dashboard() {
   const typeNames = Object.keys(useInstrumentTypes()).sort();
 
   
+  // el estado de los equipos se vuelve a pedir cada 5 segundos, igual que en la pantalla
+  // Equipos. Antes solo se pedía al llegar una muestra: mientras tanto mostraba el estado viejo.
   useEffect(() => {
     refresh();
+    const id = setInterval(refresh, REFRESH_MS);
+    return () => clearInterval(id);
   }, []);
 
   
@@ -61,6 +71,8 @@ export function Dashboard() {
     }
   };
 
+  const pollBySerial = new Map((status?.pollDevices ?? []).map((d) => [d.serial, d]));
+
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 24 }}>
       <header>
@@ -75,7 +87,7 @@ export function Dashboard() {
       <section style={{ display: "grid", gridTemplateColumns: "repeat(4, 1fr)", gap: 12 }}>
         <Stat label="Equipos detectados" value={instruments.length} />
         <Stat
-          label="Equipos online"
+          label="Equipos en línea"
           value={instruments.filter((i) => Instrument.isOnline(i)).length}
           accent="var(--green)"
         />
@@ -109,7 +121,12 @@ export function Dashboard() {
           ) : (
             <ul style={{ listStyle: "none", padding: 0, margin: 0, display: "flex", flexDirection: "column", gap: 8 }}>
               {instruments.map((inst) => (
-                <InstrumentRow key={inst.serial} instrument={inst} />
+                <InstrumentRow
+                  key={inst.serial}
+                  instrument={inst}
+                  poll={pollBySerial.get(inst.serial)}
+                  pollRunning={status?.pollRunning === true}
+                />
               ))}
             </ul>
           )}
@@ -165,7 +182,7 @@ function handleEvent(
   refresh: () => void,
   setPending: React.Dispatch<React.SetStateAction<PendingInstrument | null>>,
 ) {
-  const time = new Date().toLocaleTimeString("es-AR", { hour12: false });
+  const time = formatTime();
   let entry: FeedEntry | null = null;
 
   switch (e.type) {
@@ -441,8 +458,18 @@ function NewInstrumentModal({
   );
 }
 
-function InstrumentRow({ instrument }: { instrument: InstrumentOutputDTO }) {
-  const online = Instrument.isOnline(instrument);
+// una fila del panel: el mismo estado que muestra la pantalla Equipos
+function InstrumentRow({
+  instrument,
+  poll,
+  pollRunning,
+}: {
+  instrument: InstrumentOutputDTO;
+  poll: PollDeviceStatusDTO | undefined;
+  pollRunning: boolean;
+}) {
+  const state = instrumentState(instrument, poll, pollRunning);
+  const address = addressText(instrument);
   return (
     <li
       style={{
@@ -455,26 +482,15 @@ function InstrumentRow({ instrument }: { instrument: InstrumentOutputDTO }) {
         border: "1px solid var(--border)",
       }}
     >
-      <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
-        <span
-          aria-hidden="true"
-          style={{
-            width: 6,
-            height: 6,
-            borderRadius: "50%",
-            background: online ? "var(--green)" : "var(--fg-dim)",
-            boxShadow: online ? "0 0 6px var(--green)" : "none",
-          }}
-        />
-        <div>
-          <div style={{ fontWeight: 500, fontSize: 13 }}>{Instrument.displayName(instrument)}</div>
-          <div style={{ fontSize: 11, color: "var(--fg-muted)" }}>
-            {instrument.lastIp ?? "?"} · {instrument.totalSamples} muestras
-          </div>
+      <div>
+        <div style={{ fontWeight: 500, fontSize: 13 }}>{Instrument.displayName(instrument)}</div>
+        <div style={{ fontSize: 11, color: "var(--fg-muted)" }} title={address.hint ?? undefined}>
+          {instrument.lastIp ? address.text : `dirección ${address.text === "—" ? "sin cargar" : address.text}`} ·{" "}
+          {instrument.totalSamples} muestra{instrument.totalSamples === 1 ? "" : "s"}
         </div>
       </div>
-      <div style={{ fontSize: 11, color: "var(--fg-muted)" }}>
-        {online ? "online" : "offline"}
+      <div style={{ fontSize: 11 }}>
+        <InstrumentStateBadge state={state} />
       </div>
     </li>
   );

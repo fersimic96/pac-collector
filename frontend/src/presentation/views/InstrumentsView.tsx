@@ -11,6 +11,9 @@ import { onAccent } from "@/design-tokens/colors";
 import { errorText } from "@/adapters/ui/useLoad";
 import { useSortedRows } from "@/adapters/ui/sorting";
 import { ErrorNotice, SortHeader } from "@/presentation/components/common/Feedback";
+import { InstrumentStateBadge } from "@/presentation/components/common/InstrumentStateBadge";
+import { addressText, instrumentState } from "@/adapters/ui/instrumentState";
+import { formatDateTime } from "@/adapters/ui/dates";
 
 // El catálogo de equipos: los que el programa descubrió porque mandaron algo y
 // los que se cargan a mano. Acá se dan de alta, se editan y se habilitan.
@@ -157,7 +160,7 @@ export function InstrumentsView() {
   const pollBySerial = new Map((status?.pollDevices ?? []).map((d) => [d.serial, d]));
   const hasPollDevices = list.some((i) => i.connection === "poll");
   const { sorted, sort, toggle: toggleSort } = useSortedRows(list, {
-    state: (i) => (!i.enabled ? 2 : i.online ? 0 : 1),
+    state: (i) => instrumentState(i, pollBySerial.get(i.serial), status?.pollRunning === true).label,
     serial: (i) => i.serial,
     type: (i) => i.analyzerType,
     alias: (i) => i.alias,
@@ -226,12 +229,21 @@ export function InstrumentsView() {
             <tbody>
               {sorted.map((inst) => (
                 <tr key={inst.serial} style={{ opacity: inst.enabled ? 1 : 0.55 }}>
-                  <td style={cellStyle}><StateCell inst={inst} poll={pollBySerial.get(inst.serial)} /></td>
+                  <td style={cellStyle}>
+                    <StateCell
+                      inst={inst}
+                      poll={pollBySerial.get(inst.serial)}
+                      pollRunning={status?.pollRunning === true}
+                      onEnableReading={() => { setError(null); setDraft(draftOf(inst)); }}
+                    />
+                  </td>
                   <td style={{ ...cellStyle, fontFamily: MONO }}>{inst.serial}</td>
                   <td style={cellStyle}>{inst.analyzerType}</td>
                   <td style={cellStyle}>{inst.alias ?? <span style={{ color: "var(--fg-dim)" }}>(sin alias)</span>}</td>
                   <td style={cellStyle}>{CONNECTION_LABEL[inst.connection]}</td>
-                  <td style={{ ...cellStyle, fontFamily: MONO }}>{inst.lastIp ?? "—"}</td>
+                  <td style={{ ...cellStyle, fontFamily: MONO }} title={addressText(inst).hint ?? undefined}>
+                    {inst.lastIp ?? <span style={{ color: "var(--fg-dim)", fontFamily: "inherit" }}>{addressText(inst).text}</span>}
+                  </td>
                   <td style={cellStyle}>{inst.totalSamples}</td>
                   <td style={cellStyle}>{lastSeenText(inst.lastSeenAt)}</td>
                   <td style={{ ...cellStyle, textAlign: "right" }}>
@@ -249,21 +261,30 @@ export function InstrumentsView() {
   );
 }
 
-function StateCell({ inst, poll }: { inst: InstrumentOutputDTO; poll: PollDeviceStatusDTO | undefined }) {
-  if (!inst.enabled) return <span style={{ color: "var(--fg-muted)" }}>deshabilitado</span>;
-  if (inst.connection === "poll" && poll) {
-    if (poll.lastError) return <span style={{ color: "var(--red)" }} title={poll.lastError}>sin conexión</span>;
-    return (
-      <span style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
-        <Dot on={poll.connected} />
-        {poll.connected ? (poll.pendingResult ? "resultado pendiente" : "conectado") : "conectando"}
-      </span>
-    );
-  }
+// el estado del equipo y, si tiene un resultado esperando con la lectura apagada,
+// el acceso para encenderla (abre el formulario, que explica qué implica)
+function StateCell({
+  inst,
+  poll,
+  pollRunning,
+  onEnableReading,
+}: {
+  inst: InstrumentOutputDTO;
+  poll: PollDeviceStatusDTO | undefined;
+  pollRunning: boolean;
+  onEnableReading: () => void;
+}) {
+  const state = instrumentState(inst, poll, pollRunning);
   return (
-    <span style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
-      <Dot on={inst.online} />
-      {inst.online ? "en línea" : "sin señal"}
+    // el acceso va debajo del texto: al lado, la tabla no entraba en el ancho de la pantalla
+    <span style={{ display: "inline-flex", flexDirection: "column", alignItems: "flex-start", gap: 2 }}>
+      <InstrumentStateBadge state={state} />
+      {state.readingOff && (
+        <button type="button" onClick={onEnableReading} style={{ ...linkBtn, marginLeft: 14 }}
+          aria-label={`Encender la lectura de resultados del equipo ${inst.serial}`}>
+          encender la lectura…
+        </button>
+      )}
     </span>
   );
 }
@@ -393,9 +414,8 @@ function Dot({ on }: { on: boolean }) {
 
 // un equipo cargado a mano que todavía no se vio nunca tiene la fecha en el origen del tiempo
 function lastSeenText(iso: string): string {
-  const date = new Date(iso);
-  if (date.getTime() <= 0) return "nunca";
-  return date.toLocaleString("es-AR", { dateStyle: "short", timeStyle: "medium" });
+  if (new Date(iso).getTime() <= 0) return "nunca";
+  return formatDateTime(iso);
 }
 
 const MONO = "ui-monospace, SF Mono, Consolas, monospace";
@@ -439,6 +459,17 @@ const secondaryBtn: React.CSSProperties = {
   color: "var(--fg)",
   padding: "5px 12px",
   fontSize: 12,
+  cursor: "pointer",
+};
+
+// un botón con aspecto de enlace, para una acción al lado de un texto
+const linkBtn: React.CSSProperties = {
+  background: "none",
+  border: "none",
+  padding: 0,
+  color: "var(--accent)",
+  fontSize: 12,
+  textDecoration: "underline",
   cursor: "pointer",
 };
 

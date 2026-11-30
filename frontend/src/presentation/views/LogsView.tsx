@@ -1,98 +1,117 @@
-
-
 import { useEffect, useRef, useState } from "react";
-import { events } from "@/adapters/ui/services";
-import type { AppEvent } from "@/domain/events/AppEvent";
+import { server } from "@/adapters/ui/services";
+import type { ActivityEntryDTO, ActivityLevel } from "@/domain/outputDTO/ServerOutputDTO";
 import { consoleBackground } from "@/design-tokens/colors";
+import { errorText } from "@/adapters/ui/useLoad";
+import { useViewState } from "@/adapters/ui/viewState";
+import { formatDate, formatTime } from "@/adapters/ui/dates";
+import { mergeActivity, visibleActivity } from "@/adapters/ui/activityLog";
+import { ErrorNotice } from "@/presentation/components/common/Feedback";
 
-interface LogLine {
-  ts: string;
-  level: "info" | "ok" | "warn" | "error";
-  text: string;
-}
+// El registro de actividad del programa: conexiones de los equipos, muestras,
+// avisos y errores.
+//
+// Las líneas las guarda el backend. Antes esta pantalla las armaba ella misma con
+// los avisos que le llegaban mientras estaba abierta: empezaba vacía cada vez que
+// se entraba, no mostraba las conexiones y, si algo fallaba sin nadie mirando, no
+// quedaba a la vista. Ahora al entrar trae lo último que pasó y sigue pidiendo lo
+// nuevo cada dos segundos.
+
+// cada cuánto se piden las líneas nuevas
+const REFRESH_MS = 2000;
 
 export function LogsView() {
-  const [lines, setLines] = useState<LogLine[]>([]);
+  const [lines, setLines] = useState<ActivityEntryDTO[]>([]);
   const [paused, setPaused] = useState(false);
-  const [filter, setFilter] = useState("");
+  const [error, setError] = useState<string | null>(null);
+  const [loaded, setLoaded] = useState(false);
+  // lo que se elige en esta pantalla se conserva al ir a otra y volver
+  const [filter, setFilter] = useViewState("logs.filter", "");
+  const [onlyProblems, setOnlyProblems] = useViewState("logs.onlyProblems", false);
+  // "limpiar" no borra nada del backend: oculta lo anterior a esta línea
+  const [hiddenUpTo, setHiddenUpTo] = useViewState("logs.hiddenUpTo", 0);
+  const lastId = useRef(0);
   const containerRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
-    const unsub = events.subscribe((e) => {
-      if (paused) return;
-      const line = formatLine(e);
-      if (line) {
-        setLines((prev) => [...prev.slice(-499), line]);
+    if (paused) return;
+    let cancelled = false;
+    const load = async () => {
+      try {
+        const fresh = await server.listActivity(lastId.current);
+        if (cancelled) return;
+        if (fresh.length > 0) {
+          const newest = fresh[fresh.length - 1].id;
+          // el backend se reinició: lo que se había ocultado con "limpiar" ya no existe
+          if (newest < lastId.current) setHiddenUpTo(0);
+          lastId.current = newest;
+          setLines((prev) => mergeActivity(prev, fresh));
+        }
+        setError(null);
+        setLoaded(true);
+      } catch (e) {
+        if (!cancelled) setError(errorText(e));
       }
-    });
-    return unsub;
+    };
+    load();
+    const id = setInterval(load, REFRESH_MS);
+    return () => {
+      cancelled = true;
+      clearInterval(id);
+    };
   }, [paused]);
 
-  
+  const visible = visibleActivity(lines, { filter, onlyProblems, hiddenUpTo });
+
+  // al llegar líneas nuevas, la vista baja hasta la última
   useEffect(() => {
     const c = containerRef.current;
     if (c) c.scrollTop = c.scrollHeight;
-  }, [lines]);
+  }, [visible.length]);
 
-  const visible = filter
-    ? lines.filter((l) => l.text.toLowerCase().includes(filter.toLowerCase()))
-    : lines;
+  const today = formatDate(new Date());
 
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 12, height: "100%" }}>
-      <header style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline" }}>
+      <header style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", gap: 12, flexWrap: "wrap" }}>
         <div>
           <h1 style={{ margin: 0, fontSize: 22, fontWeight: 600 }}>Logs</h1>
           <p style={{ margin: "4px 0 0", color: "var(--fg-muted)", fontSize: 12 }}>
-            {lines.length} eventos · {paused ? "pausado" : "en vivo"}
+            {visible.length} línea{visible.length === 1 ? "" : "s"} · {paused ? "pausado" : "en vivo"}
           </p>
         </div>
-        <div style={{ display: "flex", gap: 8 }}>
+        <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
+          <label style={{ display: "flex", alignItems: "center", gap: 6, fontSize: 12, color: "var(--fg-muted)" }}>
+            <input type="checkbox" checked={onlyProblems} onChange={(e) => setOnlyProblems(e.currentTarget.checked)} />
+            solo avisos y errores
+          </label>
           <input
+            aria-label="Filtrar las líneas por texto"
             placeholder="Filtrar"
             value={filter}
             onChange={(e) => setFilter(e.currentTarget.value)}
-            style={{
-              background: "var(--bg-elev-3)",
-              border: "1px solid var(--border)",
-              borderRadius: "var(--radius-sm)",
-              padding: "6px 10px",
-              color: "var(--fg)",
-              fontSize: 12,
-              width: 160,
-            }}
+            style={{ ...buttonStyle, width: 160, padding: "6px 10px" }}
           />
-          <button
-            onClick={() => setPaused((p) => !p)}
-            style={{
-              background: "var(--bg-elev-3)",
-              border: "1px solid var(--border)",
-              borderRadius: "var(--radius-sm)",
-              padding: "6px 12px",
-              color: "var(--fg)",
-              fontSize: 12,
-            }}
-          >
+          <button type="button" onClick={() => setPaused((p) => !p)} style={buttonStyle}>
             {paused ? "▶ reanudar" : "❙❙ pausar"}
           </button>
-          <button
-            onClick={() => setLines([])}
-            style={{
-              background: "var(--bg-elev-3)",
-              border: "1px solid var(--border)",
-              borderRadius: "var(--radius-sm)",
-              padding: "6px 12px",
-              color: "var(--fg)",
-              fontSize: 12,
-            }}
-          >
+          <button type="button" onClick={() => setHiddenUpTo(lastId.current)} style={buttonStyle}>
             limpiar
           </button>
+          {hiddenUpTo > 0 && (
+            <button type="button" onClick={() => setHiddenUpTo(0)} style={buttonStyle}>
+              ver lo anterior
+            </button>
+          )}
         </div>
       </header>
 
+      {error && <ErrorNotice message={`No se pudo leer el registro: ${error}`} />}
+
       <div
         ref={containerRef}
+        role="log"
+        aria-label="Registro de actividad"
         style={{
           flex: 1,
           background: consoleBackground,
@@ -107,71 +126,47 @@ export function LogsView() {
       >
         {visible.length === 0 ? (
           <div style={{ color: "var(--fg-dim)", padding: 8 }}>
-            Esperando eventos… (beacons UDP, conexiones TCP, muestras nuevas)
+            {!loaded
+              ? "Leyendo el registro…"
+              : lines.length === 0
+                ? "Todavía no hay actividad."
+                : "Ninguna línea coincide con lo elegido."}
           </div>
         ) : (
-          visible.map((l, i) => (
-            <div key={i} style={{ display: "flex", gap: 8 }}>
-              <span style={{ color: "var(--fg-dim)" }}>{l.ts}</span>
-              <span style={{ color: levelColor(l.level), minWidth: 50 }}>[{l.level}]</span>
-              <span style={{ color: "var(--fg)" }}>{l.text}</span>
-            </div>
-          ))
+          visible.map((l) => {
+            const day = formatDate(l.at);
+            return (
+              <div key={l.id} style={{ display: "flex", gap: 8 }}>
+                <span style={{ color: "var(--fg-dim)", whiteSpace: "nowrap" }}>
+                  {day === today ? "" : `${day} `}
+                  {formatTime(l.at)}
+                </span>
+                <span style={{ color: LEVEL_COLOR[l.level], minWidth: 50 }}>[{l.level}]</span>
+                <span style={{ color: "var(--fg)" }}>
+                  {l.text}
+                  {l.detail && <span style={{ color: "var(--fg-muted)" }}> — {l.detail}</span>}
+                </span>
+              </div>
+            );
+          })
         )}
       </div>
     </div>
   );
 }
 
-function formatLine(e: AppEvent): LogLine | null {
-  const ts = new Date().toLocaleTimeString("es-AR", { hour12: false });
-  switch (e.type) {
-    case "beacon_received":
-      return { ts, level: "info", text: `beacon ← ${e.data.ip}` };
-    case "instrument_discovered":
-      return {
-        ts,
-        level: "ok",
-        text: `equipo nuevo: ${e.data.serial} (${e.data.analyzerType}) ${e.data.ip ?? ""}`,
-      };
-    case "sample_received":
-      return {
-        ts,
-        level: "ok",
-        text: `muestra ${e.data.sampleIdentifier} de SN ${e.data.serial} (IBP=${e.data.ibp ?? "?"}, FBP=${e.data.fbp ?? "?"})`,
-      };
-    case "sample_duplicate_skipped":
-      return {
-        ts,
-        level: "warn",
-        text: `duplicado omitido: SN ${e.data.serial} muestra ${e.data.sampleIdentifier}`,
-      };
-    case "plugin_parse_failed":
-      return {
-        ts,
-        level: "error",
-        text: `parse fail (${e.data.analyzerType}): ${e.data.reason}`,
-      };
-    case "unknown_payload_received":
-      return {
-        ts,
-        level: "warn",
-        text: `payload desconocido (${e.data.analyzerType ?? "<sin AnalyzerType>"}, ${e.data.bytes}B) de ${e.data.sourceIp ?? "?"}`,
-      };
-    case "persistence_failed":
-      return {
-        ts,
-        level: "error",
-        text: `persistencia falló (${e.data.stage}): ${e.data.reason}${e.data.serial ? ` — SN ${e.data.serial}` : ""}`,
-      };
-  }
-}
+const LEVEL_COLOR: Record<ActivityLevel, string> = {
+  info: "var(--accent)",
+  ok: "var(--green)",
+  warn: "var(--amber)",
+  error: "var(--red)",
+};
 
-function levelColor(level: string) {
-  switch (level) {
-    case "ok": return "var(--green)";
-    case "warn": return "var(--amber)";
-    case "error": return "var(--red)";
-    default: return "var(--accent)";
-  }
-}
+const buttonStyle: React.CSSProperties = {
+  background: "var(--bg-elev-3)",
+  border: "1px solid var(--border)",
+  borderRadius: "var(--radius-sm)",
+  padding: "6px 12px",
+  color: "var(--fg)",
+  fontSize: 12,
+};

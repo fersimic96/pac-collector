@@ -11,6 +11,8 @@ export function NetworkDiagnostics() {
   const [ifaces, setIfaces] = useState<NetInterface[]>([]);
   const [equipmentIp, setEquipmentIp] = useState("");
   const [os, setOs] = useState<OsPlatform>("unknown");
+  // dentro de Docker las placas que ve el programa son las del contenedor, no las de la PC
+  const [inContainer, setInContainer] = useState(false);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   
@@ -19,12 +21,13 @@ export function NetworkDiagnostics() {
   const refresh = async () => {
     setLoading(true);
     try {
-      const [nics, plat] = await Promise.all([
+      const [nics, env] = await Promise.all([
         server.listNetworkInterfaces(),
-        server.getPlatform(),
+        server.getEnvironment(),
       ]);
       setIfaces(nics);
-      setOs(plat);
+      setOs(env.platform);
+      setInContainer(env.inContainer);
       setError(null);
     } catch (e) {
       // antes el error no se capturaba: la tabla quedaba como si no hubiera interfaces
@@ -68,6 +71,8 @@ export function NetworkDiagnostics() {
     mask: (n) => n.prefixLen,
     subnet: (n) => subnetOf(n.ip, n.prefixLen),
   });
+
+  if (inContainer) return <ContainerNotice ifaces={ifaces} />;
 
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
@@ -190,6 +195,50 @@ export function NetworkDiagnostics() {
       </div>
 
       {match && <Verdict match={match} os={os} pickedNic={pickedNic} />}
+    </div>
+  );
+}
+
+// Dentro de Docker el diagnóstico no sirve: el programa ve las placas del
+// contenedor. Antes se mostraban igual, como si fueran las de la PC, y la
+// comparación con la dirección del equipo daba siempre "otra subred".
+function ContainerNotice({ ifaces }: { ifaces: NetInterface[] }) {
+  return (
+    <div style={{ display: "flex", flexDirection: "column", gap: 10, fontSize: 12 }}>
+      <div
+        role="note"
+        style={{
+          padding: 12,
+          borderRadius: 6,
+          background: "rgba(245, 158, 11, 0.08)",
+          border: "1px solid rgba(245, 158, 11, 0.35)",
+          lineHeight: 1.6,
+        }}
+      >
+        <strong>El programa corre dentro de Docker.</strong> Desde ahí no puede ver las placas de red de esta
+        PC: solo ve las del contenedor, que no sirven para saber si un equipo está en la misma red. Por eso
+        acá no se muestra el diagnóstico.
+        <ul style={{ margin: "8px 0 0", paddingLeft: 18 }}>
+          <li>
+            Para ver las direcciones de la PC: abrir una terminal y escribir <code>ipconfig</code>.
+          </li>
+          <li>
+            La dirección de la PC en la red de los equipos se carga arriba, en <strong>IP del servidor</strong>.
+          </li>
+        </ul>
+      </div>
+      <details>
+        <summary style={{ cursor: "pointer", color: "var(--fg-muted)" }}>
+          Ver las placas del contenedor ({ifaces.length})
+        </summary>
+        <ul style={{ margin: "8px 0 0", paddingLeft: 18, color: "var(--fg-muted)", lineHeight: 1.7 }}>
+          {ifaces.map((nic) => (
+            <li key={`${nic.name}-${nic.ip}`}>
+              <code>{nic.name}</code> — <code>{nic.ip}</code> / {nic.prefixLen}
+            </li>
+          ))}
+        </ul>
+      </details>
     </div>
   );
 }
