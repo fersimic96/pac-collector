@@ -15,6 +15,7 @@
          volumenes ExFAT y que rompen el JSON parser al ser embebidos. -->
     <EmbeddedResource Include="Plugins\Print\Specs\*.json" Exclude="**\._*" />
     <EmbeddedResource Include="Plugins\Builtin\Specs\*.json" Exclude="**\._*" />
+    <EmbeddedResource Include="Network\Poll\Specs\*.json" Exclude="**\._*" />
     <EmbeddedResource Include="Hotfolder\Templates\*.json" Exclude="**\._*" />
   </ItemGroup>
 
