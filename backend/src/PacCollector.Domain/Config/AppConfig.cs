@@ -60,6 +60,8 @@ public sealed class AppConfig
 
         if (General.OnlineThresholdSeconds is < 5 or > 86_400)
             errs.Add("general.online_threshold_seconds debe estar entre 5 y 86400");
+        if (General.MasterCsvRotation is not ("none" or "yearly"))
+            errs.Add("general.master_csv_rotation debe ser none o yearly");
         if (General.HistoryKeepDays > 36_500)
             errs.Add("general.history_keep_days debe ser menor a 36500 (0 = conservar siempre)");
 

@@ -15,6 +15,10 @@ public sealed class GeneralSettings
     public uint UnknownKeep { get; set; } = 500;
     // cuantos dias se conservan los archivos del historico. 0 = para siempre (de fabrica).
     public uint HistoryKeepDays { get; set; }
+    // "none" (de fabrica): un solo master.csv que crece siempre.
+    // "yearly": un archivo por año, master-2026.csv. Cambiarlo cambia el NOMBRE del archivo:
+    // solo usarlo si quien lo lee no espera siempre "master.csv".
+    public string MasterCsvRotation { get; set; } = "none";
     // un equipo figura "en linea" si dio señales de vida hace menos de estos segundos
     public int OnlineThresholdSeconds { get; set; } = 60;
     public string? SelectedIp { get; set; }
@@ -53,6 +57,7 @@ public sealed class GeneralSettings
         RecentKeep = RecentKeep,
         UnknownKeep = UnknownKeep,
         HistoryKeepDays = HistoryKeepDays,
+        MasterCsvRotation = MasterCsvRotation,
         OnlineThresholdSeconds = OnlineThresholdSeconds,
         SelectedIp = SelectedIp,
         AutoStartServer = AutoStartServer,

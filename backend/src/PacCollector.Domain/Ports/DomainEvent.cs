@@ -34,10 +34,6 @@ public abstract record DomainEvent
         string AnalyzerType,    // tipo: OptiPMD, OptiDist, etc.
         string? Ip) : DomainEvent;   // string? [C#] = la IP puede faltar (null)
 
-    // un equipo ya conocido volvió a comunicarse (actualiza su última IP/hora).
-    public sealed record InstrumentTouched(
-        string Serial,
-        string? Ip) : DomainEvent;
 
     // ¡EL IMPORTANTE! se recibió y guardó una muestra con éxito.
     // El frontend escucha este para mostrar la muestra nueva en pantalla.
@@ -73,8 +69,6 @@ public abstract record DomainEvent
         string? SampleIdentifier,
         string Reason) : DomainEvent;
 
-    // error genérico del servidor.
-    public sealed record ServerError(string Message) : DomainEvent;
 }
 // ─── ¿Por qué todos anidados adentro de DomainEvent? ──────────────────────────
 // Para poder escribir "DomainEvent.SampleReceived", "DomainEvent.BeaconReceived", etc.
