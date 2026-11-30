@@ -42,21 +42,6 @@ public class InstrumentTests
     }
 
     [Fact]
-    public void DisplayNameUsesAliasWhenSet()
-    {
-        var i = MakeInstrument();
-        i.SetAlias("Distill-1");
-        i.DisplayName().Should().Be("Distill-1");
-    }
-
-    [Fact]
-    public void DisplayNameFallsBackToSerialAndType()
-    {
-        var i = MakeInstrument();
-        i.DisplayName().Should().Be("2125 (OptiPMD)");
-    }
-
-    [Fact]
     public void SetAliasTrimsAndRejectsEmpty()
     {
         var i = MakeInstrument();

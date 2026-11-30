@@ -36,15 +36,17 @@ public class FileWriterPipelineTests
 
     private static Sample MakeOptiCppSample()
     {
-        var s = MakeOptiPmdSample("cpp-1");
-        s.AnalyzerType = "OptiCPP";
-        s.IsDistillation = false;
-        s.Serial = AnalyzerSerial.Create("8035");
-        s.Curve = DistillationCurve.Empty();
-        s.Ibp = null; s.Fbp = null;
-        s.Extra = new SortedDictionary<string, string>(StringComparer.Ordinal)
+        // un equipo que no destila: sin datos de destilacion
+        var s = MakeOptiPmdSample("cpp-1") with
         {
-            ["CloudPoint"] = "-5.7",
+            AnalyzerType = "OptiCPP",
+            IsDistillation = false,
+            Serial = AnalyzerSerial.Create("8035"),
+            Distillation = null,
+            Extra = new SortedDictionary<string, string>(StringComparer.Ordinal)
+            {
+                ["CloudPoint"] = "-5.7",
+            },
         };
         return s;
     }
@@ -157,8 +159,8 @@ public class FileWriterPipelineTests
         using var td = new TempDir();
         var (writer, dbDir, _, _) = NewWriter(td);
 
-        var s1 = MakeOptiPmdSample("a"); s1.SampleIdentifier = "S-1";
-        var s2 = MakeOptiPmdSample("b"); s2.SampleIdentifier = "S-2";
+        var s1 = MakeOptiPmdSample("a") with { SampleIdentifier = "S-1" };
+        var s2 = MakeOptiPmdSample("b") with { SampleIdentifier = "S-2" };
         await writer.WriteSampleArtifactsAsync(s1);
         await writer.WriteSampleArtifactsAsync(s2);
 

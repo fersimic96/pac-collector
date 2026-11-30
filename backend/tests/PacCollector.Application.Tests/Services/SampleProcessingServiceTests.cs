@@ -53,6 +53,12 @@ public class SampleProcessingServiceTests
         ReceivedAt = DateTimeOffset.UtcNow,
     };
 
+    // las muestras que se mandaron a guardar, en orden
+    private List<Sample> SavedSamples() => _samples.ReceivedCalls()
+        .Where(c => c.GetMethodInfo().Name == nameof(ISampleRepository.SaveReceivedSampleAsync))
+        .Select(c => (Sample)c.GetArguments()[0]!)
+        .ToList();
+
     private Sample PluginReturns(Sample sample)
     {
         _plugin.ParseMessage(Arg.Any<ReadOnlyMemory<byte>>(), Arg.Any<string?>(), Arg.Any<DateTimeOffset>()).Returns(sample);
@@ -159,14 +165,16 @@ public class SampleProcessingServiceTests
         var ok = await NewSut().ProcessRawMessageAsync(Json("OptiPMD"), null);
 
         ok.Should().BeTrue();
-        sample.ContentHash.Should().HaveLength(64);
+        // la muestra que entrega el plugin no se modifica: se guarda una copia con la huella
+        sample.ContentHash.Should().BeEmpty();
+        SavedSamples().Single().ContentHash.Should().HaveLength(64);
         _events.Received().Publish(Arg.Any<DomainEvent.InstrumentDiscovered>());
         Received.InOrder(() =>
         {
-            _samples.SaveReceivedSampleAsync(sample, Arg.Any<CancellationToken>());
+            _samples.SaveReceivedSampleAsync(Arg.Any<Sample>(), Arg.Any<CancellationToken>());
             _raw.MarkAsync(RawId, RawMessageStatus.Processed, null, "u-1", Arg.Any<CancellationToken>());
             _instruments.IncrementSampleCountAsync("2125", Arg.Any<CancellationToken>());
-            _files.WriteSampleArtifactsAsync(sample, Arg.Any<CancellationToken>());
+            _files.WriteSampleArtifactsAsync(Arg.Any<Sample>(), Arg.Any<CancellationToken>());
             _samples.MarkExportedAsync("u-1", Arg.Any<CancellationToken>());
         });
         _events.Received().Publish(Arg.Is<DomainEvent.SampleReceived>(e => e.Uuid == "u-1"));
@@ -249,17 +257,19 @@ public class SampleProcessingServiceTests
     public async Task MissingSampleId_GetsTheSameSyntheticIdForTheSameMessage()
     {
         var message = Json("OptiPMD", "\"n\":1");
-        var first = PluginReturns(NewSample(uuid: "a", sampleId: ""));
+        PluginReturns(NewSample(uuid: "a", sampleId: ""));
         await NewSut().ProcessRawMessageAsync(message, null);
 
-        var second = PluginReturns(NewSample(uuid: "b", sampleId: ""));
+        PluginReturns(NewSample(uuid: "b", sampleId: ""));
         await NewSut().ProcessRawMessageAsync(message, null);
 
+        PluginReturns(NewSample(uuid: "c", sampleId: ""));
+        await NewSut().ProcessRawMessageAsync(Json("OptiPMD", "\"n\":2"), null);
+
+        var saved = SavedSamples();
+        var (first, second, other) = (saved.Single(s => s.Uuid == "a"), saved.Single(s => s.Uuid == "b"), saved.Single(s => s.Uuid == "c"));
         first.SampleIdentifier.Should().StartWith("auto-").And.HaveLength(15);
         second.SampleIdentifier.Should().Be(first.SampleIdentifier);
-
-        var other = PluginReturns(NewSample(uuid: "c", sampleId: ""));
-        await NewSut().ProcessRawMessageAsync(Json("OptiPMD", "\"n\":2"), null);
         other.SampleIdentifier.Should().NotBe(first.SampleIdentifier);
     }
 
@@ -319,7 +329,7 @@ public class SampleProcessingServiceTests
         var ok = await NewSut().ProcessPrintMessageAsync(new byte[] { 1, 2, 3 }, null);
 
         ok.Should().BeTrue();
-        await _samples.Received(1).SaveReceivedSampleAsync(sample, Arg.Any<CancellationToken>());
+        await _samples.Received(1).SaveReceivedSampleAsync(Arg.Is<Sample>(s => s.Uuid == sample.Uuid), Arg.Any<CancellationToken>());
         await _instruments.Received(1).UpsertOnContactAsync(
             Arg.Is<Instrument>(i => i.Connection == InstrumentConnection.Print), Arg.Any<CancellationToken>());
     }
@@ -337,7 +347,7 @@ public class SampleProcessingServiceTests
         var ok = await NewSut().ProcessPrintMessageAsync(new byte[] { 1, 2, 3 }, null);
 
         ok.Should().BeTrue();
-        await _samples.Received(1).SaveReceivedSampleAsync(sample, Arg.Any<CancellationToken>());
+        await _samples.Received(1).SaveReceivedSampleAsync(Arg.Is<Sample>(s => s.Uuid == sample.Uuid), Arg.Any<CancellationToken>());
     }
 
     [Fact]

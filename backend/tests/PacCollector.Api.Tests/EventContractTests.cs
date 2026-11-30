@@ -19,7 +19,6 @@ public class EventContractTests
         new DomainEvent.BeaconReceived("192.168.1.20", Ts),
         new DomainEvent.InstrumentDiscovered("2125", "OptiPMD", "192.168.1.20"),
         new DomainEvent.InstrumentDiscovered("2125", "OptiPMD", null),
-        new DomainEvent.InstrumentTouched("2125", null),
         new DomainEvent.SampleReceived("u-1", "2125", "29", 142.7, 366.9),
         new DomainEvent.SampleReceived("u-2", "2125", "30", null, null),
         new DomainEvent.SampleDuplicateSkipped("2125", "29"),
@@ -27,7 +26,6 @@ public class EventContractTests
         new DomainEvent.UnknownPayloadReceived(null, "192.168.1.20", 120, "invalid JSON", "/data/db/_unknown/x.bin"),
         new DomainEvent.PersistenceFailed("write_artifacts", "2125", "29", "disco lleno"),
         new DomainEvent.PersistenceFailed("touch_instrument", null, null, "base bloqueada"),
-        new DomainEvent.ServerError("algo falló"),
     };
 
     private static string ContractPath()

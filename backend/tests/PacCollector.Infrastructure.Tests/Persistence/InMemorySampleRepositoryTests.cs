@@ -34,7 +34,7 @@ public class InMemorySampleRepositoryTests
     {
         var repo = new InMemorySampleRepository();
         var s = Make("u-1", "2125", "ASTM", DateTimeOffset.UtcNow);
-        s.StartAt = DateTimeOffset.UnixEpoch;
+        s = s with { StartAt = DateTimeOffset.UnixEpoch };
         await repo.SaveReceivedSampleAsync(s);
 
         (await repo.ExistsForRunAsync("2125", "u-1", DateTimeOffset.UnixEpoch)).Should().BeTrue();
