@@ -23,6 +23,7 @@ Cuando un pedido se rechaza, la respuesta trae `{ "errors": ["motivo", ...] }`.
 | POST | `/api/samples/search` | `ListSamplesUseCase` | Busca con filtros y paginado |
 | GET | `/api/samples/{uuid}` | `GetSampleUseCase` | Una muestra; 404 si no existe |
 | POST | `/api/samples/retry-exports` | `RetryExportsUseCase` | Reintenta exportar las muestras guardadas cuyos archivos no se escribieron |
+| POST | `/api/samples/reinterpret` | `ReinterpretSamplesUseCase` | Vuelve a interpretar todas las muestras guardadas desde sus mensajes originales, con los plugins de ahora. Para después de corregir cómo se lee un dato. Actualiza la muestra (misma uuid y fecha de recepción); si cambia de número de serie la pasa al equipo correcto. No reexporta ni borra muestras. Se puede repetir |
 
 ## Mensajes originales
 
