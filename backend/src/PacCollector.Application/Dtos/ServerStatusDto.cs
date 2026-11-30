@@ -18,4 +18,6 @@ public sealed record ServerStatusDto(
     // conexion por consulta
     bool PollRunning,
     string? PollError,
-    IReadOnlyList<PacCollector.Domain.Ports.PollDeviceStatus> PollDevices);
+    IReadOnlyList<PacCollector.Domain.Ports.PollDeviceStatus> PollDevices,
+    // otros puertos donde tambien se reciben informes impresos
+    IReadOnlyList<int>? PrintExtraPorts = null);
