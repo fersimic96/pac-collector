@@ -18,8 +18,12 @@ export interface InstrumentOutputDTO {
   pollPort: number;
   pollIntervalMs: number;
   pollReadResults: boolean;
-  // lo calcula el backend: el equipo dio señales de vida hace poco
+  // lo calcula el backend. Equipo que envía: dio señales de vida hace poco.
+  // Equipo en consulta: está contestando ahora.
   online: boolean;
+  // true si no hay dirección que mostrar: en Docker Desktop todos los equipos llegan
+  // desde la misma dirección interna, que no es la de ninguno. lastIp viene vacía.
+  addressUnavailable: boolean;
 }
 
 // datos de catálogo que se pueden cargar o cambiar. Lo que no se manda no se toca.
