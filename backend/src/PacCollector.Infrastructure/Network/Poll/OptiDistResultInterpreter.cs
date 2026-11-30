@@ -7,7 +7,7 @@ namespace PacCollector.Infrastructure.Network.Poll;
 // interpreta el XML de resultado que entrega un OptiDist cuando se le pregunta.
 // Es un interprete mas: el conector por consulta trae el XML y el camino comun
 // de las muestras lo guarda, igual que con los demas equipos.
-public sealed class OptiDistResultInterpreter : IMessageInterpreter
+public sealed class OptiDistResultInterpreter : IPollResultInterpreter
 {
     private static readonly IReadOnlyDictionary<string, FieldMeta> Fields =
         new Dictionary<string, FieldMeta>(StringComparer.Ordinal);

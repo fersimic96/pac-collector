@@ -9,11 +9,14 @@ namespace PacCollector.Infrastructure.Network.Poll;
 // cada equipo del catalogo que tenga esa forma de conexion, le pregunta el estado
 // cada tanto y, si el equipo dice que tiene un resultado nuevo, se lo pide.
 //
-// Hoy sabe hablar con un solo tipo de equipo: el OptiDist (TCP 8825, XML).
+// Este conector no sabe de ningun equipo en particular. Lo propio de cada tipo
+// (la etiqueta de sus mensajes, donde viene la serie, como avisa que hay un
+// resultado) esta en un IPollProtocol; los que trae el programa estan en
+// PollProtocols.Builtin. Hoy hay uno: el del equipo de destilacion (TCP 8825, XML).
 //
 // LO UNICO QUE SE LE MANDA AL EQUIPO son dos pedidos de lectura:
 //   "Get PollStatus"  y  "Get Result"
-// No hay ningun otro texto de pedido en este conector ni en OptiDistProtocol.
+// Un protocolo que traiga cualquier otro pedido se rechaza al armar el conector.
 //
 // Pedir el resultado tiene un efecto en el equipo: lo da por entregado. Si otro
 // programa (el LIMS del fabricante) tambien lo esta esperando, no lo va a
@@ -21,9 +24,11 @@ namespace PacCollector.Infrastructure.Network.Poll;
 // fabrica: con ella apagada solo se mira el estado.
 public sealed class PollConnector : ConnectorBase
 {
+    // el protocolo de consulta de cada tipo de equipo, por tipo
+    private readonly Dictionary<string, IPollProtocol> _protocols;
+
     // tipos de equipo para los que hay protocolo de consulta
-    public static readonly IReadOnlySet<string> SupportedTypes =
-        new HashSet<string>(StringComparer.OrdinalIgnoreCase) { OptiDistProtocol.AnalyzerType };
+    public IReadOnlyCollection<string> SupportedTypes => _protocols.Keys;
 
     private readonly IConfigStore _config;
     private readonly IInstrumentRepository _instruments;
@@ -35,8 +40,15 @@ public sealed class PollConnector : ConnectorBase
         IConfigStore config,
         IInstrumentRepository instruments,
         ReceivePollResultUseCase receive,
-        NetLog? log = null) : base(log)
+        NetLog? log = null,
+        IEnumerable<IPollProtocol>? protocols = null) : base(log)
     {
+        _protocols = new Dictionary<string, IPollProtocol>(StringComparer.OrdinalIgnoreCase);
+        foreach (var protocol in protocols ?? PollProtocols.Builtin)
+        {
+            PollProtocols.EnsureReadOnly(protocol);   // al equipo solo se le pregunta
+            _protocols[protocol.AnalyzerType] = protocol;
+        }
         _config = config;
         _instruments = instruments;
         _receive = receive;
@@ -73,7 +85,7 @@ public sealed class PollConnector : ConnectorBase
                 state.SetError("el equipo no tiene direccion cargada en el catalogo");
                 continue;
             }
-            if (!SupportedTypes.Contains(instrument.AnalyzerType))
+            if (!_protocols.TryGetValue(instrument.AnalyzerType, out var protocol))
             {
                 state.SetError($"no hay protocolo de consulta para el tipo {instrument.AnalyzerType}");
                 continue;
@@ -85,8 +97,10 @@ public sealed class PollConnector : ConnectorBase
                 Port: instrument.PollPort,
                 ReadResults: instrument.PollReadResults,
                 IntervalMs: instrument.PollIntervalMs);
-            var poller = new OptiDistPoller(device, general.PollConnectTimeoutMs, general.PollReceiveTimeoutMs,
-                general.PollReconnectDelayMs, OnResultAsync, state, Log, general.MaxMessageBytes);
+            var poller = new DevicePoller(protocol, device, general.PollConnectTimeoutMs, general.PollReceiveTimeoutMs,
+                general.PollReconnectDelayMs,
+                (resultXml, ip, token) => OnResultAsync(protocol, resultXml, ip, token),
+                state, Log, general.MaxMessageBytes);
             tasks.Add(Task.Run(() => poller.RunAsync(ct), ct));
         }
 
@@ -95,10 +109,10 @@ public sealed class PollConnector : ConnectorBase
         return tasks.ToArray();
     }
 
-    private Task<bool> OnResultAsync(string resultXml, string ip, CancellationToken ct)
+    private Task<bool> OnResultAsync(IPollProtocol protocol, string resultXml, string ip, CancellationToken ct)
         // el resultado ya se le pidio al equipo, que lo da por entregado: el guardado no se
         // corta aunque en ese momento se este deteniendo la consulta
-        => _receive.ExecuteAsync(Encoding.UTF8.GetBytes(resultXml), OptiDistProtocol.AnalyzerType, ip, CancellationToken.None);
+        => _receive.ExecuteAsync(Encoding.UTF8.GetBytes(resultXml), protocol.AnalyzerType, ip, CancellationToken.None);
 }
 
 public sealed record PollDevice(string Serial, string Ip, int Port, bool ReadResults, int IntervalMs);
@@ -158,10 +172,12 @@ public sealed class PollDeviceState
     }
 }
 
-// consulta a UN OptiDist: conecta, pregunta el estado cada tanto y pide el
-// resultado solo si el equipo avisa que hay uno nuevo y la lectura esta permitida
-public sealed class OptiDistPoller
+// consulta a UN equipo: conecta, pregunta el estado cada tanto y pide el resultado
+// solo si el equipo avisa que hay uno nuevo y la lectura esta permitida. Sirve
+// para cualquier tipo de equipo: lo propio de cada uno se lo da su protocolo.
+public sealed class DevicePoller
 {
+    private readonly IPollProtocol _protocol;
     private readonly PollDevice _device;
     private readonly TimeSpan _connectTimeout;
     private readonly TimeSpan _receiveTimeout;
@@ -171,7 +187,8 @@ public sealed class OptiDistPoller
     private readonly NetLog? _log;
     private readonly int _maxMessageBytes;
 
-    public OptiDistPoller(
+    public DevicePoller(
+        IPollProtocol protocol,
         PollDevice device,
         int connectTimeoutMs,
         int receiveTimeoutMs,
@@ -179,8 +196,9 @@ public sealed class OptiDistPoller
         Func<string, string, CancellationToken, Task<bool>> onResult,
         PollDeviceState state,
         NetLog? log = null,
-        int maxMessageBytes = OptiDistClient.DefaultMaxMessageBytes)
+        int maxMessageBytes = XmlPollClient.DefaultMaxMessageBytes)
     {
+        _protocol = protocol;
         _maxMessageBytes = maxMessageBytes;
         _device = device;
         _connectTimeout = TimeSpan.FromMilliseconds(Math.Clamp(connectTimeoutMs, 500, 60_000));
@@ -206,22 +224,22 @@ public sealed class OptiDistPoller
                 _state.SetConnecting();
                 _log?.Invoke($"[poll] {name}: conectando a {_device.Ip}:{_device.Port}",
                     lastLoggedError is null ? NetLogLevel.Info : NetLogLevel.Debug);
-                await using var client = await OptiDistClient.ConnectAsync(_device.Ip, _device.Port, _connectTimeout, ct, _maxMessageBytes);
+                await using var client = await XmlPollClient.ConnectAsync(_device.Ip, _device.Port, _protocol.RootTag, _connectTimeout, ct, _maxMessageBytes);
                 _log?.Invoke($"[poll] {name}: conectado");
                 lastLoggedError = null;
 
                 var pendingLogged = false;
                 while (!ct.IsCancellationRequested)
                 {
-                    var statusXml = await client.SendReceiveAsync(OptiDistProtocol.PollStatusRequest, _receiveTimeout, ct);
-                    var status = OptiDistProtocol.ParseStatus(statusXml);
+                    var statusXml = await client.SendReceiveAsync(_protocol.StatusRequest, _receiveTimeout, ct);
+                    var status = _protocol.ReadStatus(statusXml);
 
                     // si en esa direccion contesta otro equipo, no se le pide nada mas
                     if (!string.Equals(status.SerialNumber, _device.Serial, StringComparison.OrdinalIgnoreCase))
                         throw new InvalidDataException(
                             $"en {_device.Ip} contesto el equipo '{status.SerialNumber}', no '{_device.Serial}'");
 
-                    _state.SetStatus(status.DistillationStatusText, status.HasNewResult);
+                    _state.SetStatus(status.StatusText, status.HasNewResult);
 
                     if (!status.HasNewResult)
                     {
@@ -237,11 +255,11 @@ public sealed class OptiDistPoller
                     }
                     else
                     {
-                        var resultXml = await client.SendReceiveAsync(OptiDistProtocol.ResultRequest, _receiveTimeout, ct);
+                        var resultXml = await client.SendReceiveAsync(_protocol.ResultRequest, _receiveTimeout, ct);
                         try
                         {
                             var stored = await _onResult(resultXml, _device.Ip, ct);
-                            _state.SetLastResult(OptiDistProtocol.ParseResult(resultXml).SampleNo);
+                            _state.SetLastResult(_protocol.ReadSampleId(resultXml));
                             _log?.Invoke($"[poll] {name}: resultado {(stored ? "guardado" : "ya estaba o no se guardo")}");
                             continue;   // volver a preguntar el estado enseguida
                         }
