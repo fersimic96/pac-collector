@@ -57,6 +57,34 @@ mensaje original, con el motivo "no print plugin matched".
   si llegó primero el resultado, el informe se descarta como repetido. Falta
   comprobarlo con un ensayo real recibido por los dos caminos.
 
+## Puertos
+
+La recepción por impresión escucha en el puerto principal (`general.printPort`,
+631 de fábrica) y en los **puertos adicionales** (`general.printExtraPorts`,
+vacío de fábrica). Sirve para atender a la vez a equipos que imprimen a puertos
+distintos: el OptiDist imprime al 9100.
+
+- Todos los puertos entregan al mismo camino: no importa por cuál llegó un informe.
+- Se abren todos o ninguno. Si uno está ocupado, la recepción no arranca y el
+  error dice cuál es.
+- Al guardar un cambio en los puertos, la recepción se reinicia sola.
+- No se aceptan el puerto principal repetido, el de recepción por red, ni más
+  de 8.
+- **En Docker**, cada puerto tiene que estar además publicado en
+  `docker-compose.yml`. El 9100 ya está, y entra al puerto principal: ahí no hace
+  falta cargarlo como adicional.
+
+## La dirección que usa el OptiDist
+
+El OptiDist **no usa la dirección que le anuncia el colector** para sus informes
+impresos: los manda a una dirección que tiene cargada a mano en su configuración.
+Los dos OptiDist del laboratorio tienen `192.168.1.10` y `192.168.0.200`.
+
+No es un error del programa. Para recibir sus informes impresos, la PC donde
+corre PAC Collector tiene que tener una de esas direcciones, o hay que cambiar
+la dirección de la impresora en el equipo. La consulta (el otro camino del
+OptiDist) no tiene esta limitación: ahí es el programa el que llama al equipo.
+
 ## Dónde está cada cosa
 
 | Qué | Dónde |
