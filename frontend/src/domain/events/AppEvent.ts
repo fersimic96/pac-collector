@@ -7,7 +7,6 @@
 export type AppEvent =
   | { type: "beacon_received"; data: { ip: string; ts: string } }
   | { type: "instrument_discovered"; data: { serial: string; analyzerType: string; ip: string | null } }
-  | { type: "instrument_touched"; data: { serial: string; ip: string | null } }
   | {
       type: "sample_received";
       data: {
@@ -37,8 +36,7 @@ export type AppEvent =
         sampleIdentifier: string | null;
         reason: string;
       };
-    }
-  | { type: "server_error"; data: { message: string } };
+    };
 
 export type AppEventType = AppEvent["type"];
 
@@ -46,13 +44,11 @@ export type AppEventType = AppEvent["type"];
 const REQUIRED_FIELDS: Record<AppEventType, readonly string[]> = {
   beacon_received: ["ip", "ts"],
   instrument_discovered: ["serial", "analyzerType", "ip"],
-  instrument_touched: ["serial", "ip"],
   sample_received: ["uuid", "serial", "sampleIdentifier", "ibp", "fbp"],
   sample_duplicate_skipped: ["serial", "sampleIdentifier"],
   plugin_parse_failed: ["analyzerType", "reason"],
   unknown_payload_received: ["analyzerType", "sourceIp", "bytes", "reason"],
   persistence_failed: ["stage", "serial", "sampleIdentifier", "reason"],
-  server_error: ["message"],
 };
 
 export const APP_EVENT_TYPES = Object.keys(REQUIRED_FIELDS) as AppEventType[];
