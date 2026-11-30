@@ -80,7 +80,10 @@ RUN mkdir -p /data /export && chown -R app:app /data /export
 ENV PAC_COLLECTOR_DATA_DIR=/data \
     PAC_COLLECTOR_HTTP_URL=http://0.0.0.0:5174 \
     TZ=America/Argentina/Buenos_Aires \
-    DOTNET_gcServer=0
+    DOTNET_gcServer=0 \
+    ASPNETCORE_HTTP_PORTS=
+# ASPNETCORE_HTTP_PORTS vacio: la imagen base lo trae en 8080 y, como el puerto lo fija
+# PAC_COLLECTOR_HTTP_URL, en cada arranque quedaba un aviso en el registro por la diferencia.
 
 VOLUME ["/data"]
 
