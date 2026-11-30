@@ -12,14 +12,18 @@ namespace PacCollector.Infrastructure.Network.Poll;
 /// </summary>
 public sealed class OptiDistClient : IAsyncDisposable
 {
-    private const int MaxMessageBytes = 1_048_576;
+    public const int DefaultMaxMessageBytes = 1_048_576;
     private const string RootClose = "</OptiDist>";
 
     private readonly TcpClient _tcp;
     private readonly NetworkStream _stream;
 
-    private OptiDistClient(TcpClient tcp, string host, int port)
+    // tamaño maximo de una respuesta del equipo
+    private readonly int _maxMessageBytes;
+
+    private OptiDistClient(TcpClient tcp, string host, int port, int maxMessageBytes)
     {
+        _maxMessageBytes = Math.Clamp(maxMessageBytes, 1024, 64 * 1024 * 1024);
         _tcp = tcp;
         _stream = tcp.GetStream();
         RemoteHost = host;
@@ -33,7 +37,8 @@ public sealed class OptiDistClient : IAsyncDisposable
         string host,
         int port,
         TimeSpan connectTimeout,
-        CancellationToken ct)
+        CancellationToken ct,
+        int maxMessageBytes = DefaultMaxMessageBytes)
     {
         var tcp = new TcpClient
         {
@@ -58,7 +63,7 @@ public sealed class OptiDistClient : IAsyncDisposable
             throw;
         }
 
-        return new OptiDistClient(tcp, host, port);
+        return new OptiDistClient(tcp, host, port, maxMessageBytes);
     }
 
     public async Task<string> SendReceiveAsync(
@@ -103,8 +108,8 @@ public sealed class OptiDistClient : IAsyncDisposable
             }
 
             totalBytes += read;
-            if (totalBytes > MaxMessageBytes)
-                throw new InvalidDataException($"OptiDist: respuesta mayor a {MaxMessageBytes} bytes");
+            if (totalBytes > _maxMessageBytes)
+                throw new InvalidDataException($"OptiDist: respuesta mayor a {_maxMessageBytes} bytes");
 
             var chars = decoder.GetChars(byteBuffer, 0, read, charBuffer, 0, flush: false);
             text.Append(charBuffer, 0, chars);
