@@ -56,6 +56,8 @@ export function SamplesView() {
     return events.subscribe((e) => {
       // una muestra nueva solo cambia lo que se ve si se está en la primera página
       if (e.type === "sample_received" && offset === 0) reload();
+      // una muestra que el equipo reenvió con datos distintos puede estar en cualquier página
+      if (e.type === "sample_updated") reload();
     });
   }, [offset, reload]);
 
