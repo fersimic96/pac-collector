@@ -99,6 +99,28 @@ public sealed class SqliteInstrumentRepository : IInstrumentRepository
         await cmd.ExecuteNonQueryAsync(ct);
     }
 
+    public async Task RecountSamplesAsync(string serial, CancellationToken ct = default)
+    {
+        await using var conn = _db.Connect();
+        await using var cmd = conn.CreateCommand();
+        cmd.CommandText = """
+            UPDATE instruments
+            SET total_samples = (SELECT COUNT(*) FROM samples WHERE samples.serial = $serial)
+            WHERE serial = $serial;
+            """;
+        cmd.Parameters.AddWithValue("$serial", serial);
+        await cmd.ExecuteNonQueryAsync(ct);
+    }
+
+    public async Task DeleteAsync(string serial, CancellationToken ct = default)
+    {
+        await using var conn = _db.Connect();
+        await using var cmd = conn.CreateCommand();
+        cmd.CommandText = "DELETE FROM instruments WHERE serial = $serial;";
+        cmd.Parameters.AddWithValue("$serial", serial);
+        await cmd.ExecuteNonQueryAsync(ct);
+    }
+
     public async Task<int> TouchByIpAsync(string ip, DateTimeOffset now, CancellationToken ct = default)
     {
         await using var conn = _db.Connect();

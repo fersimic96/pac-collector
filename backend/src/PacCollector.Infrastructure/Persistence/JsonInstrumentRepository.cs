@@ -79,6 +79,17 @@ public sealed class JsonInstrumentRepository : IInstrumentRepository
         await PersistAsync(ct);
     }
 
+    // este archivo no guarda muestras: no tiene de donde contarlas. Solo se usa
+    // para leer el catalogo de una instalacion vieja.
+    public Task RecountSamplesAsync(string serial, CancellationToken ct = default)
+        => throw new NotSupportedException("el catalogo en archivo no guarda muestras: no puede contarlas");
+
+    public async Task DeleteAsync(string serial, CancellationToken ct = default)
+    {
+        if (_bySerial.TryRemove(serial, out _))
+            await PersistAsync(ct);
+    }
+
     public async Task<int> TouchByIpAsync(string ip, DateTimeOffset now, CancellationToken ct = default)
     {
         var touched = 0;

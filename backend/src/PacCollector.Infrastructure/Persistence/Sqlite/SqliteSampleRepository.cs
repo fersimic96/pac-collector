@@ -64,6 +64,49 @@ public sealed class SqliteSampleRepository : ISampleRepository
         return (long)(await cmd.ExecuteScalarAsync(ct) ?? 0L) != 0;
     }
 
+    public async Task<Sample?> FindForRunAsync(
+        string serial, string sampleIdentifier, DateTimeOffset startAt, string? exceptUuid = null, CancellationToken ct = default)
+    {
+        await using var conn = _db.Connect();
+        await using var cmd = conn.CreateCommand();
+        cmd.CommandText = """
+            SELECT payload FROM samples
+            WHERE serial = $serial AND sample_identifier = $sid AND start_at = $start
+              AND ($except IS NULL OR uuid <> $except)
+            ORDER BY received_at, uuid LIMIT 1;
+            """;
+        cmd.Parameters.AddWithValue("$serial", serial);
+        cmd.Parameters.AddWithValue("$sid", sampleIdentifier);
+        cmd.Parameters.AddWithValue("$start", SqliteDatabase.ToMs(startAt));
+        cmd.Parameters.AddWithValue("$except", SqliteDatabase.DbValue(exceptUuid));
+        var payload = await cmd.ExecuteScalarAsync(ct) as string;
+        return payload is null ? null : Parse(payload);
+    }
+
+    // las columnas sueltas se actualizan junto con el contenido: son las que se usan para buscar
+    public async Task ReplaceAsync(Sample sample, CancellationToken ct = default)
+    {
+        await using var conn = _db.Connect();
+        await using var cmd = conn.CreateCommand();
+        cmd.CommandText = """
+            UPDATE samples
+            SET serial = $serial, analyzer_type = $type, sample_identifier = $sid, program = $program,
+                operator = $operator, start_at = $start, content_hash = $hash, payload = $payload
+            WHERE uuid = $uuid;
+            """;
+        cmd.Parameters.AddWithValue("$uuid", sample.Uuid);
+        cmd.Parameters.AddWithValue("$serial", sample.Serial.AsString);
+        cmd.Parameters.AddWithValue("$type", sample.AnalyzerType);
+        cmd.Parameters.AddWithValue("$sid", sample.SampleIdentifier);
+        cmd.Parameters.AddWithValue("$program", SqliteDatabase.DbValue(sample.Program));
+        cmd.Parameters.AddWithValue("$operator", SqliteDatabase.DbValue(sample.Operator));
+        cmd.Parameters.AddWithValue("$start", SqliteDatabase.DbValue(sample.StartAt is { } s ? SqliteDatabase.ToMs(s) : null));
+        cmd.Parameters.AddWithValue("$hash", sample.ContentHash);
+        cmd.Parameters.AddWithValue("$payload", JsonSerializer.Serialize(SampleRecord.FromEntity(sample), Json));
+        if (await cmd.ExecuteNonQueryAsync(ct) == 0)
+            throw new InvalidOperationException($"no hay una muestra guardada con la uuid {sample.Uuid}");
+    }
+
     public async Task<bool> ExistsWithContentAsync(string serial, string contentHash, CancellationToken ct = default)
     {
         await using var conn = _db.Connect();

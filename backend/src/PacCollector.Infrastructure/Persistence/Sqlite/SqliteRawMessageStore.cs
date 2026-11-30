@@ -62,6 +62,27 @@ public sealed class SqliteRawMessageStore : IRawMessageStore
         if (status is { } st) cmd.Parameters.AddWithValue("$status", StatusText(st));
         cmd.Parameters.AddWithValue("$limit", (long)limit);
 
+        return await ReadMessagesAsync(cmd, ct);
+    }
+
+    public async Task<IReadOnlyList<RawMessage>> ListByStatusAsync(
+        RawMessageStatus status, long afterId, uint limit, CancellationToken ct = default)
+    {
+        await using var conn = _db.Connect();
+        await using var cmd = conn.CreateCommand();
+        cmd.CommandText = """
+            SELECT id, received_at, channel, source_ip, status, reason, sample_uuid, length(bytes)
+            FROM raw_messages WHERE status = $status AND id > $after
+            ORDER BY id LIMIT $limit;
+            """;
+        cmd.Parameters.AddWithValue("$status", StatusText(status));
+        cmd.Parameters.AddWithValue("$after", afterId);
+        cmd.Parameters.AddWithValue("$limit", (long)limit);
+        return await ReadMessagesAsync(cmd, ct);
+    }
+
+    private static async Task<IReadOnlyList<RawMessage>> ReadMessagesAsync(Microsoft.Data.Sqlite.SqliteCommand cmd, CancellationToken ct)
+    {
         var list = new List<RawMessage>();
         await using var reader = await cmd.ExecuteReaderAsync(ct);
         while (await reader.ReadAsync(ct))
