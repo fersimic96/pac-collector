@@ -157,7 +157,7 @@ export function TopBar() {
           >
             <Dot color={status.printRunning ? "var(--green)" : "var(--fg-muted)"} />
             {status.printRunning ? "Print vivo" : "Print detenido"}
-            <span>· IPP {status.printPort}</span>
+            <span>· IPP {[status.printPort, ...(status.printExtraPorts ?? [])].join(", ")}</span>
           </span>
           <button
             onClick={togglePrint}
