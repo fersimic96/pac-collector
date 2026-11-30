@@ -134,9 +134,10 @@ public sealed class SampleProcessingService
         }
 
         analyzerType ??= sample.AnalyzerType;
-        sample.ContentHash = contentHash;
+        // la muestra no se modifica: se hace una copia con el dato nuevo
+        sample = sample with { ContentHash = contentHash };
         if (string.IsNullOrWhiteSpace(sample.SampleIdentifier))
-            sample.SampleIdentifier = SynthesizeSampleId(sample);
+            sample = sample with { SampleIdentifier = SynthesizeSampleId(sample) };
 
         var serial = sample.Serial.AsString;
 
