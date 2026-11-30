@@ -44,6 +44,8 @@ internal static class LimsCommand
         string? json = null;
         var udpPort = 3000;
         var timeoutMs = 5000;
+        var sendNul = true;
+        var keepOpen = false;
 
         var i = 0;
         while (i < args.Length)
@@ -62,6 +64,14 @@ internal static class LimsCommand
                 case "--timeout-ms":
                     timeoutMs = int.Parse(RequireValue(args, ref i, "--timeout-ms"));
                     break;
+                case "--no-nul":
+                    sendNul = false;
+                    i++;
+                    break;
+                case "--keep-open":
+                    keepOpen = true;
+                    i++;
+                    break;
                 default:
                     throw new ArgumentException($"unknown option '{args[i]}'");
             }
@@ -73,7 +83,7 @@ internal static class LimsCommand
         if (!File.Exists(json))
             throw new ArgumentException($"JSON file not found: {json}");
 
-        return new LimsSendOptions(target, json, udpPort, timeoutMs);
+        return new LimsSendOptions(target, json, udpPort, timeoutMs, sendNul, keepOpen);
     }
 
     private static async Task<int> SendAsync(LimsSendOptions opts)
@@ -128,10 +138,10 @@ internal static class LimsCommand
 
         // 6. enviar JSON + NUL
         await stream.WriteAsync(payload);
-        await stream.WriteAsync(new byte[] { 0x00 });
+        if (opts.SendNul) await stream.WriteAsync(new byte[] { 0x00 });
         await stream.FlushAsync();
-        tcp.Client.Shutdown(SocketShutdown.Send);
-        Console.WriteLine($"pac-mock lims: sent {payload.Length}B JSON + NUL");
+        if (!opts.KeepOpen) tcp.Client.Shutdown(SocketShutdown.Send);
+        Console.WriteLine($"pac-mock lims: sent {payload.Length}B JSON{(opts.SendNul ? " + NUL" : " (sin NUL)")}{(opts.KeepOpen ? ", conexion abierta" : "")}");
 
         // 7. leer respuesta JSON
         var responseBuffer = new MemoryStream();
@@ -154,9 +164,37 @@ internal static class LimsCommand
         var responseText = Encoding.UTF8.GetString(responseBuffer.ToArray());
         Console.WriteLine($"pac-mock lims: server response ({responseBuffer.Length}B): {responseText}");
 
-        // 8. exito si la respuesta no contiene "NACK"
-        var ok = !responseText.Contains("NACK", StringComparison.OrdinalIgnoreCase);
-        return ok ? 0 : 5;
+        // 8. que cuenta como exito. Antes alcanzaba con que la respuesta no dijera "NACK":
+        //    una respuesta vacia (el servidor no contesto) daba exito.
+        if (responseText.Trim().Length == 0)
+        {
+            Console.Error.WriteLine("pac-mock lims: FALLO: el servidor no respondio nada");
+            return 6;
+        }
+        if (responseText.Contains("NACK", StringComparison.OrdinalIgnoreCase)) return 5;
+
+        //    y la suma de control que devuelve el servidor tiene que ser la de lo que se mando
+        var sent = Checksum(payload);
+        var received = System.Text.RegularExpressions.Regex.Match(responseText, "\"SaveCheckSum\"\\s*:\\s*\"([0-9A-Fa-f]+)\"");
+        if (!received.Success)
+        {
+            Console.Error.WriteLine("pac-mock lims: FALLO: la respuesta no trae SaveCheckSum");
+            return 7;
+        }
+        if (!string.Equals(received.Groups[1].Value, sent, StringComparison.OrdinalIgnoreCase))
+        {
+            Console.Error.WriteLine($"pac-mock lims: FALLO: el servidor devolvio la suma {received.Groups[1].Value} y lo enviado suma {sent}");
+            return 7;
+        }
+        return 0;
+    }
+
+    // la suma de control del protocolo: complemento a dos de la suma de los bytes, en 4 digitos hexadecimales
+    internal static string Checksum(ReadOnlySpan<byte> bytes)
+    {
+        uint sum = 0;
+        foreach (var b in bytes) sum = (sum + b) & 0xFF;
+        return $"{((sum ^ 0xFF) + 1) & 0xFF:X4}";
     }
 
     private static async Task<IPAddress> ResolveTargetAsync(string target)
@@ -180,7 +218,12 @@ internal static class LimsCommand
         Console.WriteLine("pac-mock lims send — simulate full LIMS Ethernet handshake from the equipment side");
         Console.WriteLine();
         Console.WriteLine("USAGE:");
-        Console.WriteLine("    pac-mock lims send --target HOST --json FILE [--udp-port 3000] [--timeout-ms 5000]");
+        Console.WriteLine("    pac-mock lims send --target HOST --json FILE [--udp-port 3000] [--timeout-ms 5000] [--no-nul] [--keep-open]");
+        Console.WriteLine();
+        Console.WriteLine("    --no-nul      no manda el byte 0x00 al final (como el OptiFuel)");
+        Console.WriteLine("    --keep-open   no cierra el envio despues de mandar");
+        Console.WriteLine();
+        Console.WriteLine("    Sale con 0 solo si el servidor respondio y devolvio la suma de control de lo enviado.");
         Console.WriteLine();
         Console.WriteLine("OPTIONS:");
         Console.WriteLine("    --target HOST       Where to send the UDP beacon (typically 127.0.0.1)");
@@ -197,4 +240,6 @@ internal static class LimsCommand
     }
 }
 
-internal sealed record LimsSendOptions(string Target, string JsonPath, int UdpPort, int TimeoutMs);
+// SendNul: mandar el byte 0x00 al final (hay equipos que no lo mandan, como el OptiFuel).
+// KeepOpen: no cerrar el envio despues de mandar (hay equipos que dejan la conexion abierta).
+internal sealed record LimsSendOptions(string Target, string JsonPath, int UdpPort, int TimeoutMs, bool SendNul = true, bool KeepOpen = false);
