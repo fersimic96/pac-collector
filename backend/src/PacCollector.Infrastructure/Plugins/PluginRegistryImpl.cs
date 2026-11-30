@@ -47,14 +47,30 @@ public sealed class PluginRegistryImpl : IPluginRegistry
 
     private static IEnumerable<IInstrumentPlugin> LoadFromSpecs(string? limsDir, string? printDir)
     {
+        // Armar un plugin tambien puede fallar (una ficha que paso la revision pero trae
+        // algo que el plugin no espera). Ese plugin se saltea con un aviso: los demas
+        // equipos no se quedan sin funcionar por un archivo malo.
         foreach (var spec in PacInstrumentSpecLoader.LoadAll(limsDir))
-            yield return new PacFamilyPlugin(spec);
+            if (TryBuild(() => new PacFamilyPlugin(spec), "plugins-red") is { } plugin) yield return plugin;
         foreach (var spec in PrintPluginSpecLoader.LoadAll(printDir))
-            yield return new ConfigurablePrintPlugin(spec);
+            if (TryBuild(() => new ConfigurablePrintPlugin(spec), "plugins-impresion") is { } plugin) yield return plugin;
         // el interprete del resultado de cada tipo de equipo que se consulta. Salen de los
         // protocolos de consulta registrados: sumar un equipo ahi alcanza para que figure aca.
         foreach (var protocol in PacCollector.Infrastructure.Network.Poll.PollProtocols.Builtin)
             yield return protocol.CreateInterpreter();
+    }
+
+    private static IInstrumentPlugin? TryBuild(Func<IInstrumentPlugin> build, string tag)
+    {
+        try
+        {
+            return build();
+        }
+        catch (Exception e) when (e is not OutOfMemoryException)
+        {
+            PacCollector.Infrastructure.LoadWarnings.Report($"[{tag}] se saltea un plugin que no se pudo armar: {e.Message}");
+            return null;
+        }
     }
 
     // releere los specs desde los override dirs configurados y reemplaza el set

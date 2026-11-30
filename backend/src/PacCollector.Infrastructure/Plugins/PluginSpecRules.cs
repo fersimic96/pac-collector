@@ -72,6 +72,18 @@ public static class PluginSpecRules
         if (string.IsNullOrWhiteSpace(spec.AnalyzerType)) errors.Add("falta analyzerType");
         if (string.IsNullOrWhiteSpace(spec.HeaderMarker)) errors.Add("falta headerMarker");
         if (string.IsNullOrWhiteSpace(spec.DisplayName)) spec.DisplayName = spec.AnalyzerType;
+
+        // Las expresiones regulares se revisan aca. Antes una invalida recien fallaba al
+        // armar el plugin (y tiraba abajo el arranque) o devolvia vacio para siempre.
+        if (!string.IsNullOrEmpty(spec.HeaderRegexOverride) && SpecRegex.Problem(spec.HeaderRegexOverride) is { } bad)
+            errors.Add($"headerRegexOverride no es una expresión válida: {bad}");
+        foreach (var mapping in spec.ExtraFieldKeys ?? new())
+        {
+            if (mapping is null) { errors.Add("extraFieldKeys tiene un elemento vacío"); continue; }
+            if (!string.IsNullOrEmpty(mapping.Pattern) && SpecRegex.Problem(mapping.Pattern) is { } why)
+                errors.Add($"la expresión del campo {mapping.Key} no es válida: {why}");
+        }
+        if ((spec.FieldSpecs ?? new()).Any(f => f is null)) errors.Add("fieldSpecs tiene un elemento vacío");
         return errors;
     }
 

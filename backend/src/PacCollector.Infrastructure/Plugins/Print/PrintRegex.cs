@@ -9,7 +9,7 @@ internal static partial class PrintRegex
     public static Regex BuildHeaderRegex(string marker)
         => new(
             $@"{Regex.Escape(marker)}\s+S/N:\s*(\S+)\s+V\s+(\S+)",
-            RegexOptions.Compiled);
+            RegexOptions.Compiled, SpecRegex.Timeout);
 
     [GeneratedRegex(@"(?m)^Date[ \t]*:[ \t]*(\d{1,2}[ \t]+\w{3}[ \t]+\d{4})[ \t]+(\d{1,2}:\d{2})")]
     public static partial Regex ResultDate();
