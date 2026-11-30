@@ -2,10 +2,9 @@
 
 export type PluginKind = "lims" | "print" | "poll";
 
-// de dónde salió: incluido en el programa, o agregado por el usuario (path = nombre del archivo)
-export type PluginSource =
-  | { kind: "builtin" }
-  | { kind: "external"; path: string };
+// de dónde salió: incluido en el programa, o agregado por el usuario.
+// La ruta del archivo en el servidor no viaja.
+export type PluginSource = { kind: "builtin" } | { kind: "external" };
 
 export interface PluginOutputDTO {
   id: string;
