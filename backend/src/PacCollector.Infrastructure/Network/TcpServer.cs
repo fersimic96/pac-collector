@@ -21,7 +21,8 @@ public sealed class TcpServer
 {
     private readonly IPEndPoint _bindAddr;                 // [.NET] dónde escuchar (ej 0.0.0.0:9980)
     private readonly ReceiveSampleUseCase _receiveSample;  // [NUESTRO] el use case que arranca el pipeline
-    private readonly Action<string>? _log;                 // [.NET] para loguear
+    private readonly NetLog? _log;                 // [NUESTRO] para registrar, con nivel
+    private readonly MarkInstrumentSeenUseCase? _markSeen;   // [NUESTRO] anota que el equipo dio señales de vida
 
     // cuanto esperar el siguiente tramo de un mensaje, y tamaño maximo aceptado.
     // Salen de la configuracion (antes estaban fijos en el codigo).
@@ -32,11 +33,13 @@ public sealed class TcpServer
     public TcpServer(
         IPEndPoint bindAddr,
         ReceiveSampleUseCase receiveSample,
-        Action<string>? log = null,
+        NetLog? log = null,
         int readTimeoutMs = Protocol.TcpReadTimeoutMs,
         int maxMessageBytes = Protocol.MaxMessageBytes,
-        int shutdownGraceMs = 10_000)
+        int shutdownGraceMs = 10_000,
+        MarkInstrumentSeenUseCase? markSeen = null)
     {
+        _markSeen = markSeen;
         _bindAddr = bindAddr;
         _receiveSample = receiveSample;
         _log = log;
@@ -86,18 +89,22 @@ public sealed class TcpServer
     {
         var remote = client.Client.RemoteEndPoint as IPEndPoint;   // quién se conectó
         var remoteIp = remote?.Address.ToString();                 // su IP como texto
-        _log?.Invoke($">>> TCP CONNECTED from {remote}");
+        // una linea por conexion llenaba el registro: hay equipos que abren una cada pocos segundos
+        _log?.Invoke($">>> TCP CONNECTED from {remote}", NetLogLevel.Debug);
 
         try
         {
             using (client)                                         // using [C#] = cerrar la conexión al terminar
             {
+                // la conexion sola ya dice que el equipo esta vivo, mande algo o no
+                if (_markSeen is not null) await _markSeen.ExecuteAsync(remoteIp, ct).ConfigureAwait(false);
                 using var stream = client.GetStream();             // NetworkStream [.NET] = el "caño" por donde fluyen los bytes
                 var buf = await MessageFraming.ReadMessageAsync(stream, _readTimeoutMs, _maxMessageBytes, ct).ConfigureAwait(false);
 
                 // algunos equipos abren la conexion cada pocos segundos sin mandar nada,
                 // como prueba de vida. Eso no es un mensaje: se cierra sin procesar ni responder.
                 if (buf.Length == 0) return;
+                _log?.Invoke($"TCP {remote}: llegó un mensaje de {buf.Length} bytes");
                 // └─ leer todos los bytes hasta el 0x00 (la muestra completa). Método abajo.
 
                 TcpLimsResponse response;                          // [NUESTRO] la respuesta a devolver
@@ -111,7 +118,7 @@ public sealed class TcpServer
                 }
                 catch (Exception e) when (e is not OutOfMemoryException and not OperationCanceledException)
                 {
-                    _log?.Invoke($"TCP from {remote}: process error: {e.Message}");
+                    _log?.Invoke($"TCP {remote}: el mensaje no se pudo procesar: {e.GetType().Name}: {e.Message}", NetLogLevel.Error);
                     // aunque el procesamiento falle, SIEMPRE respondemos el checksum del mensaje crudo
                     var checksum = PacChecksum.FromBytes(buf.Span);
                     response = TcpLimsResponse.Nack(checksum.AsString);  // respuesta con NACK (hubo un problema)
@@ -125,7 +132,7 @@ public sealed class TcpServer
         }
         catch (Exception e) when (e is not OutOfMemoryException)
         {
-            _log?.Invoke($"TCP {remote}: {e.Message}");            // el try/catch que hace seguro al fire-and-forget
+            _log?.Invoke($"TCP {remote}: {e.Message}", NetLogLevel.Warn);            // el try/catch que hace seguro al fire-and-forget
         }
     }
 }

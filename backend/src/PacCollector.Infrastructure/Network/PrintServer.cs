@@ -24,17 +24,20 @@ public sealed class PrintServer
     private readonly int _maxBytes;
     private readonly IPEndPoint _bindAddr;
     private readonly ReceivePrintUseCase _receivePrint;
-    private readonly Action<string>? _log;
+    private readonly NetLog? _log;
+    private readonly MarkInstrumentSeenUseCase? _markSeen;
 
     public PrintServer(
         IPEndPoint bindAddr,
         ReceivePrintUseCase receivePrint,
-        Action<string>? log = null,
+        NetLog? log = null,
         int readTimeoutMs = 15_000,
         int idleGapMs = 800,
         int shutdownGraceMs = 10_000,
-        int maxMessageBytes = Protocol.MaxMessageBytes)
+        int maxMessageBytes = Protocol.MaxMessageBytes,
+        MarkInstrumentSeenUseCase? markSeen = null)
     {
+        _markSeen = markSeen;
         _maxBytes = Math.Clamp(maxMessageBytes, 1024, 64 * 1024 * 1024);
         _shutdownGrace = TimeSpan.FromMilliseconds(Math.Max(0, shutdownGraceMs));
         _readTimeoutMs = Math.Clamp(readTimeoutMs, 500, 300_000);
@@ -79,17 +82,19 @@ public sealed class PrintServer
     {
         var remote = client.Client.RemoteEndPoint as IPEndPoint;
         var remoteIp = remote?.Address.ToString();
-        _log?.Invoke($">>> Print connection from {remote}");
+        _log?.Invoke($">>> Print connection from {remote}", NetLogLevel.Debug);
 
         try
         {
             using (client)
             {
+                // la conexion sola ya dice que el equipo esta vivo
+                if (_markSeen is not null) await _markSeen.ExecuteAsync(remoteIp, ct).ConfigureAwait(false);
                 using var stream = client.GetStream();
                 var sniff = await SniffAsync(stream, ct).ConfigureAwait(false);
                 if (sniff.Length == 0)
                 {
-                    _log?.Invoke($"Print {remote}: connection closed without data");
+                    _log?.Invoke($"Print {remote}: connection closed without data", NetLogLevel.Debug);
                     return;
                 }
 
@@ -108,7 +113,7 @@ public sealed class PrintServer
         }
         catch (Exception e) when (e is not OutOfMemoryException)
         {
-            _log?.Invoke($"Print TCP {remote}: {e.Message}");
+            _log?.Invoke($"Print TCP {remote}: {e.Message}", NetLogLevel.Warn);
         }
     }
 
@@ -144,7 +149,7 @@ public sealed class PrintServer
         {
             if (buf.Count >= _maxBytes)
             {
-                _log?.Invoke($"Print raw {remoteIp}: superó el tamaño máximo ({_maxBytes} bytes), se corta");
+                _log?.Invoke($"Print raw {remoteIp}: superó el tamaño máximo ({_maxBytes} bytes), se corta", NetLogLevel.Warn);
                 break;
             }
             if (uelCount >= 2) break;
@@ -171,14 +176,14 @@ public sealed class PrintServer
             // este modo de impresion no tiene respuesta: no hay forma de pedirle al equipo que reenvie
             var outcome = await _receivePrint.ExecuteAsync(buf.ToArray(), remoteIp, ct).ConfigureAwait(false);
             if (outcome == PrintReceiveOutcome.NotStored)
-                _log?.Invoke($"Print raw {remoteIp}: EL INFORME NO SE PUDO GUARDAR ({buf.Count} bytes)");
+                _log?.Invoke($"Print raw {remoteIp}: EL INFORME NO SE PUDO GUARDAR ({buf.Count} bytes)", NetLogLevel.Error);
         }
     }
 
     // IPP: lee headers HTTP + body por Content-Length, responde IPP OK y procesa el body
     private async Task HandleIppAsync(NetworkStream stream, string? remoteIp, byte[] head, CancellationToken ct)
     {
-        _log?.Invoke($">>> Print/IPP connection from {remoteIp}");
+        _log?.Invoke($">>> Print/IPP connection from {remoteIp}", NetLogLevel.Debug);   // una impresora de red recibe consultas de estado todo el tiempo
 
         // el pedido se lee completo, venga con el largo declarado o "en partes", y con tope de tamaño
         IppRequest request;
@@ -188,7 +193,7 @@ public sealed class PrintServer
         }
         catch (PacCollector.Domain.Errors.MalformedMessageException e)
         {
-            _log?.Invoke($"Print {remoteIp}: pedido IPP incompleto o demasiado grande: {e.Message}");
+            _log?.Invoke($"Print {remoteIp}: pedido IPP incompleto o demasiado grande: {e.Message}", NetLogLevel.Warn);
             await RespondAsync(stream, remoteIp, IppResponseBuilder.BuildError(new byte[] { 0, 0, 0, 1 }), ct).ConfigureAwait(false);
             return;
         }
@@ -204,7 +209,7 @@ public sealed class PrintServer
             // el informe se perdia.
             outcome = await _receivePrint.ExecuteAsync(request.Body, remoteIp, ct).ConfigureAwait(false);
             if (outcome == PrintReceiveOutcome.NotStored)
-                _log?.Invoke($"Print {remoteIp}: el informe no se pudo guardar; se le responde error al equipo");
+                _log?.Invoke($"Print {remoteIp}: el informe no se pudo guardar; se le responde error al equipo", NetLogLevel.Error);
         }
 
         var response = outcome == PrintReceiveOutcome.NotStored
@@ -218,7 +223,7 @@ public sealed class PrintServer
         try { await stream.WriteAsync(response, ct).ConfigureAwait(false); }
         catch (Exception e) when (e is not OutOfMemoryException)
         {
-            _log?.Invoke($"Print {remoteIp}: write response: {e.Message}");
+            _log?.Invoke($"Print {remoteIp}: write response: {e.Message}", NetLogLevel.Warn);
         }
         try { stream.Socket.Shutdown(SocketShutdown.Both); } catch { /* best-effort */ }
     }

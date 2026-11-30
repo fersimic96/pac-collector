@@ -35,11 +35,12 @@ public sealed class ListenerManager : IListenerControl
         ReceivePrintUseCase receivePrint,       // [NUESTRO] qué hacer con una impresión
         ReceivePollResultUseCase receivePoll,   // [NUESTRO] qué hacer con un resultado pedido al equipo
         IInstrumentRepository instruments,      // [NUESTRO] el catálogo: de ahí salen los equipos a consultar
-        Action<string>? log = null,             // [.NET] para loguear
-        IHostInfo? host = null)                 // [NUESTRO] las direcciones de esta máquina, para revisar la que se anuncia
+        NetLog? log = null,             // [.NET] para loguear
+        IHostInfo? host = null,                 // [NUESTRO] las direcciones de esta máquina, para revisar la que se anuncia
+        MarkInstrumentSeenUseCase? markSeen = null)   // [NUESTRO] anota que un equipo dio señales de vida al conectarse
     {
-        _lims = new LimsEthernetConnector(config, handleBeacon, receiveSample, log, host);
-        _print = new PrintConnector(config, receivePrint, log);
+        _lims = new LimsEthernetConnector(config, handleBeacon, receiveSample, log, host, markSeen);
+        _print = new PrintConnector(config, receivePrint, log, markSeen);
         _poll = new PollConnector(config, instruments, receivePoll, log);
     }
 

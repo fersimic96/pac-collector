@@ -38,9 +38,9 @@ public abstract class ConnectorBase : IConnector
     private CancellationTokenSource? _cts;
     private Task[] _tasks = Array.Empty<Task>();
 
-    protected Action<string>? Log { get; }
+    protected NetLog? Log { get; }
 
-    protected ConnectorBase(Action<string>? log) => Log = log;
+    protected ConnectorBase(NetLog? log) => Log = log;
 
     public abstract InstrumentConnection Kind { get; }
 
@@ -69,7 +69,7 @@ public abstract class ConnectorBase : IConnector
                 cts.Cancel();
                 cts.Dispose();
                 LastError = e.Message;
-                Log?.Invoke($"{Kind}: no se pudo arrancar: {e.Message}");
+                Log?.Invoke($"{Kind}: no se pudo arrancar: {e.Message}", NetLogLevel.Error);
             }
         }
     }
@@ -104,6 +104,7 @@ public sealed class LimsEthernetConnector : ConnectorBase
     private readonly HandleBeaconUseCase _handleBeacon;
     private readonly ReceiveSampleUseCase _receiveSample;
     private readonly IHostInfo _host;
+    private readonly MarkInstrumentSeenUseCase? _markSeen;
 
     // algo a revisar sobre la direccion que se anuncia a los equipos; null si esta bien
     public string? Warning { get; private set; }
@@ -112,9 +113,11 @@ public sealed class LimsEthernetConnector : ConnectorBase
         IConfigStore config,
         HandleBeaconUseCase handleBeacon,
         ReceiveSampleUseCase receiveSample,
-        Action<string>? log = null,
-        IHostInfo? host = null) : base(log)
+        NetLog? log = null,
+        IHostInfo? host = null,
+        MarkInstrumentSeenUseCase? markSeen = null) : base(log)
     {
+        _markSeen = markSeen;
         _config = config;
         _handleBeacon = handleBeacon;
         _receiveSample = receiveSample;
@@ -152,10 +155,10 @@ public sealed class LimsEthernetConnector : ConnectorBase
         TcpPort = general.LimsTcpPort;
 
         var udp = new UdpServer(udpBind, general.SelectedIp, general.LimsTcpPort, _handleBeacon, Log);
-        var tcp = new TcpServer(tcpBind, _receiveSample, Log, general.LimsReadTimeoutMs, general.MaxMessageBytes, general.ShutdownGraceMs);
+        var tcp = new TcpServer(tcpBind, _receiveSample, Log, general.LimsReadTimeoutMs, general.MaxMessageBytes, general.ShutdownGraceMs, _markSeen);
 
         Warning = AnnouncedAddressCheck.Check(general.SelectedIp, _host.ListLocalIps());
-        if (Warning is not null) Log?.Invoke($"AVISO: {Warning}");
+        if (Warning is not null) Log?.Invoke($"AVISO: {Warning}", NetLogLevel.Warn);
 
         return new[]
         {
@@ -170,9 +173,12 @@ public sealed class PrintConnector : ConnectorBase
 {
     private readonly IConfigStore _config;
     private readonly ReceivePrintUseCase _receivePrint;
+    private readonly MarkInstrumentSeenUseCase? _markSeen;
 
-    public PrintConnector(IConfigStore config, ReceivePrintUseCase receivePrint, Action<string>? log = null) : base(log)
+    public PrintConnector(IConfigStore config, ReceivePrintUseCase receivePrint, NetLog? log = null,
+        MarkInstrumentSeenUseCase? markSeen = null) : base(log)
     {
+        _markSeen = markSeen;
         _config = config;
         _receivePrint = receivePrint;
     }
@@ -190,7 +196,7 @@ public sealed class PrintConnector : ConnectorBase
         listener.Start();
         Port = port;
 
-        var print = new PrintServer(bind, _receivePrint, Log, general.PrintReadTimeoutMs, general.PrintIdleGapMs, general.ShutdownGraceMs, general.MaxMessageBytes);
+        var print = new PrintServer(bind, _receivePrint, Log, general.PrintReadTimeoutMs, general.PrintIdleGapMs, general.ShutdownGraceMs, general.MaxMessageBytes, _markSeen);
         return new[] { Task.Run(() => print.RunAsync(listener, ct)) };
     }
 }
