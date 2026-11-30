@@ -38,6 +38,9 @@ public sealed record SampleOrigin
     // huella (SHA-256 en hexadecimal) del mensaje tal como llego. Dos mensajes
     // identicos tienen la misma huella: sirve para detectar repetidos.
     public string ContentHash { get; init; } = string.Empty;
+    // por que camino llego: "lims" (red), "print" (impresion) o "poll" (consulta).
+    // Vacio en las muestras guardadas antes de que se anotara.
+    public string Channel { get; init; } = string.Empty;
 }
 
 // Una muestra NO se modifica despues de creada: es un record con propiedades de
@@ -191,6 +194,12 @@ public sealed record Sample
     {
         get => Origin.ContentHash;
         init => Origin = Origin with { ContentHash = value ?? string.Empty };
+    }
+
+    public string Channel
+    {
+        get => Origin.Channel;
+        init => Origin = Origin with { Channel = value ?? string.Empty };
     }
 
     // el valor de un resultado como numero, o null si no esta o no es un numero

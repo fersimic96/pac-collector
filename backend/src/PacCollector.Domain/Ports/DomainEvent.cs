@@ -57,6 +57,13 @@ public abstract record DomainEvent
         string SampleIdentifier,
         string Reason) : DomainEvent;
 
+    // el equipo volvió a mandar un ensayo ya guardado, con datos distintos: se actualizó
+    // lo guardado y no se volvió a exportar.
+    public sealed record SampleUpdated(
+        string Uuid,
+        string Serial,
+        string SampleIdentifier) : DomainEvent;
+
     // el plugin no pudo parsear el mensaje del equipo.
     public sealed record PluginParseFailed(
         string AnalyzerType,
