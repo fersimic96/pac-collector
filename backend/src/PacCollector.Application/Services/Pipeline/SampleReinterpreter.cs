@@ -76,7 +76,12 @@ public sealed class SampleReinterpreter
         if (parsed.Validate() is { Count: > 0 } problems)
             return ReinterpretResult.Skip("la muestra interpretada no es válida: " + string.Join("; ", problems));
 
-        var updated = SampleFinisher.Finish(parsed with { Uuid = stored.Uuid, ReceivedAt = stored.ReceivedAt }, contentHash);
+        // conserva quien es, cuando se recibio y por que camino llego
+        var channel = stored.Channel.Length > 0 ? stored.Channel : SampleComparison.ChannelName(message.Channel);
+        var updated = SampleFinisher.Finish(parsed with { Uuid = stored.Uuid, ReceivedAt = stored.ReceivedAt, Channel = channel }, contentHash);
+        // el aviso de un reenvio anterior no sale del mensaje: se conserva
+        if (stored.Warnings.FirstOrDefault(w => w.StartsWith(SampleComparison.ResentNotePrefix, StringComparison.Ordinal)) is { } note)
+            updated = updated with { Warnings = updated.Warnings.Append(note).ToList() };
         // la correccion que tenia la muestra la acompana; solo se recalcula si cambio un valor de origen
         updated = _correction.Carry(stored, updated);
         if (SameData(stored, updated))
@@ -99,26 +104,7 @@ public sealed class SampleReinterpreter
             RepeatedRun: twin is not null);
     }
 
-    // compara los datos de dos muestras, sin mirar la uuid ni el mensaje original
+    // los mismos datos y la misma correccion: no hay nada que actualizar
     private static bool SameData(Sample a, Sample b)
-        => a.Serial.AsString == b.Serial.AsString
-           && a.AnalyzerType == b.AnalyzerType
-           && a.SampleIdentifier == b.SampleIdentifier
-           && a.Operator == b.Operator
-           && a.Program == b.Program
-           && a.StartAt == b.StartAt
-           && a.EndAt == b.EndAt
-           && a.EndOfTest == b.EndOfTest
-           && a.AlarmBitmask == b.AlarmBitmask
-           && a.IsDistillation == b.IsDistillation
-           && a.Ibp == b.Ibp
-           && a.Fbp == b.Fbp
-           && a.Residue == b.Residue
-           && a.Recovery == b.Recovery
-           && a.FbpVolume == b.FbpVolume
-           && a.Curve.Points.SequenceEqual(b.Curve.Points)
-           && a.Extra.SequenceEqual(b.Extra)
-           && a.Units.SequenceEqual(b.Units)
-           && a.Warnings.SequenceEqual(b.Warnings)
-           && ReferenceEquals(a.Correction, b.Correction);
+        => SampleComparison.SameData(a, b) && ReferenceEquals(a.Correction, b.Correction);
 }

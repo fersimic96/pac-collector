@@ -17,6 +17,7 @@ namespace PacCollector.Application.Services;
 //   3) interpretarlo: sale una muestra                   -> MessageInterpretation, SampleFinisher
 //   4) anotar el equipo en el catalogo                   -> InstrumentCatalogStep
 //   5) ver si la muestra ya estaba guardada (repetida)   -> DuplicateCheck
+//      (si el equipo la reenvio con datos distintos, se actualiza y no se exporta de nuevo)
 //   5b) corregir los valores, si el tipo de equipo tiene reglas -> CorrectionStep
 //   6) guardar la muestra en la base                     -> recien aca se le confirma al equipo
 //   7) escribir los archivos de exportacion              -> SampleExporter
@@ -145,7 +146,7 @@ public sealed class SampleProcessingService
         }
 
         var analyzerType = interpreted.AnalyzerType ?? sample.AnalyzerType;
-        sample = SampleFinisher.Finish(sample, contentHash);
+        sample = SampleFinisher.Finish(sample, contentHash) with { Channel = SampleComparison.ChannelName(channel) };
 
         // 4) catalogo. De un equipo deshabilitado se guarda el mensaje, no la muestra
         if (!await _catalog.RegisterContactAsync(sample, analyzerType, channel, sourceIp, now, ct))
@@ -158,6 +159,8 @@ public sealed class SampleProcessingService
         var stored = await _duplicates.FindAsync(sample, ct);
         if (stored.Incomplete is not null)
             return await CompleteStoredAsync(rawId, stored.Incomplete, sample, ct);
+        if (stored.Changed is not null)
+            return await UpdateStoredAsync(rawId, stored.Changed, sample, now, ct);
         if (stored.Duplicate)
         {
             await _journal.DuplicateAsync(rawId, sample, ct);
@@ -211,6 +214,30 @@ public sealed class SampleProcessingService
         // se exporta de nuevo: los archivos anteriores salieron del ensayo incompleto
         await _exporter.ExportAsync(merged, ct);
         Announce(merged);
+        return true;
+    }
+
+    // El equipo volvio a mandar un ensayo que ya estaba guardado, con algun dato distinto
+    // (ver DuplicateCheck). Se hace lo mismo que IRIS: se actualiza lo guardado y NO se
+    // vuelve a exportar, para que al LIMS no le llegue dos veces el mismo ensayo. Ademas
+    // queda un aviso en la muestra y en el registro, porque lo que ya se exporto puede
+    // tener los datos anteriores. La muestra conserva su identidad y cuando se recibio.
+    private async Task<bool> UpdateStoredAsync(long rawId, Sample stored, Sample resent, DateTimeOffset now, CancellationToken ct)
+    {
+        var merged = _correction.Carry(stored, resent with { Uuid = stored.Uuid, ReceivedAt = stored.ReceivedAt });
+        merged = SampleComparison.WithResentNote(merged, now);
+        try
+        {
+            await _samples.ReplaceAsync(merged, ct);
+        }
+        catch (Exception e) when (e is not OperationCanceledException)
+        {
+            await _journal.SaveFailedAsync(rawId, "update_sample", merged, e.Message);
+            throw;
+        }
+
+        await _exporter.TryAsync("mark_raw_processed", merged, () => _journal.ProcessedAsync(rawId, merged));
+        _events.Publish(new DomainEvent.SampleUpdated(merged.Uuid, merged.Serial.AsString, merged.SampleIdentifier));
         return true;
     }
 
