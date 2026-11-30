@@ -70,6 +70,15 @@ export function handleEvent(
         subtitle: e.data.reason,
       };
       break;
+    case "sample_updated":
+      entry = {
+        time,
+        color: "var(--amber)",
+        title: `muestra ${e.data.sampleIdentifier} actualizada`,
+        subtitle: `SN ${e.data.serial} · el equipo la reenvió con datos distintos`,
+      };
+      refresh();
+      break;
     case "plugin_parse_failed":
       entry = {
         time,

@@ -19,6 +19,7 @@ export type AppEvent =
     }
   | { type: "sample_duplicate_skipped"; data: { serial: string; sampleIdentifier: string } }
   | { type: "sample_held"; data: { uuid: string; serial: string; sampleIdentifier: string; reason: string } }
+  | { type: "sample_updated"; data: { uuid: string; serial: string; sampleIdentifier: string } }
   | { type: "plugin_parse_failed"; data: { analyzerType: string; reason: string } }
   | {
       type: "unknown_payload_received";
@@ -48,6 +49,7 @@ const REQUIRED_FIELDS: Record<AppEventType, readonly string[]> = {
   sample_received: ["uuid", "serial", "sampleIdentifier", "ibp", "fbp"],
   sample_duplicate_skipped: ["serial", "sampleIdentifier"],
   sample_held: ["uuid", "serial", "sampleIdentifier", "reason"],
+  sample_updated: ["uuid", "serial", "sampleIdentifier"],
   plugin_parse_failed: ["analyzerType", "reason"],
   unknown_payload_received: ["analyzerType", "sourceIp", "bytes", "reason"],
   persistence_failed: ["stage", "serial", "sampleIdentifier", "reason"],
