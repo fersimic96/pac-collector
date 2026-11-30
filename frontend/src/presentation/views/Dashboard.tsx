@@ -221,9 +221,6 @@ function handleEvent(
         subtitle: `${e.data.bytes}B de ${e.data.sourceIp ?? "?"} → guardado en _unknown/`,
       };
       break;
-    case "server_error":
-      entry = { time, color: "var(--red)", title: "server error", subtitle: e.data.message };
-      break;
   }
 
   if (entry) setFeed((prev) => [entry!, ...prev].slice(0, 200));

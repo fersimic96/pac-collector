@@ -376,6 +376,17 @@ export function ConfigView() {
           />
           <Hint>0 = conservar siempre. Con otro valor, se borran los archivos por muestra más viejos (nunca master.csv ni la base de datos).</Hint>
         </Row>
+        <Row label="Partir master.csv">
+          <RowSelect
+            value={config.general.masterCsvRotation}
+            onChange={(e) => updateGeneral({ masterCsvRotation: e.currentTarget.value === "yearly" ? "yearly" : "none" })}
+            style={{ ...inputStyle, width: 200 }}
+          >
+            <option value="none">No: un solo archivo</option>
+            <option value="yearly">Sí: un archivo por año</option>
+          </RowSelect>
+          <Hint>Por año, el archivo pasa a llamarse master-2026.csv. No activar si el LIMS lee siempre master.csv.</Hint>
+        </Row>
         <Row label="Copias de mensajes no reconocidos">
           <RowInput
             type="number"
