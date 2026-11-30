@@ -5,6 +5,7 @@
   { "type": "sample_received", "data": { "uuid": "u-1", "serial": "2125", "sampleIdentifier": "29", "ibp": 142.7, "fbp": 366.9 } },
   { "type": "sample_received", "data": { "uuid": "u-2", "serial": "2125", "sampleIdentifier": "30", "ibp": null, "fbp": null } },
   { "type": "sample_duplicate_skipped", "data": { "serial": "2125", "sampleIdentifier": "29" } },
+  { "type": "sample_held", "data": { "uuid": "u-3", "serial": "23I-0256", "sampleIdentifier": "PB1l", "reason": "no se reconoce el punto de muestreo en \"PB1l\"" } },
   { "type": "plugin_parse_failed", "data": { "analyzerType": "OptiPMD", "reason": "missing AnalyzerSerialNumber" } },
   { "type": "unknown_payload_received", "data": { "analyzerType": null, "sourceIp": "192.168.1.20", "bytes": 120, "reason": "invalid JSON" } },
   { "type": "persistence_failed", "data": { "stage": "write_artifacts", "serial": "2125", "sampleIdentifier": "29", "reason": "disco lleno" } },
