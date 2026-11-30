@@ -61,7 +61,7 @@ export function SamplesView() {
 
   const total = page?.total ?? 0;
   const items = page?.items ?? [];
-  const filtering = Boolean(filters.serial || filters.operator);
+  const filtering = Boolean(filters.serial || filters.operator || filters.correctionStatus);
 
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 16, height: "100%" }}>
@@ -73,7 +73,15 @@ export function SamplesView() {
             {loading ? " · buscando…" : ""}
           </p>
         </div>
-        <FilterBar typed={typed} onChange={setTyped} />
+        <FilterBar
+          typed={typed}
+          onChange={setTyped}
+          correction={filters.correctionStatus ?? null}
+          onCorrection={(correctionStatus) => {
+            setOffset(0);
+            setFilters({ ...filters, correctionStatus });
+          }}
+        />
       </header>
 
       {error && <ErrorNotice message={`No se pudieron cargar las muestras: ${error}`} onRetry={reload} />}
@@ -103,7 +111,11 @@ export function SamplesView() {
             filtering ? (
               <Empty
                 text="Ninguna muestra coincide con el filtro"
-                hint="El filtro busca en cualquier parte del número de serie o del operador."
+                hint={
+                  filters.correctionStatus === "held"
+                    ? "No hay muestras retenidas por la corrección."
+                    : "El filtro busca en cualquier parte del número de serie o del operador."
+                }
               />
             ) : (
               <Empty text="Sin muestras todavía" hint="Cuando llegue una corrida del equipo va a aparecer acá." />
@@ -123,7 +135,7 @@ export function SamplesView() {
           <Pagination offset={offset} limit={PAGE_SIZE} total={total} onChange={setOffset} />
         </div>
 
-        {selectedUuid && <SampleDetailPanel uuid={selectedUuid} onClose={() => setSelectedUuid(null)} />}
+        {selectedUuid && <SampleDetailPanel uuid={selectedUuid} onClose={() => setSelectedUuid(null)} onChanged={reload} />}
       </div>
     </div>
   );

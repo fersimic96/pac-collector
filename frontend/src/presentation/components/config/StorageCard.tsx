@@ -1,7 +1,7 @@
 // Pantalla de Configuración: cuánto se conserva en las carpetas de archivos (recientes, histórico, master.csv,
 // copias de mensajes no reconocidos).
 import type { AppConfigDTO } from "@/domain/outputDTO/AppConfigOutputDTO";
-import { Card, Hint, Row, RowInput, RowSelect, inputStyle } from "@/presentation/components/config/controls";
+import { Card, Hint, Row, RowInput, RowSelect, inputStyle } from "@/presentation/components/common/FormControls";
 
 export function StorageCard({ config, updateGeneral }: { config: AppConfigDTO; updateGeneral: (patch: Partial<AppConfigDTO["general"]>) => void }) {
   return (

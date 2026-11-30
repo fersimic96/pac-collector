@@ -1,6 +1,6 @@
 // Pantalla de Configuración: qué archivos se generan por cada muestra.
 import type { AppConfigDTO } from "@/domain/outputDTO/AppConfigOutputDTO";
-import { Card, Row, Switch } from "@/presentation/components/config/controls";
+import { Card, Row, Switch } from "@/presentation/components/common/FormControls";
 
 export function OutputFormatsCard({
   config,

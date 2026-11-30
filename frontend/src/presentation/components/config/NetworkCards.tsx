@@ -1,7 +1,7 @@
 // Pantalla de Configuración: el servidor de red (dirección que se anuncia, equipo en línea, arranque, consulta)
 // y la recepción por impresión.
 import type { AppConfigDTO } from "@/domain/outputDTO/AppConfigOutputDTO";
-import { Card, Hint, Row, RowInput, Switch, inputStyle } from "@/presentation/components/config/controls";
+import { Card, Hint, Row, RowInput, Switch, inputStyle } from "@/presentation/components/common/FormControls";
 
 export function ServerCard({
   config,

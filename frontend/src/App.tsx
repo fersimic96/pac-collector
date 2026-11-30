@@ -10,6 +10,7 @@ import { LogsView } from "@/presentation/views/LogsView";
 import { PluginsView } from "@/presentation/views/PluginsView";
 import { ConfigView } from "@/presentation/views/ConfigView";
 import { AnalysisView } from "@/presentation/views/AnalysisView";
+import { CorrectionsView } from "@/presentation/views/CorrectionsView";
 
 function App() {
   const [view, setView] = useState<SidebarKey>("dashboard");
@@ -20,6 +21,7 @@ function App() {
       {view === "instruments" && <InstrumentsView />}
       {view === "samples" && <SamplesView />}
       {view === "analysis" && <AnalysisView />}
+      {view === "corrections" && <CorrectionsView />}
       {view === "plugins" && <PluginsView />}
       {view === "config" && <ConfigView />}
       {view === "logs" && <LogsView />}

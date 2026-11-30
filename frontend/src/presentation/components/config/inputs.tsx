@@ -1,7 +1,7 @@
 // Pantalla de Configuración: campos que guardan recién al salir del campo o al apretar Enter,
 // y el campo para elegir una carpeta.
 import React, { useEffect, useState } from "react";
-import { inputStyle } from "@/presentation/components/config/controls";
+import { inputStyle } from "@/presentation/components/common/FormControls";
 
 // Campo de texto que avisa el cambio recién al salir del campo o al tocar Enter.
 // Para los datos que se guardan solos: antes salía un pedido de guardado por cada tecla.

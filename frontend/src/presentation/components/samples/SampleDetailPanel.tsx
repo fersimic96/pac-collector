@@ -5,6 +5,8 @@ import { samples as repo } from "@/adapters/ui/services";
 import { errorText, isAbort } from "@/adapters/ui/useLoad";
 import type { SampleOutputDTO } from "@/domain/outputDTO/SampleOutputDTO";
 import { resultKeys } from "@/domain/entities/SampleResult";
+import { Correction } from "@/domain/entities/Correction";
+import { CorrectionSection } from "@/presentation/components/samples/CorrectionSection";
 import { useInstrumentTypes } from "@/adapters/ui/instrumentTypes";
 import { ErrorNotice } from "@/presentation/components/common/Feedback";
 import { formatDateTime } from "@/adapters/ui/dates";
@@ -19,7 +21,16 @@ type DetailState =
   | { kind: "error"; message: string }
   | { kind: "ready"; sample: SampleOutputDTO };
 
-export function SampleDetailPanel({ uuid, onClose }: { uuid: string; onClose: () => void }) {
+export function SampleDetailPanel({
+  uuid,
+  onClose,
+  onChanged,
+}: {
+  uuid: string;
+  onClose: () => void;
+  // la muestra cambió desde este panel (se liberó una retenida): hay que refrescar la lista
+  onChanged?: () => void;
+}) {
   const types = useInstrumentTypes();
   const [state, setState] = useState<DetailState>({ kind: "loading" });
   const [attempt, setAttempt] = useState(0);
@@ -77,6 +88,8 @@ export function SampleDetailPanel({ uuid, onClose }: { uuid: string; onClose: ()
     );
   }
   const sample = state.sample;
+  // los resultados que se muestran son los que se informan: los corregidos, si los tiene
+  const shown = Correction.reported(sample);
   return (
     <aside
       aria-label="Detalle de la muestra"
@@ -120,8 +133,15 @@ export function SampleDetailPanel({ uuid, onClose }: { uuid: string; onClose: ()
             </ul>
           </Section>
         )}
+        <CorrectionSection
+          sample={sample}
+          onReviewed={(updated) => {
+            setState({ kind: "ready", sample: updated });
+            onChanged?.();
+          }}
+        />
         <Section title="Resultados">
-          <ResultsByType sample={sample} type={types[sample.analyzerType]} />
+          <ResultsByType sample={shown} type={types[sample.analyzerType]} />
         </Section>
         {sample.curve.length > 0 && (
           <Section title={`Curva (${sample.curve.length} puntos)`}>
@@ -130,7 +150,7 @@ export function SampleDetailPanel({ uuid, onClose }: { uuid: string; onClose: ()
         )}
         {sample.extra && Object.keys(sample.extra).length > 0 && (
           <Section title="Datos adicionales">
-            <ExtraFields extra={sample.extra} units={sample.units} skip={resultKeys(sample, types[sample.analyzerType])} />
+            <ExtraFields extra={shown.extra} units={sample.units} skip={resultKeys(shown, types[sample.analyzerType])} />
           </Section>
         )}
       </div>
