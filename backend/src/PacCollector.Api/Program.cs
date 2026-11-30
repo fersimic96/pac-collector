@@ -228,6 +228,7 @@ try
     builder.Services.AddSingleton<UpdateInstrumentAliasUseCase>();// renombra un equipo
     builder.Services.AddSingleton<SaveInstrumentUseCase>();       // alta manual y datos de catálogo de un equipo
     builder.Services.AddSingleton<RetryExportsUseCase>();         // reintenta las exportaciones pendientes
+    builder.Services.AddSingleton<ReinterpretSamplesUseCase>();   // vuelve a interpretar las muestras guardadas
     builder.Services.AddSingleton<ListRawMessagesUseCase>();      // últimos mensajes recibidos y qué pasó con cada uno
     builder.Services.AddSingleton<GetRawMessageContentUseCase>(); // el contenido original de un mensaje
     builder.Services.AddSingleton<GetSampleUseCase>();            // devuelve una muestra
