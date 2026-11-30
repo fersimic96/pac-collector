@@ -104,6 +104,11 @@ public static class HotfolderTemplateLoader
         if (!string.Equals(tpl.LineEnding, "LF", StringComparison.OrdinalIgnoreCase)
             && !string.Equals(tpl.LineEnding, "CRLF", StringComparison.OrdinalIgnoreCase))
             errors.Add($"lineEnding must be 'LF' or 'CRLF' (got '{tpl.LineEnding}')");
+        var escaping = (tpl.ValueEscaping ?? "").ToLowerInvariant();
+        if (escaping is not ("csv" or "line" or "none"))
+            errors.Add($"valueEscaping must be 'csv', 'line' or 'none' (got '{tpl.ValueEscaping}')");
+        if (escaping == "csv" && (tpl.CsvDelimiter ?? "").Length != 1)
+            errors.Add($"csvDelimiter must be a single character (got '{tpl.CsvDelimiter}')");
         if (errors.Count > 0)
             throw new ConfigInvalidException("hotfolder_template", $"{source}: {string.Join("; ", errors)}");
     }

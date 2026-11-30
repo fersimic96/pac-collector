@@ -36,6 +36,17 @@ public sealed class HotfolderTemplate
     // (util para evitar lineas vacias residuales tras condiciones falladas)
     public bool TrimEmptyLines { get; set; }
 
+    // Como se protege cada valor que viene del equipo al ponerlo en una linea. Un
+    // operador "Apellido, Nombre" o un identificador con un salto de linea no
+    // pueden correr las columnas ni partir la fila.
+    //   "csv"  -> va entre comillas si trae el separador (csvDelimiter), comillas o un salto de linea
+    //   "line" -> los saltos de linea pasan a ser un espacio (archivos de un dato por linea)
+    //   "none" -> se escribe tal cual
+    // Solo afecta a los valores; el texto fijo de la plantilla no se toca.
+    public string ValueEscaping { get; set; } = "line";
+    // el separador de columnas, cuando valueEscaping es "csv"
+    public string CsvDelimiter { get; set; } = ";";
+
     // lineas del archivo, en orden. Cada una puede ser literal, tener tokens,
     // condicional con prefijo "?{X}?", o ForEach especial.
     public List<string> Lines { get; set; } = new();

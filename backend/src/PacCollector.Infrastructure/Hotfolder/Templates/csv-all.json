@@ -3,6 +3,8 @@
   "filenameTemplate": "{Serial}_{SampleIdentifier}_{StartAt:yyyyMMdd_HHmm}.csv",
   "encoding": "utf-8",
   "lineEnding": "CRLF",
+  "valueEscaping": "csv",
+  "csvDelimiter": ";",
   "lines": [
     "Key;Value",
     "Instrument;{Alias|AnalyzerType}",

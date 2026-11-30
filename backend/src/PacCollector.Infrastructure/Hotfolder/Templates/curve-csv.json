@@ -3,6 +3,8 @@
   "filenameTemplate": "{Serial}_{SampleIdentifier}_{StartAt:yyyyMMdd_HHmm}.curva.csv",
   "encoding": "utf-8",
   "lineEnding": "LF",
+  "valueEscaping": "csv",
+  "csvDelimiter": ",",
   "lines": [
     "AnalyzerSN,{Serial}",
     "SampleID,{SampleIdentifier}",
