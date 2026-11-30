@@ -42,15 +42,15 @@ public sealed record OptiDistStatus(
 {
     public bool HasNewResult => (NewData & 1UL) != 0;
 
-    public double? ActVolume => Scale(ActVolumeRaw, 0.01);
-    public double? ChargeVolume => Scale(ChargeVolumeRaw, 0.01);
-    public double? DistRate => Scale(DistRateRaw, 0.001);
-    public double? VaporTmpC => Scale(VaporTmpCRaw, 0.001);
-    public double? SampleTmpC => Scale(SampleTmpCRaw, 0.001);
-    public double? HeaterTmpC => Scale(HeaterTmpCRaw, 0.001);
-    public double? CondenserTmpC => Scale(CondenserTmpCRaw, 0.001);
-    public double? ReceiverTmpC => Scale(ReceiverTmpCRaw, 0.001);
-    public double? AmbientTmpC => Scale(AmbientTmpCRaw, 0.001);
+    public double? ActVolume => Scale(ActVolumeRaw, OptiDistProtocol.Hundredths);
+    public double? ChargeVolume => Scale(ChargeVolumeRaw, OptiDistProtocol.Hundredths);
+    public double? DistRate => Scale(DistRateRaw, OptiDistProtocol.Thousandths);
+    public double? VaporTmpC => Scale(VaporTmpCRaw, OptiDistProtocol.Thousandths);
+    public double? SampleTmpC => Scale(SampleTmpCRaw, OptiDistProtocol.Thousandths);
+    public double? HeaterTmpC => Scale(HeaterTmpCRaw, OptiDistProtocol.Thousandths);
+    public double? CondenserTmpC => Scale(CondenserTmpCRaw, OptiDistProtocol.Thousandths);
+    public double? ReceiverTmpC => Scale(ReceiverTmpCRaw, OptiDistProtocol.Thousandths);
+    public double? AmbientTmpC => Scale(AmbientTmpCRaw, OptiDistProtocol.Thousandths);
 
     public string TemperatureUnitText => TemperatureUnit == 1 ? "F" : "C";
 
@@ -67,8 +67,8 @@ public sealed record OptiDistStatus(
         _ => "?",
     };
 
-    private static double? Scale(double raw, double factor)
-        => OptiDistProtocol.IsSentinel(raw) ? null : raw * factor;
+    private static double? Scale(double raw, int divisor)
+        => OptiDistProtocol.IsSentinel(raw) ? null : OptiDistProtocol.Scale(raw, divisor);
 }
 
 /// <summary>
