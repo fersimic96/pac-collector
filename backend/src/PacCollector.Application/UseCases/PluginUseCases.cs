@@ -17,7 +17,7 @@ public sealed class ListPluginsUseCase
 
     public ListPluginsUseCase(IPluginRegistry plugins) => _plugins = plugins;
 
-    public IReadOnlyList<PluginInfo> Execute() => _plugins.List();
+    public IReadOnlyList<PluginOutputDto> Execute() => _plugins.List().Select(PluginOutputDto.FromEntity).ToList();
 }
 
 public sealed class SetPluginEnabledUseCase
