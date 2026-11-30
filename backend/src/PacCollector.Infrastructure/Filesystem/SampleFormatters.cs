@@ -75,6 +75,23 @@ internal static class SampleFormatters
                 sb.Append($"  {pct}%   {temp}\n");
             }
         }
+        // Los valores de este informe ya son los corregidos. Aca queda el rastro: que
+        // mando el equipo, que quedo y con que regla. Es el unico archivo de salida
+        // donde figura el valor original, y figura rotulado como tal.
+        if (sample.Correction is { Applied.Count: > 0 } correction)
+        {
+            sb.Append("\n═ CORRECCIÓN ═\n");
+            sb.Append($"  Punto de muestreo: {FieldGuard.SingleLine(correction.SamplePoint ?? string.Empty)}");
+            sb.Append(correction.AssignedByHand ? " (asignado a mano)\n" : "\n");
+            sb.Append($"  Versión de las reglas: {correction.RuleSetVersion}\n");
+            foreach (var a in correction.Applied)
+            {
+                var rule = a.Intercept == 0m
+                    ? $"× {a.Slope.ToString(Inv)}"
+                    : $"× {a.Slope.ToString(Inv)} {(a.Intercept < 0m ? "-" : "+")} {Math.Abs(a.Intercept).ToString(Inv)}";
+                sb.Append($"  {FieldGuard.SingleLine(a.Analyte)}: valor del equipo {FieldGuard.SingleLine(a.OriginalText)} {rule} = {a.CorrectedText}\n");
+            }
+        }
         return sb.ToString();
     }
 
