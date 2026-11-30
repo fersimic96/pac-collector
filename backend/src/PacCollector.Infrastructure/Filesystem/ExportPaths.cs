@@ -39,6 +39,13 @@ internal sealed class ExportPaths
         return Path.Combine(_recentDir, InstrumentFolderName(sample));
     }
 
+    // nombre del archivo que junta una fila por muestra. Con rotacion anual, el año es el de
+    // la hora local en que se recibio la muestra.
+    public static string MasterCsvName(string? rotation, DateTimeOffset receivedAt)
+        => string.Equals(rotation, "yearly", StringComparison.OrdinalIgnoreCase)
+            ? $"master-{receivedAt.ToLocalTime().Year.ToString(Inv)}.csv"
+            : "master.csv";
+
     public static string InstrumentFolderName(Sample sample)
         => $"{SafeFilename.Sanitize(sample.Serial.AsString)}_{SafeFilename.Sanitize(sample.AnalyzerType)}";
 
