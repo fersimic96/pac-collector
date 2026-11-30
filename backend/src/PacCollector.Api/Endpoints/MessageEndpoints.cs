@@ -16,6 +16,12 @@ public static class MessageEndpoints
                 : Results.Ok(list);
         });
 
+        // las ultimas lineas del registro de actividad (conexiones, muestras, avisos y
+        // errores), para la pantalla Logs. after: el numero de la ultima linea que la
+        // pantalla ya tiene; sin after, las ultimas "limit".
+        app.MapGet("/api/activity", (long? after, int? limit, ListActivityUseCase uc) =>
+            Results.Ok(uc.Execute(after ?? 0, limit ?? 500)));
+
         // el contenido original de un mensaje, tal como llego
         app.MapGet("/api/messages/{id:long}/content", async (long id, GetRawMessageContentUseCase uc, CancellationToken ct) =>
         {
