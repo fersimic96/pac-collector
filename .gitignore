@@ -41,3 +41,6 @@ pnpm-debug.log*
 # ── Docker ────────────────────────────────────
 # carpeta de exportacion que monta docker-compose.yml
 /export/
+
+# Herramientas de análisis locales
+.ua/
