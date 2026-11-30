@@ -21,6 +21,13 @@ public interface IInstrumentRepository
     // conexion, notas). Lo crea si no existe.
     Task SaveAsync(Instrument instrument, CancellationToken ct = default);
 
+    // pone en el equipo la cantidad de muestras suyas que hay guardadas. Se usa
+    // cuando una muestra cambia de equipo al volver a interpretarla.
+    Task RecountSamplesAsync(string serial, CancellationToken ct = default);
+
+    // saca un equipo del catalogo. No borra sus muestras.
+    Task DeleteAsync(string serial, CancellationToken ct = default);
+
     // actualiza "ultima vez visto" de los equipos cuya ultima direccion es esa.
     // Devuelve cuantos equipos toco.
     Task<int> TouchByIpAsync(string ip, DateTimeOffset now, CancellationToken ct = default);

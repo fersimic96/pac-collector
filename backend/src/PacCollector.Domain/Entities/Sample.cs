@@ -175,6 +175,27 @@ public sealed record Sample
         return problems;
     }
 
+    // Lo que le falta a un ensayo para estar completo. No impide guardarlo: son
+    // avisos para quien mira la muestra. Hoy revisa una cosa: un ensayo de
+    // destilacion tiene que traer la curva. (El informe impreso del OptiDist se
+    // guardaba sin curva ni punto final y sin ningun aviso.)
+    public IReadOnlyList<string> CompletenessWarnings()
+    {
+        var warnings = new List<string>();
+        if (IsDistillation && Curve.IsEmpty)
+            warnings.Add(Fbp is null
+                ? "el ensayo es de destilación y llegó sin la curva ni el punto final (FBP)"
+                : "el ensayo es de destilación y llegó sin la curva");
+        return warnings;
+    }
+
+    // true si esta muestra es el mismo ensayo que "stored" pero trae lo que a la
+    // guardada le falta: la guardada es una destilacion sin curva y esta la tiene.
+    // Pasa cuando un equipo entrega el mismo ensayo por dos caminos y el primero
+    // en llegar es el incompleto (el informe impreso del OptiDist).
+    public bool Completes(Sample stored)
+        => stored.IsDistillation && stored.Curve.IsEmpty && !Curve.IsEmpty;
+
     // corto a proposito: el texto automatico de un record incluiria el mensaje original entero
     public override string ToString() => $"Sample {Serial.AsString}/{SampleIdentifier} ({AnalyzerType})";
 }

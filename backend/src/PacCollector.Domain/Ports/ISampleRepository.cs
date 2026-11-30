@@ -48,6 +48,19 @@ public interface ISampleRepository
         DateTimeOffset startAt,
         CancellationToken ct = default);
 
+    // la muestra guardada de ese equipo con ese identificador y ese inicio de ensayo,
+    // o null. Con exceptUuid no se cuenta esa muestra (para buscarle una gemela).
+    Task<Sample?> FindForRunAsync(
+        string serial,
+        string sampleIdentifier,
+        DateTimeOffset startAt,
+        string? exceptUuid = null,
+        CancellationToken ct = default);
+
+    // reemplaza los datos de una muestra ya guardada (la misma uuid). No cambia
+    // cuando se recibio ni en que quedo su exportacion.
+    Task ReplaceAsync(Sample sample, CancellationToken ct = default);
+
     // true si ya hay una muestra de ese equipo nacida de un mensaje identico
     Task<bool> ExistsWithContentAsync(
         string serial,
