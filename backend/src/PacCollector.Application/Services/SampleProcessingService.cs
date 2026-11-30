@@ -8,6 +8,29 @@ using PacCollector.Domain.ValueObjects;
 
 namespace PacCollector.Application.Services;
 
+// en que termino volver a interpretar una muestra guardada
+public enum ReinterpretOutcome
+{
+    Unchanged,  // se interpreto y dio lo mismo que ya estaba guardado
+    Updated,    // algun dato cambio y la muestra se actualizo
+    Skipped,    // no se pudo interpretar; la muestra queda como estaba
+}
+
+public sealed record ReinterpretResult(
+    ReinterpretOutcome Outcome,
+    string? Reason = null,
+    string? OldSerial = null,
+    string? NewSerial = null,
+    string? SampleIdentifier = null,
+    string? SourceIp = null,
+    string? AnalyzerType = null,
+    RawMessageChannel Channel = RawMessageChannel.Lims,
+    // true si, con los datos corregidos, quedo igual a otra muestra ya guardada
+    bool RepeatedRun = false)
+{
+    public static ReinterpretResult Skip(string reason) => new(ReinterpretOutcome.Skipped, Reason: reason);
+}
+
 // El camino que sigue cada mensaje que llega de un equipo, por red o por impresion.
 //
 // Orden, siempre el mismo:
@@ -134,10 +157,7 @@ public sealed class SampleProcessingService
         }
 
         analyzerType ??= sample.AnalyzerType;
-        // la muestra no se modifica: se hace una copia con el dato nuevo
-        sample = sample with { ContentHash = contentHash };
-        if (string.IsNullOrWhiteSpace(sample.SampleIdentifier))
-            sample = sample with { SampleIdentifier = SynthesizeSampleId(sample) };
+        sample = Finish(sample, contentHash);
 
         var serial = sample.Serial.AsString;
 
@@ -151,7 +171,10 @@ public sealed class SampleProcessingService
         }
 
         // 5) repetida
-        if (await IsDuplicateAsync(sample, ct))
+        var (duplicate, incomplete) = await FindStoredRunAsync(sample, ct);
+        if (incomplete is not null)
+            return await CompleteStoredAsync(rawId, incomplete, sample, ct);
+        if (duplicate)
         {
             await _rawMessages.MarkAsync(rawId, RawMessageStatus.Duplicate, ct: ct);
             _events.Publish(new DomainEvent.SampleDuplicateSkipped(serial, sample.SampleIdentifier));
@@ -342,13 +365,172 @@ public sealed class SampleProcessingService
     // identico, o del mismo ensayo (mismo identificador y misma hora de inicio).
     // Si el equipo no informa la hora de inicio, solo vale la primera regla: dos
     // ensayos distintos con el mismo identificador no se confunden.
-    private async Task<bool> IsDuplicateAsync(Sample sample, CancellationToken ct)
+    //
+    // Un caso aparte: el mismo ensayo ya esta guardado pero INCOMPLETO (una
+    // destilacion sin curva) y el que llega ahora lo trae completo. Pasa cuando un
+    // equipo entrega el ensayo por dos caminos y llega primero el informe impreso.
+    // Ahi no se descarta: se devuelve la muestra guardada, para completarla.
+    private async Task<(bool Duplicate, Sample? Incomplete)> FindStoredRunAsync(Sample sample, CancellationToken ct)
     {
         var serial = sample.Serial.AsString;
-        if (await _samples.ExistsWithContentAsync(serial, sample.ContentHash, ct)) return true;
-        return sample.StartAt is { } startAt
-            && await _samples.ExistsForRunAsync(serial, sample.SampleIdentifier, startAt, ct);
+        if (await _samples.ExistsWithContentAsync(serial, sample.ContentHash, ct)) return (true, null);
+        if (sample.StartAt is not { } startAt) return (false, null);
+        if (!await _samples.ExistsForRunAsync(serial, sample.SampleIdentifier, startAt, ct)) return (false, null);
+
+        var stored = await _samples.FindForRunAsync(serial, sample.SampleIdentifier, startAt, ct: ct);
+        return stored is not null && sample.Completes(stored) ? (false, stored) : (true, null);
     }
+
+    // completa una muestra guardada con el mismo ensayo recibido entero por otro
+    // camino. La muestra conserva su identidad (uuid) y cuando se recibio por
+    // primera vez; no se cuenta como una muestra mas del equipo.
+    private async Task<bool> CompleteStoredAsync(long rawId, Sample stored, Sample complete, CancellationToken ct)
+    {
+        var merged = complete with { Uuid = stored.Uuid, ReceivedAt = stored.ReceivedAt };
+        var serial = merged.Serial.AsString;
+        try
+        {
+            await _samples.ReplaceAsync(merged, ct);
+        }
+        catch (Exception e) when (e is not OperationCanceledException)
+        {
+            await TryMarkAsync(rawId, RawMessageStatus.SaveFailed, e.Message);
+            _events.Publish(new DomainEvent.PersistenceFailed("complete_sample", serial, merged.SampleIdentifier, e.Message));
+            throw;
+        }
+
+        await TryAsync("mark_raw_processed", merged,
+            () => _rawMessages.MarkAsync(rawId, RawMessageStatus.Processed, sampleUuid: merged.Uuid));
+        // se exporta de nuevo: los archivos anteriores salieron del ensayo incompleto
+        await ExportAsync(merged, ct);
+        _events.Publish(new DomainEvent.SampleReceived(
+            Uuid: merged.Uuid,
+            Serial: serial,
+            SampleIdentifier: merged.SampleIdentifier,
+            Ibp: merged.Ibp,
+            Fbp: merged.Fbp));
+        return true;
+    }
+
+    // termina de armar una muestra recien interpretada: la huella del mensaje, un
+    // identificador si el equipo no mando ninguno y los avisos de lo que le falta.
+    // La muestra no se modifica: cada paso deja una copia con el dato nuevo.
+    private static Sample Finish(Sample sample, string contentHash)
+    {
+        sample = sample with { ContentHash = contentHash };
+        if (string.IsNullOrWhiteSpace(sample.SampleIdentifier))
+            sample = sample with { SampleIdentifier = SynthesizeSampleId(sample) };
+        var missing = sample.CompletenessWarnings().Where(w => !sample.Warnings.Contains(w)).ToList();
+        if (missing.Count > 0)
+            sample = sample with { Warnings = [.. sample.Warnings, .. missing] };
+        return sample;
+    }
+
+    // ── volver a interpretar una muestra guardada ──────────────────────────────
+
+    // Vuelve a interpretar el mensaje original de una muestra ya guardada, con los
+    // plugins de ahora, y actualiza la muestra si algo cambia. Sirve cuando se
+    // corrige como se lee un dato (la hora, el numero de serie): las muestras
+    // viejas quedaron con el dato mal y el mensaje original sigue guardado.
+    //
+    // Solo cambia la muestra en la base. No vuelve a escribir los archivos de
+    // exportacion (el LIMS recibiria el mismo ensayo dos veces) ni borra nada.
+    // Si no se puede interpretar, la muestra queda como estaba.
+    public async Task<ReinterpretResult> ReinterpretAsync(RawMessage message, CancellationToken ct = default)
+    {
+        if (message.SampleUuid is not { Length: > 0 } uuid)
+            return ReinterpretResult.Skip("el mensaje no dio origen a una muestra");
+        var stored = await _samples.FindByUuidAsync(uuid, ct);
+        if (stored is null)
+            return ReinterpretResult.Skip("la muestra ya no está guardada");
+        if (await _rawMessages.GetBytesAsync(message.Id, ct) is not { } raw)
+            return ReinterpretResult.Skip("no está el mensaje original");
+
+        // una muestra completada por otro camino tiene dos mensajes: vale el que la armo
+        var contentHash = Convert.ToHexStringLower(SHA256.HashData(raw.Span));
+        if (!string.Equals(contentHash, stored.ContentHash, StringComparison.OrdinalIgnoreCase))
+            return ReinterpretResult.Skip("la muestra se armó con otro mensaje");
+
+        Sample? parsed;
+        try
+        {
+            parsed = InterpretAgain(message.Channel, raw, stored);
+        }
+        catch (DomainException e)
+        {
+            return ReinterpretResult.Skip($"el plugin no pudo interpretarlo: {e.Message}");
+        }
+        if (parsed is null)
+            return ReinterpretResult.Skip("no hay un plugin activo que lo interprete");
+        if (parsed.Validate() is { Count: > 0 } problems)
+            return ReinterpretResult.Skip("la muestra interpretada no es válida: " + string.Join("; ", problems));
+
+        var updated = Finish(parsed with { Uuid = stored.Uuid, ReceivedAt = stored.ReceivedAt }, contentHash);
+        if (SameData(stored, updated))
+            return new ReinterpretResult(ReinterpretOutcome.Unchanged);
+
+        await _samples.ReplaceAsync(updated, ct);
+
+        // ¿quedo igual a otra muestra guardada? Es el mismo ensayo recibido por dos caminos
+        var twin = updated.StartAt is { } start
+            ? await _samples.FindForRunAsync(updated.Serial.AsString, updated.SampleIdentifier, start, updated.Uuid, ct)
+            : null;
+        return new ReinterpretResult(
+            ReinterpretOutcome.Updated,
+            OldSerial: stored.Serial.AsString,
+            NewSerial: updated.Serial.AsString,
+            SampleIdentifier: updated.SampleIdentifier,
+            SourceIp: updated.SourceIp,
+            AnalyzerType: updated.AnalyzerType,
+            Channel: message.Channel,
+            RepeatedRun: twin is not null);
+    }
+
+    // interpreta de nuevo el mensaje de una muestra guardada. No anota nada en
+    // ningun lado. Devuelve null si hoy no hay un plugin activo para ese mensaje.
+    private Sample? InterpretAgain(RawMessageChannel channel, ReadOnlyMemory<byte> raw, Sample stored)
+    {
+        switch (channel)
+        {
+            case RawMessageChannel.Poll:
+                return FindInterpreterForType(stored.AnalyzerType).Interpreter
+                    ?.ParseMessage(raw, stored.SourceIp, stored.ReceivedAt);
+            case RawMessageChannel.Lims:
+                return FindLimsInterpreter(raw).Interpreter
+                    ?.ParseMessage(raw, stored.SourceIp, stored.ReceivedAt);
+            default:
+                DomainException? last = null;
+                foreach (var candidate in _plugins.FindPrintCandidates(raw))
+                {
+                    try { return candidate.ParsePrintMessage(raw, stored.SourceIp, stored.ReceivedAt); }
+                    catch (DomainException e) { last = e; }
+                }
+                if (last is not null) throw last;
+                return null;
+        }
+    }
+
+    // compara los datos de dos muestras, sin mirar la uuid ni el mensaje original
+    private static bool SameData(Sample a, Sample b)
+        => a.Serial.AsString == b.Serial.AsString
+           && a.AnalyzerType == b.AnalyzerType
+           && a.SampleIdentifier == b.SampleIdentifier
+           && a.Operator == b.Operator
+           && a.Program == b.Program
+           && a.StartAt == b.StartAt
+           && a.EndAt == b.EndAt
+           && a.EndOfTest == b.EndOfTest
+           && a.AlarmBitmask == b.AlarmBitmask
+           && a.IsDistillation == b.IsDistillation
+           && a.Ibp == b.Ibp
+           && a.Fbp == b.Fbp
+           && a.Residue == b.Residue
+           && a.Recovery == b.Recovery
+           && a.FbpVolume == b.FbpVolume
+           && a.Curve.Points.SequenceEqual(b.Curve.Points)
+           && a.Extra.SequenceEqual(b.Extra)
+           && a.Units.SequenceEqual(b.Units)
+           && a.Warnings.SequenceEqual(b.Warnings);
 
     private async Task TryMarkAsync(long rawId, RawMessageStatus status, string reason)
     {
