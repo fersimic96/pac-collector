@@ -51,8 +51,10 @@ public sealed class PluginRegistryImpl : IPluginRegistry
             yield return new PacFamilyPlugin(spec);
         foreach (var spec in PrintPluginSpecLoader.LoadAll(printDir))
             yield return new ConfigurablePrintPlugin(spec);
-        // el resultado que entrega un OptiDist cuando se le pregunta (conector por consulta)
-        yield return new PacCollector.Infrastructure.Network.Poll.OptiDistResultInterpreter();
+        // el interprete del resultado de cada tipo de equipo que se consulta. Salen de los
+        // protocolos de consulta registrados: sumar un equipo ahi alcanza para que figure aca.
+        foreach (var protocol in PacCollector.Infrastructure.Network.Poll.PollProtocols.Builtin)
+            yield return protocol.CreateInterpreter();
     }
 
     // releere los specs desde los override dirs configurados y reemplaza el set
@@ -92,7 +94,7 @@ public sealed class PluginRegistryImpl : IPluginRegistry
     private static string KindOf(IInstrumentPlugin plugin) => plugin switch
     {
         IPrintInterpreter => "print",
-        PacCollector.Infrastructure.Network.Poll.OptiDistResultInterpreter => "poll",
+        IPollResultInterpreter => "poll",
         _ => "lims",
     };
 
