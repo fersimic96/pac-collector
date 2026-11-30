@@ -30,6 +30,8 @@ services:
       - "9980:9980/tcp"     # resultados
       - "631:631/tcp"       # recepcion por impresion (solo si se habilita)
       - "9100:631/tcp"      # equipos que imprimen al 9100 (OptiDist): entran al mismo servidor de impresion
+      # Para otro puerto de impresion: cargarlo en Configuracion > Print Server > Puertos
+      # adicionales y publicarlo aca con el mismo numero de los dos lados ("9101:9101/tcp").
 
     volumes:
       # configuracion, equipos, plugins, resultados y registros
