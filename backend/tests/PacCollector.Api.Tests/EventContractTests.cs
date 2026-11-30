@@ -22,6 +22,7 @@ public class EventContractTests
         new DomainEvent.SampleReceived("u-1", "2125", "29", 142.7, 366.9),
         new DomainEvent.SampleReceived("u-2", "2125", "30", null, null),
         new DomainEvent.SampleDuplicateSkipped("2125", "29"),
+        new DomainEvent.SampleHeld("u-3", "23I-0256", "PB1l", "no se reconoce el punto de muestreo en \"PB1l\""),
         new DomainEvent.PluginParseFailed("OptiPMD", "missing AnalyzerSerialNumber"),
         new DomainEvent.UnknownPayloadReceived(null, "192.168.1.20", 120, "invalid JSON", "/data/db/_unknown/x.bin"),
         new DomainEvent.PersistenceFailed("write_artifacts", "2125", "29", "disco lleno"),
@@ -60,7 +61,7 @@ public class EventContractTests
     [Fact]
     public void UnknownPayload_DoesNotExposeTheDiskPath()
     {
-        var json = JsonSerializer.Deserialize<JsonElement>(WebSocketEndpoints.SerializeEvent(Events[8]));
+        var json = JsonSerializer.Deserialize<JsonElement>(WebSocketEndpoints.SerializeEvent(Events[9]));
         json.GetProperty("data").TryGetProperty("savedPath", out _).Should().BeFalse();
     }
 
