@@ -29,6 +29,7 @@ services:
       - "3000:3000/udp"     # aviso del equipo
       - "9980:9980/tcp"     # resultados
       - "631:631/tcp"       # recepcion por impresion (solo si se habilita)
+      - "9100:631/tcp"      # equipos que imprimen al 9100 (OptiDist): entran al mismo servidor de impresion
 
     volumes:
       # configuracion, equipos, plugins, resultados y registros
