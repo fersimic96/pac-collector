@@ -13,7 +13,8 @@ public sealed record SampleSearchRequest(
     uint Limit = 50,
     string? AnalyzerType = null,
     string? SortBy = null,
-    bool Descending = true);
+    bool Descending = true,
+    string? CorrectionStatus = null);
 
 public static class SampleEndpoints
 {
@@ -46,7 +47,8 @@ public static class SampleEndpoints
                 To: req.To,
                 AnalyzerType: req.AnalyzerType,
                 SortBy: req.SortBy,
-                Descending: req.Descending);
+                Descending: req.Descending,
+                CorrectionStatus: req.CorrectionStatus);
             var page = await uc.ExecuteAsync(filters, req.Offset, req.Limit, ct);
             return Results.Ok(page);
         });
