@@ -6,8 +6,13 @@ using FluentAssertions;
 namespace PacCollector.ParityTests;
 
 // helper minimo de snapshot testing. Serializa el objeto a JSON deterministico
-// y lo compara contra el archivo .json committed. Si el snapshot no existe lo crea
-// (primer run; el dev despues lo committea). Drift = el test falla con el diff.
+// y lo compara contra el archivo de referencia que esta guardado en Snapshots.
+//
+// SI FALTA LA REFERENCIA, EL TEST FALLA. Antes la creaba y daba OK ("primer run"):
+// borrar o renombrar una referencia no rompia nada, y un test nuevo pasaba sin haber
+// comparado contra nada. Para crear o rehacer una referencia a proposito, correr los
+// tests con la variable de entorno PAC_UPDATE_SNAPSHOTS=1, revisar el archivo que
+// queda y guardarlo en la carpeta Snapshots del proyecto.
 internal static class SnapshotComparer
 {
     private static readonly JsonSerializerOptions Json = new()
@@ -23,9 +28,7 @@ internal static class SnapshotComparer
         var snapshotPath = ResolveSnapshotPath(snapshotName);
         if (!File.Exists(snapshotPath))
         {
-            Directory.CreateDirectory(Path.GetDirectoryName(snapshotPath)!);
-            File.WriteAllText(snapshotPath, serialized);
-            // primer run: crear y pasar. CI con tests verdes va a commitearlo en el siguiente push.
+            WriteOrFail(snapshotPath, serialized, snapshotName);
             return;
         }
         var expected = File.ReadAllText(snapshotPath);
@@ -38,13 +41,26 @@ internal static class SnapshotComparer
         var snapshotPath = ResolveSnapshotPath(snapshotName);
         if (!File.Exists(snapshotPath))
         {
-            Directory.CreateDirectory(Path.GetDirectoryName(snapshotPath)!);
-            File.WriteAllText(snapshotPath, actual);
+            WriteOrFail(snapshotPath, actual, snapshotName);
             return;
         }
         var expected = File.ReadAllText(snapshotPath);
         Normalize(actual).Should().Be(Normalize(expected),
             $"text snapshot drift detectado para {snapshotName}");
+    }
+
+    // true solo si se pidio a proposito rehacer las referencias
+    internal static bool UpdateRequested
+        => Environment.GetEnvironmentVariable("PAC_UPDATE_SNAPSHOTS") is "1" or "true";
+
+    private static void WriteOrFail(string snapshotPath, string content, string snapshotName)
+    {
+        if (!UpdateRequested)
+            throw new FileNotFoundException(
+                $"falta la referencia '{snapshotName}': el test no tiene contra qué comparar. " +
+                "Si es nueva, correr con PAC_UPDATE_SNAPSHOTS=1, revisarla y guardarla en Snapshots.", snapshotPath);
+        Directory.CreateDirectory(Path.GetDirectoryName(snapshotPath)!);
+        File.WriteAllText(snapshotPath, content);
     }
 
     private static string Serialize<T>(T value, string[]? ignoreFields)
