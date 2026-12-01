@@ -35,7 +35,7 @@ public sealed class PollConnector : ConnectorBase
         IConfigStore config,
         IInstrumentRepository instruments,
         ReceivePollResultUseCase receive,
-        Action<string>? log = null) : base(log)
+        NetLog? log = null) : base(log)
     {
         _config = config;
         _instruments = instruments;
@@ -168,7 +168,7 @@ public sealed class OptiDistPoller
     private readonly TimeSpan _reconnectDelay;
     private readonly Func<string, string, CancellationToken, Task<bool>> _onResult;
     private readonly PollDeviceState _state;
-    private readonly Action<string>? _log;
+    private readonly NetLog? _log;
     private readonly int _maxMessageBytes;
 
     public OptiDistPoller(
@@ -178,7 +178,7 @@ public sealed class OptiDistPoller
         int reconnectDelayMs,
         Func<string, string, CancellationToken, Task<bool>> onResult,
         PollDeviceState state,
-        Action<string>? log = null,
+        NetLog? log = null,
         int maxMessageBytes = OptiDistClient.DefaultMaxMessageBytes)
     {
         _maxMessageBytes = maxMessageBytes;
@@ -195,15 +195,20 @@ public sealed class OptiDistPoller
     {
         var pollInterval = Math.Clamp(_device.IntervalMs, 200, 60_000);
         var name = _state.DisplayName;
+        // el ultimo error registrado: mientras el equipo siga apagado, el mismo error se
+        // repite en cada reintento y no hace falta escribirlo de nuevo
+        string? lastLoggedError = null;
 
         while (!ct.IsCancellationRequested)
         {
             try
             {
                 _state.SetConnecting();
-                _log?.Invoke($"[poll] {name}: conectando a {_device.Ip}:{_device.Port}");
+                _log?.Invoke($"[poll] {name}: conectando a {_device.Ip}:{_device.Port}",
+                    lastLoggedError is null ? NetLogLevel.Info : NetLogLevel.Debug);
                 await using var client = await OptiDistClient.ConnectAsync(_device.Ip, _device.Port, _connectTimeout, ct, _maxMessageBytes);
                 _log?.Invoke($"[poll] {name}: conectado");
+                lastLoggedError = null;
 
                 var pendingLogged = false;
                 while (!ct.IsCancellationRequested)
@@ -244,7 +249,7 @@ public sealed class OptiDistPoller
                         catch (Exception ex) when (ex is not OutOfMemoryException)
                         {
                             // el XML ya quedo guardado como mensaje original, con el motivo
-                            _log?.Invoke($"[poll] {name}: no se pudo procesar el resultado: {ex.Message}");
+                            _log?.Invoke($"[poll] {name}: no se pudo procesar el resultado: {ex.GetType().Name}: {ex.Message}", NetLogLevel.Error);
                         }
                     }
 
@@ -258,7 +263,9 @@ public sealed class OptiDistPoller
             catch (Exception ex) when (ex is not OutOfMemoryException)
             {
                 _state.SetError(ex.Message);
-                _log?.Invoke($"[poll] {name}: {ex.Message}; reintento en {_reconnectDelay.TotalSeconds:0.#}s");
+                _log?.Invoke($"[poll] {name}: {ex.Message}; reintento cada {_reconnectDelay.TotalSeconds:0.#}s",
+                    ex.Message == lastLoggedError ? NetLogLevel.Debug : NetLogLevel.Warn);
+                lastLoggedError = ex.Message;
                 try { await Task.Delay(_reconnectDelay, ct); }
                 catch (OperationCanceledException) { break; }
             }

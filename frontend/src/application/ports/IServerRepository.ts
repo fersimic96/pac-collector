@@ -1,5 +1,7 @@
 import type {
+  ActivityEntryDTO,
   NetInterfaceDTO,
+  NetworkEnvironmentDTO,
   OsPlatform,
   ReceptionKind,
   ServerStatusDTO,
@@ -13,4 +15,8 @@ export interface IServerRepository {
   listLocalIps(): Promise<string[]>;
   listNetworkInterfaces(): Promise<NetInterfaceDTO[]>;
   getPlatform(): Promise<OsPlatform>;
+  // dónde corre el backend (¿dentro de Docker?)
+  getEnvironment(): Promise<NetworkEnvironmentDTO>;
+  // las líneas del registro de actividad posteriores a afterId (0 = las últimas)
+  listActivity(afterId: number): Promise<ActivityEntryDTO[]>;
 }

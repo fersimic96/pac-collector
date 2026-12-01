@@ -58,12 +58,17 @@ using PacCollector.Infrastructure.Plugins;       // [NUESTRO] PluginRegistryImpl
 var logsDir = Path.Combine(ResolveInitialDataDir(), "logs");   // [NUESTRO] función local (definida al final)
 Directory.CreateDirectory(logsDir);                             // [.NET]    crea la carpeta si no existe
 
+// las ultimas lineas del registro, en memoria, para la pantalla Logs. Se llenan desde
+// el mismo registro de abajo: lo que muestra la pantalla es lo que queda en el archivo.
+var activityLog = new InMemoryActivityLog();
+
 Log.Logger = new LoggerConfiguration()                          // [SERILOG] arranca la config del logger global
     .MinimumLevel.Information()                                 // [SERILOG] captura todo lo Information y arriba
     .MinimumLevel.Override("Microsoft", LogEventLevel.Warning)  // [SERILOG] los mensajes de Microsoft.* solo si son Warning+
     .MinimumLevel.Override("Microsoft.Hosting.Lifetime", LogEventLevel.Information)  // el "Now listening on..." sí lo queremos
     .Enrich.FromLogContext()                                    // [SERILOG] permite agregar contexto por scope
     .WriteTo.Console()                                          // [SERILOG] sale también por consola (cuando no es servicio)
+    .WriteTo.Sink(new PacCollector.Api.ActivityLogSink(activityLog))   // [NUESTRO] y a la pantalla Logs
     .WriteTo.File(                                              // [SERILOG] escribe en archivo con rotación
         Path.Combine(logsDir, "pac-collector-.log"),
         rollingInterval: RollingInterval.Day,                   // rotar por día
@@ -212,6 +217,7 @@ try
     builder.Services.AddSingleton<IPluginStorage>(new FilePluginStorage(limsPluginsOverrideDir, printPluginsOverrideDir));
     builder.Services.AddSingleton<IPluginSpecValidator, PluginSpecValidator>();
     builder.Services.AddSingleton<IHostInfo, HostInfo>();           // datos de la máquina (plataforma, placas de red)
+    builder.Services.AddSingleton<IActivityLog>(activityLog);      // las últimas líneas del registro, para la pantalla Logs
     builder.Services.AddSingleton(TimeProvider.System);            // [.NET] el reloj, para poder reemplazarlo en los tests
 
     // ─── registrar los servicios de Application (use cases + el pipeline) ─────
@@ -220,6 +226,8 @@ try
     // AVISAN QUE EL CU EXISTE 
     builder.Services.AddSingleton<SampleProcessingService>();     // el pipeline (corazón)
     builder.Services.AddSingleton<HandleBeaconUseCase>();         // procesa el beacon UDP
+    builder.Services.AddSingleton<MarkInstrumentSeenUseCase>();   // un equipo abrió una conexión: sigue vivo
+    builder.Services.AddSingleton<ListActivityUseCase>();         // las últimas líneas del registro
     builder.Services.AddSingleton<ReceiveSampleUseCase>();        // recibe muestra LIMS
     builder.Services.AddSingleton<ReceivePrintUseCase>();         // recibe muestra por impresión
     builder.Services.AddSingleton<ReceivePollResultUseCase>();    // recibe un resultado pedido a un equipo
@@ -259,8 +267,9 @@ try
         sp.GetRequiredService<ReceivePrintUseCase>(),    // qué hacer con una impresión
         sp.GetRequiredService<ReceivePollResultUseCase>(),   // qué hacer con un resultado pedido al equipo
         sp.GetRequiredService<IInstrumentRepository>(),  // el catálogo: de ahí salen los equipos a consultar
-        log: msg => Log.Information("[net] {Message}", msg),     // [SERILOG] a dónde loguear la red
-        host: sp.GetRequiredService<IHostInfo>()));              // las direcciones de esta máquina
+        log: PacCollector.Api.ActivityLogging.WriteNet,          // [SERILOG] a dónde registrar la red, con su nivel
+        host: sp.GetRequiredService<IHostInfo>(),                // las direcciones de esta máquina
+        markSeen: sp.GetRequiredService<MarkInstrumentSeenUseCase>()));   // cada conexión cuenta como señal de vida
 
     // ─── configuración de cómo se serializa el JSON hacia el frontend ────────
     // camelCase para propiedades + snake_case para enums (matchea convención del frontend React)
@@ -301,7 +310,13 @@ try
         });
     }));
 
-    app.UseSerilogRequestLogging();  // [SERILOG] loguea cada request HTTP (método, ruta, status, tiempo)
+    // [SERILOG] registra los pedidos HTTP. Las lecturas que salen bien no se escriben: la
+    // pantalla hace varias cada pocos segundos y llenaban el registro. Sí se escriben los
+    // cambios (POST, PUT…) y todo lo que falla.
+    app.UseSerilogRequestLogging(options => options.GetLevel = (ctx, _, ex) =>
+        ex is not null || ctx.Response.StatusCode >= 500 ? LogEventLevel.Error
+        : HttpMethods.IsGet(ctx.Request.Method) && ctx.Response.StatusCode < 400 ? LogEventLevel.Debug
+        : LogEventLevel.Information);
     // Solo se aceptan pedidos que vienen de la propia pantalla. Un navegador manda
     // el encabezado Origin cuando el pedido sale de OTRA página: si ese origen no
     // es el mismo sitio que sirve la API, se rechaza. Así una página cualquiera
@@ -341,6 +356,10 @@ try
 
     // ─── ARRANCAR LOS SERVIDORES DE RED (si la config lo pide) ───────────────
     // Acá es donde la Api empieza a ESCUCHAR a los equipos PAC (UDP :3000, TCP :9980).
+    // lo que le pasa a cada mensaje (guardado, repetido, no reconocido, fallido) queda en el registro
+    PacCollector.Api.ActivityLogging.StartEventLog(
+        app.Services.GetRequiredService<IEventSubscriber>(), app.Lifetime.ApplicationStopping);
+
     // antes de empezar a recibir: exportar lo que quedó guardado sin exportar en la corrida anterior
     var retried = await app.Services.GetRequiredService<RetryExportsUseCase>().ExecuteAsync();
     if (retried.Tried > 0)

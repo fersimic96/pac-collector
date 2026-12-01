@@ -125,4 +125,59 @@ public class StartStopReceptionUseCaseTests
         listeners.Received(1).StopLims();
         listeners.Received(1).StopPrint();
     }
+
+    // B2: el boton "Iniciar consulta" de Equipos y la opcion "Consultar a los equipos" de
+    // Configuracion son la misma cosa
+    [Fact]
+    public void StartingThePoll_IsRememberedInTheConfiguration()
+    {
+        var listeners = Substitute.For<IListenerControl>();
+        listeners.PollRunning.Returns(true);
+        var config = new FakeConfigStore();
+
+        new StartReceptionUseCase(listeners, config).Execute(ReceptionKind.Poll).Should().BeNull();
+
+        config.Snapshot().General.PollEnabled.Should().BeTrue("así vuelve a arrancar sola y guardar otro cambio no la detiene");
+    }
+
+    [Fact]
+    public void StoppingThePoll_IsRememberedToo()
+    {
+        var listeners = Substitute.For<IListenerControl>();
+        var config = new FakeConfigStore(new PacCollector.Domain.Config.AppConfig { General = { PollEnabled = true } });
+
+        new StopReceptionUseCase(listeners, config).Execute(ReceptionKind.Poll);
+
+        listeners.Received(1).StopPoll();
+        config.Snapshot().General.PollEnabled.Should().BeFalse();
+    }
+
+    [Fact]
+    public void IfThePollCannotStart_TheConfigurationIsNotChanged()
+    {
+        var listeners = Substitute.For<IListenerControl>();
+        listeners.PollRunning.Returns(false);
+        listeners.PollError.Returns("no hay equipos");
+        var config = new FakeConfigStore();
+
+        new StartReceptionUseCase(listeners, config).Execute(ReceptionKind.Poll).Should().Be("no hay equipos");
+
+        config.Snapshot().General.PollEnabled.Should().BeFalse();
+        config.ReplaceCount.Should().Be(0);
+    }
+
+    [Fact]
+    public void StartingTheOtherReceptions_DoesNotTouchTheConfiguration()
+    {
+        var listeners = Substitute.For<IListenerControl>();
+        listeners.LimsRunning.Returns(true);
+        listeners.PrintRunning.Returns(true);
+        var config = new FakeConfigStore();
+
+        new StartReceptionUseCase(listeners, config).Execute(ReceptionKind.Lims);
+        new StartReceptionUseCase(listeners, config).Execute(ReceptionKind.Print);
+        new StopReceptionUseCase(listeners, config).Execute(ReceptionKind.Lims);
+
+        config.ReplaceCount.Should().Be(0);
+    }
 }

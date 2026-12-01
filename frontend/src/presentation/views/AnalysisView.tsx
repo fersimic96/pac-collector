@@ -11,6 +11,7 @@ import type { InstrumentTypeOutputDTO, Visualization } from "@/domain/outputDTO/
 import { primaryValue } from "@/domain/entities/SampleResult";
 import { useInstrumentTypes } from "@/adapters/ui/instrumentTypes";
 import { ErrorNotice, SortHeader } from "@/presentation/components/common/Feedback";
+import { formatDate, formatDateTime } from "@/adapters/ui/dates";
 
 const COLORS = chartPalette;
 
@@ -313,7 +314,7 @@ function SamplesGroup({
               >
                 <div style={{ color: "var(--fg)" }}>{s.sampleIdentifier}</div>
                 <div style={{ fontSize: 10, color: "var(--fg-muted)" }}>
-                  {s.serial} · {new Date(s.startAt ?? s.receivedAt).toLocaleDateString("es-AR")}
+                  {s.serial} · {formatDate(s.startAt ?? s.receivedAt)}
                 </div>
               </button>
             </li>
@@ -496,7 +497,7 @@ function TrendTable({ rows, valueLabel }: { rows: TrendRow[]; valueLabel: string
                 <span aria-hidden="true" style={{ color: p.color, marginRight: 6 }}>●</span>
                 {p.sample.sampleIdentifier}
               </td>
-              <td style={tdStyle}>{new Date(p.x).toLocaleString("es-AR")}</td>
+              <td style={tdStyle}>{formatDateTime(p.x)}</td>
               <td style={{ ...tdStyle, fontFamily: "ui-monospace, monospace" }}>{p.y.toFixed(2)}</td>
             </tr>
           ))}

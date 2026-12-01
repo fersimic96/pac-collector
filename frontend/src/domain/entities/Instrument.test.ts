@@ -18,6 +18,7 @@ const base: InstrumentOutputDTO = {
   pollIntervalMs: 1000,
   pollReadResults: false,
   online: false,
+  addressUnavailable: false,
 };
 
 describe("Instrument.isOnline", () => {

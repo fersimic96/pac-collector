@@ -36,6 +36,7 @@ export class InstrumentRepositoryImpl implements IInstrumentRepository {
       pollIntervalMs: raw.pollIntervalMs ?? 1000,
       pollReadResults: raw.pollReadResults === true,
       online: raw.online === true,
+      addressUnavailable: raw.addressUnavailable === true,
     };
   }
 }

@@ -63,6 +63,51 @@ public sealed class HostInfo : IHostInfo
         return result;
     }
 
+    public bool InContainer()
+        => string.Equals(Environment.GetEnvironmentVariable("DOTNET_RUNNING_IN_CONTAINER"), "true", StringComparison.OrdinalIgnoreCase)
+           || File.Exists("/.dockerenv");
+
+    // las puertas de enlace de esta maquina. Dentro de un contenedor no cambian: se leen una vez.
+    private readonly Lazy<HashSet<string>> _gateways = new(ReadGateways);
+
+    public bool IsSharedSourceAddress(string? ip)
+        => !string.IsNullOrWhiteSpace(ip) && InContainer() && _gateways.Value.Contains(ip.Trim());
+
+    private static HashSet<string> ReadGateways()
+    {
+        var gateways = new HashSet<string>(StringComparer.Ordinal);
+        try
+        {
+            foreach (var nic in NetworkInterface.GetAllNetworkInterfaces())
+            {
+                if (nic.OperationalStatus != OperationalStatus.Up) continue;
+                foreach (var gw in nic.GetIPProperties().GatewayAddresses)
+                    if (gw.Address.AddressFamily == AddressFamily.InterNetwork && !gw.Address.Equals(IPAddress.Any))
+                        gateways.Add(gw.Address.ToString());
+            }
+        }
+        catch { /* best-effort */ }
+
+        // en Linux, por si lo anterior no trae nada: la tabla de rutas del sistema.
+        // Columnas: placa, destino, puerta de enlace (en hexadecimal, al reves), ...
+        try
+        {
+            if (gateways.Count == 0 && File.Exists("/proc/net/route"))
+            {
+                foreach (var line in File.ReadLines("/proc/net/route").Skip(1))
+                {
+                    var cols = line.Split((char)9, StringSplitOptions.RemoveEmptyEntries);   // separadas por tabulaciones
+                    if (cols.Length < 3 || cols[1] != "00000000" || cols[2].Length != 8) continue;
+                    var raw = Convert.ToUInt32(cols[2], 16);
+                    if (raw == 0) continue;
+                    gateways.Add($"{raw & 0xFF}.{(raw >> 8) & 0xFF}.{(raw >> 16) & 0xFF}.{(raw >> 24) & 0xFF}");
+                }
+            }
+        }
+        catch { /* best-effort */ }
+        return gateways;
+    }
+
     // convierte prefix length a netmask dotted-decimal (ej. 24 -> 255.255.255.0)
     private static string PrefixToNetmask(int prefixLen)
     {
