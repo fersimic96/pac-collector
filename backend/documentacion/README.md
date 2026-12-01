@@ -27,6 +27,9 @@ Si querés entender un área concreta, andá directo al archivo correspondiente.
 
 - [application-use-cases.md](./application-use-cases.md) — los 6 use cases:
   recibir sample/print, listar samples/instruments, beacon, update alias.
+- [correccion-de-valores.md](./correccion-de-valores.md) — corregir los
+  valores de un equipo según el analito y el punto de muestreo: reglas,
+  muestras retenidas, qué sale en cada archivo.
 - [application-services.md](./application-services.md) — el corazón del
   sistema: `SampleProcessingService` función por función.
 

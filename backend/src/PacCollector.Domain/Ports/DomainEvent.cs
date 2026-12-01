@@ -49,6 +49,14 @@ public abstract record DomainEvent
         string Serial,
         string SampleIdentifier) : DomainEvent;
 
+    // la muestra se guardó, pero quedó RETENIDA por las reglas de corrección: no se
+    // exporta hasta que alguien la revise.
+    public sealed record SampleHeld(
+        string Uuid,
+        string Serial,
+        string SampleIdentifier,
+        string Reason) : DomainEvent;
+
     // el plugin no pudo parsear el mensaje del equipo.
     public sealed record PluginParseFailed(
         string AnalyzerType,

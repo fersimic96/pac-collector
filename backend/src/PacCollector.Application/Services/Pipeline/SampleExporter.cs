@@ -6,6 +6,10 @@ namespace PacCollector.Application.Services;
 // PASO 7 del camino de la muestra: escribir los archivos de exportacion de una
 // muestra YA GUARDADA y anotar como termino. Si falla, la muestra no se pierde:
 // queda anotado que la exportacion esta pendiente y se reintenta despues.
+//
+// ES EL UNICO LUGAR QUE DECIDE QUE VALOR SALE. A quien escribe los archivos se le
+// pasa la "vista para informar" de la muestra: si tiene valores corregidos, van
+// esos. Y una muestra retenida por la correccion no se escribe.
 public sealed class SampleExporter
 {
     private readonly IFileWriter _files;
@@ -22,9 +26,12 @@ public sealed class SampleExporter
     // devuelve true si los archivos quedaron escritos. No lanza excepciones.
     public async Task<bool> ExportAsync(Sample sample, CancellationToken ct = default)
     {
+        // retenida: no sale nada. No es una falla: queda esperando que alguien la revise
+        if (sample.IsHeldFromExport) return false;
+
         try
         {
-            await _files.WriteSampleArtifactsAsync(sample, ct);
+            await _files.WriteSampleArtifactsAsync(sample.ForReporting(), ct);
         }
         catch (Exception e) when (e is not OutOfMemoryException)
         {

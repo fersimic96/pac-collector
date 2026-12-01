@@ -1,5 +1,6 @@
 using System.Text.Json;
 using Microsoft.Data.Sqlite;
+using PacCollector.Domain.Corrections;
 using PacCollector.Domain.Entities;
 using PacCollector.Domain.Ports;
 using PacCollector.Domain.ValueObjects;
@@ -22,9 +23,9 @@ public sealed class SqliteSampleRepository : ISampleRepository
         await using var cmd = conn.CreateCommand();
         cmd.CommandText = """
             INSERT INTO samples (uuid, serial, analyzer_type, sample_identifier, program, operator,
-                                 start_at, received_at, content_hash, export_state, payload)
+                                 start_at, received_at, content_hash, export_state, correction_status, payload)
             VALUES ($uuid, $serial, $type, $sid, $program, $operator,
-                    $start, $received, $hash, 'pending', $payload);
+                    $start, $received, $hash, $export, $correction, $payload);
             """;
         cmd.Parameters.AddWithValue("$uuid", sample.Uuid);
         cmd.Parameters.AddWithValue("$serial", sample.Serial.AsString);
@@ -34,6 +35,9 @@ public sealed class SqliteSampleRepository : ISampleRepository
         cmd.Parameters.AddWithValue("$operator", SqliteDatabase.DbValue(sample.Operator));
         cmd.Parameters.AddWithValue("$start", SqliteDatabase.DbValue(sample.StartAt is { } s ? SqliteDatabase.ToMs(s) : null));
         cmd.Parameters.AddWithValue("$received", SqliteDatabase.ToMs(sample.ReceivedAt));
+        // una muestra retenida no entra en la cola de exportacion
+        cmd.Parameters.AddWithValue("$export", sample.IsHeldFromExport ? "held" : "pending");
+        cmd.Parameters.AddWithValue("$correction", SqliteDatabase.DbValue(CorrectionText(sample)));
         cmd.Parameters.AddWithValue("$hash", sample.ContentHash);
         cmd.Parameters.AddWithValue("$payload", JsonSerializer.Serialize(SampleRecord.FromEntity(sample), Json));
         await cmd.ExecuteNonQueryAsync(ct);
@@ -91,7 +95,11 @@ public sealed class SqliteSampleRepository : ISampleRepository
         cmd.CommandText = """
             UPDATE samples
             SET serial = $serial, analyzer_type = $type, sample_identifier = $sid, program = $program,
-                operator = $operator, start_at = $start, content_hash = $hash, payload = $payload
+                operator = $operator, start_at = $start, content_hash = $hash, payload = $payload,
+                correction_status = $correction,
+                export_state = CASE WHEN $held = 1 THEN 'held'
+                                    WHEN export_state = 'held' THEN 'pending'
+                                    ELSE export_state END
             WHERE uuid = $uuid;
             """;
         cmd.Parameters.AddWithValue("$uuid", sample.Uuid);
@@ -103,6 +111,8 @@ public sealed class SqliteSampleRepository : ISampleRepository
         cmd.Parameters.AddWithValue("$start", SqliteDatabase.DbValue(sample.StartAt is { } s ? SqliteDatabase.ToMs(s) : null));
         cmd.Parameters.AddWithValue("$hash", sample.ContentHash);
         cmd.Parameters.AddWithValue("$payload", JsonSerializer.Serialize(SampleRecord.FromEntity(sample), Json));
+        cmd.Parameters.AddWithValue("$correction", SqliteDatabase.DbValue(CorrectionText(sample)));
+        cmd.Parameters.AddWithValue("$held", sample.IsHeldFromExport ? 1 : 0);
         if (await cmd.ExecuteNonQueryAsync(ct) == 0)
             throw new InvalidOperationException($"no hay una muestra guardada con la uuid {sample.Uuid}");
     }
@@ -171,7 +181,7 @@ public sealed class SqliteSampleRepository : ISampleRepository
     {
         await using var conn = _db.Connect();
         await using var cmd = conn.CreateCommand();
-        cmd.CommandText = "SELECT payload FROM samples WHERE export_state <> 'exported' ORDER BY received_at, uuid LIMIT $limit;";
+        cmd.CommandText = "SELECT payload FROM samples WHERE export_state IN ('pending', 'failed') ORDER BY received_at, uuid LIMIT $limit;";
         cmd.Parameters.AddWithValue("$limit", (long)limit);
         return await ReadSamplesAsync(cmd, ct);
     }
@@ -189,6 +199,7 @@ public sealed class SqliteSampleRepository : ISampleRepository
         {
             "exported" => SampleExportState.Exported,
             "failed" => SampleExportState.Failed,
+            "held" => SampleExportState.Held,
             _ => SampleExportState.Pending,
         };
         return (state, reader.IsDBNull(1) ? null : reader.GetString(1));
@@ -202,6 +213,7 @@ public sealed class SqliteSampleRepository : ISampleRepository
         Contains("program", "$fProgram", f.Program);
         Contains("operator", "$fOperator", f.Operator);
         if (!string.IsNullOrEmpty(f.AnalyzerType)) { parts.Add("analyzer_type = $fType"); cmd.Parameters.AddWithValue("$fType", f.AnalyzerType); }
+        if (!string.IsNullOrEmpty(f.CorrectionStatus)) { parts.Add("correction_status = $fCorrection"); cmd.Parameters.AddWithValue("$fCorrection", f.CorrectionStatus); }
         if (f.From is { } from) { parts.Add("received_at >= $fFrom"); cmd.Parameters.AddWithValue("$fFrom", SqliteDatabase.ToMs(from)); }
         if (f.To is { } to) { parts.Add("received_at <= $fTo"); cmd.Parameters.AddWithValue("$fTo", SqliteDatabase.ToMs(to)); }
         return parts.Count == 0 ? "" : "WHERE " + string.Join(" AND ", parts);
@@ -243,6 +255,15 @@ public sealed class SqliteSampleRepository : ISampleRepository
         return list;
     }
 
+    // como queda escrito el estado de la correccion en su columna; null si la muestra no lleva correccion
+    internal static string? CorrectionText(Sample sample) => sample.Correction?.Status switch
+    {
+        CorrectionStatus.Held => "held",
+        CorrectionStatus.Corrected => "corrected",
+        CorrectionStatus.Excluded => "excluded",
+        _ => null,
+    };
+
     private static Sample Parse(string payload)
         => (JsonSerializer.Deserialize<SampleRecord>(payload, Json)
             ?? throw new InvalidOperationException("muestra guardada con contenido vacio")).ToEntity();
@@ -273,7 +294,8 @@ public sealed class SqliteSampleRepository : ISampleRepository
         bool IsDistillation = false,
         string RawFormat = "json",
         List<string>? Warnings = null,
-        SortedDictionary<string, string>? Units = null)
+        SortedDictionary<string, string>? Units = null,
+        SampleCorrection? Correction = null)
     {
         public static SampleRecord FromEntity(Sample s) => new(
             s.Uuid, s.Serial.AsString, s.AnalyzerType, s.SampleIdentifier, s.Operator, s.Program,
@@ -281,7 +303,8 @@ public sealed class SqliteSampleRepository : ISampleRepository
             s.Curve.Points.Select(p => new[] { p.PctRecovered, p.TemperatureC }).ToList(),
             new SortedDictionary<string, string>(s.Extra, StringComparer.Ordinal),
             s.SourceIp, s.ReceivedAt, s.RawJson, s.ContentHash, s.IsDistillation, s.RawFormat, s.Warnings,
-            new SortedDictionary<string, string>(s.Units, StringComparer.Ordinal));
+            new SortedDictionary<string, string>(s.Units, StringComparer.Ordinal),
+            s.Correction);
 
         public Sample ToEntity() => new()
         {
@@ -310,6 +333,7 @@ public sealed class SqliteSampleRepository : ISampleRepository
             Warnings = Warnings ?? new List<string>(),
             Units = new SortedDictionary<string, string>(Units ?? new(), StringComparer.Ordinal),
             RawFormat = string.IsNullOrEmpty(RawFormat) ? "json" : RawFormat,
+            Correction = Correction,
         };
     }
 }

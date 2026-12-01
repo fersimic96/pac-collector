@@ -10,7 +10,7 @@ namespace PacCollector.Infrastructure.Persistence.Sqlite;
 public sealed class SqliteDatabase
 {
     // numero de version del esquema. Al cambiar las tablas, sumar un paso en Migrate.
-    private const int SchemaVersion = 2;
+    private const int SchemaVersion = 3;
 
     private readonly string _connectionString;
 
@@ -131,6 +131,28 @@ public sealed class SqliteDatabase
                 ALTER TABLE instruments ADD COLUMN poll_read_results  INTEGER NOT NULL DEFAULT 0;
                 """, tx);
             Execute(conn, "PRAGMA user_version = 2;", tx);
+            tx.Commit();
+        }
+
+        // version 3: reglas de correccion (con todas sus versiones) y, en cada muestra,
+        // en que quedo su correccion, para poder buscar las retenidas
+        if (current < 3)
+        {
+            using var tx = conn.BeginTransaction();
+            Execute(conn, """
+                CREATE TABLE correction_rule_sets (
+                    id            INTEGER PRIMARY KEY AUTOINCREMENT,
+                    analyzer_type TEXT    NOT NULL,
+                    version       INTEGER NOT NULL,
+                    saved_at      INTEGER NOT NULL,          -- milisegundos Unix, UTC
+                    payload       TEXT    NOT NULL           -- el conjunto de reglas, en JSON
+                );
+                CREATE UNIQUE INDEX ix_correction_rule_sets ON correction_rule_sets (analyzer_type, version);
+
+                ALTER TABLE samples ADD COLUMN correction_status TEXT;   -- held | corrected | excluded | NULL
+                CREATE INDEX ix_samples_correction ON samples (correction_status);
+                """, tx);
+            Execute(conn, "PRAGMA user_version = 3;", tx);
             tx.Commit();
         }
     }

@@ -26,8 +26,9 @@ Antes todo estaba en una sola clase de 569 líneas.
 | 3 | Interpretarlo: sale una muestra. Se revisa que sea coherente y se la termina de armar | `MessageInterpretation`, `Sample.Validate()`, `SampleFinisher` |
 | 4 | Anotar el equipo en el catálogo. Si está deshabilitado, cortar | `InstrumentCatalogStep` |
 | 5 | Ver si la muestra ya estaba guardada | `DuplicateCheck` |
+| 5b | Corregir los valores, si el tipo de equipo tiene reglas activas | `CorrectionStep` |
 | 6 | Guardar la muestra. Recién acá se le confirma al equipo | `ISampleRepository` |
-| 7 | Escribir los archivos de exportación | `SampleExporter` |
+| 7 | Escribir los archivos de exportación. Una muestra retenida por la corrección no se escribe | `SampleExporter` |
 | 8 | Avisar a la pantalla | `IEventBus` |
 
 ### Qué se le responde al equipo
@@ -69,7 +70,8 @@ public SampleProcessingService(
     IFileWriter files,
     IEventBus events,
     TimeProvider time,
-    IHostInfo? host = null)
+    IHostInfo? host = null,
+    ICorrectionRuleStore? corrections = null)
 ```
 
 **Entradas**, una por camino de llegada:
@@ -81,6 +83,7 @@ public SampleProcessingService(
 | `ProcessPollResultAsync(raw, analyzerType, sourceIp)` | Un resultado pedido a un equipo. El tipo no viene en el mensaje: lo sabe el conector |
 | `ExportAsync(sample)` | Reintentar la exportación de una muestra guardada |
 | `ReinterpretAsync(message)` | Volver a interpretar una muestra guardada |
+| `ReviewHeldAsync(sample, punto)` | Volver a pasar por la corrección una muestra retenida, con el punto de muestreo elegido a mano. Si queda corregida, se exporta |
 
 Las tres primeras llaman al mismo `ProcessAsync`, que recorre los ocho pasos.
 
@@ -141,7 +144,27 @@ Devuelve un `StoredRun`:
 | `Duplicate` | Ya está guardada y no hay nada que hacer |
 | `Incomplete` | Ya está guardada, pero sin curva, y la que llega la trae: se completa esa misma muestra |
 
+### CorrectionStep — paso 5b
+
+Si el tipo de equipo tiene reglas de corrección activas, busca el punto de
+muestreo, calcula los valores corregidos y los deja anotados en la muestra
+(`Sample.Correction`). Los valores que mandó el equipo no se tocan. Si no puede
+corregir con seguridad, la muestra queda **retenida**: se guarda y se le
+confirma al equipo, pero no se exporta.
+
+Sin reglas, o con las reglas apagadas, la muestra sale de este paso igual que
+entró. El cálculo no está acá: está en `Domain/Corrections`. Todo el mecanismo
+está explicado en [correccion-de-valores.md](./correccion-de-valores.md).
+
+`Carry` es para una muestra guardada que se vuelve a armar desde su mensaje
+(reinterpretar, o completar un ensayo): conserva la corrección que tenía, y
+solo la recalcula si cambió un valor de origen.
+
 ### SampleExporter — paso 7
+
+**Es el único lugar que decide qué valor sale.** A quien escribe los archivos
+le pasa `sample.ForReporting()`: la copia de la muestra con los valores
+corregidos, si los tiene. Una muestra retenida no se escribe.
 
 Escribe los archivos de una muestra ya guardada y anota cómo terminó
 (`exported` o `failed`). No lanza excepciones. Tiene además `TryAsync`, que
@@ -179,4 +202,6 @@ ese cambio.
 |---|---|
 | `tests/PacCollector.Application.Tests/Services/SampleProcessingServiceTests.cs` | El camino completo, con cada final posible |
 | `tests/PacCollector.Application.Tests/Services/PipelineStepsTests.cs` | Cada paso por separado |
+| `tests/PacCollector.Application.Tests/Services/CorrectionStepTests.cs` | El paso de corrección |
+| `tests/PacCollector.Infrastructure.Tests/CorrectionPipelineTests.cs` | La corrección de punta a punta, con el mensaje real del OptiFuel |
 | `tests/PacCollector.Infrastructure.Tests/LabSessionFixesTests.cs` | El camino con plugins y base reales, y la reinterpretación |
