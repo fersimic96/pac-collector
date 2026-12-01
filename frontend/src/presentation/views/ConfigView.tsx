@@ -16,7 +16,7 @@ import { NetworkDiagnostics } from "@/presentation/components/network/NetworkDia
 import { errorText } from "@/adapters/ui/useLoad";
 import { useViewState } from "@/adapters/ui/viewState";
 import { ErrorNotice } from "@/presentation/components/common/Feedback";
-import { Card } from "@/presentation/components/config/controls";
+import { Card } from "@/presentation/components/common/FormControls";
 import { ConfigHeader } from "@/presentation/components/config/ConfigHeader";
 import { FileFormatCard, FileNamingCard } from "@/presentation/components/config/FileCards";
 import { HotFolderCard } from "@/presentation/components/config/HotFolderCard";

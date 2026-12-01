@@ -2,7 +2,7 @@
 // El panel de adentro es EquipmentRoutePanel; guardar el cambio lo hace la pantalla.
 import type { AppConfigDTO, InstrumentRouteDTO } from "@/domain/outputDTO/AppConfigOutputDTO";
 import type { InstrumentOutputDTO } from "@/domain/outputDTO/InstrumentOutputDTO";
-import { Card } from "@/presentation/components/config/controls";
+import { Card } from "@/presentation/components/common/FormControls";
 import { EquipmentRoutePanel } from "@/presentation/components/config/EquipmentRoutePanel";
 
 export function HotFolderCard({

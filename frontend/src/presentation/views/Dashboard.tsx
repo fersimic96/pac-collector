@@ -1,7 +1,7 @@
 
 
 import { useEffect, useState } from "react";
-import { events, instruments as instrumentRepo, server } from "@/adapters/ui/services";
+import { events, instruments as instrumentRepo, samples as sampleRepo, server } from "@/adapters/ui/services";
 import type { ServerStatusDTO } from "@/domain/outputDTO/ServerOutputDTO";
 import type { InstrumentOutputDTO } from "@/domain/outputDTO/InstrumentOutputDTO";
 import { Instrument } from "@/domain/entities/Instrument";
@@ -23,6 +23,7 @@ export function Dashboard() {
   const [feed, setFeed] = useState<FeedEntry[]>([]);
   const [pendingInstrument, setPendingInstrument] = useState<PendingInstrument | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
+  const [heldSamples, setHeldSamples] = useState(0);
   // los modelos salen de los plugins cargados, no de una lista escrita acá
   const typeNames = Object.keys(useInstrumentTypes()).sort();
 
@@ -52,6 +53,12 @@ export function Dashboard() {
       setStatus(s);
       setInstruments(list);
       setLoadError(null);
+      // cuántas muestras están retenidas por la corrección. Si este pedido falla, el
+      // resto del panel igual se actualiza.
+      sampleRepo
+        .listPaginated({ correctionStatus: "held" }, 0, 1)
+        .then((page) => setHeldSamples(page.total))
+        .catch(() => undefined);
     } catch (e) {
       // antes solo se escribía en la consola: el panel quedaba vacío, igual que sin equipos
       setLoadError(errorText(e));
@@ -70,6 +77,24 @@ export function Dashboard() {
       </header>
 
       {loadError && <ErrorNotice message={`No se pudo actualizar el panel: ${loadError}`} onRetry={refresh} />}
+
+      {heldSamples > 0 && (
+        <div
+          role="status"
+          style={{
+            border: "1px solid var(--amber)",
+            borderRadius: "var(--radius-sm)",
+            padding: "10px 12px",
+            fontSize: 12,
+            color: "var(--amber)",
+          }}
+        >
+          {heldSamples === 1
+            ? "Hay 1 muestra retenida por la corrección de valores: se guardó, pero no se exportó. Está en "
+            : `Hay ${heldSamples} muestras retenidas por la corrección de valores: se guardaron, pero no se exportaron. Están en `}
+          <strong>Muestras</strong>, con el filtro <strong>Retenidas</strong>.
+        </div>
+      )}
 
       <section style={{ display: "grid", gridTemplateColumns: "repeat(4, 1fr)", gap: 12 }}>
         <Stat label="Equipos detectados" value={instruments.length} />

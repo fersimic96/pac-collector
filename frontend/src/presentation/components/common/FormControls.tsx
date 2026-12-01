@@ -1,5 +1,6 @@
-// Pantalla de Configuración: las piezas con las que se arma cada tarjeta
-// (la tarjeta, el renglón con su etiqueta, el campo de texto, el desplegable, el interruptor y la ayuda).
+// Las piezas con las que se arma una tarjeta de formulario: la tarjeta, el renglón con su
+// etiqueta, el campo de texto, el desplegable, el interruptor y la ayuda.
+// Las usan las pantallas de Configuración y de Correcciones.
 import React, { createContext, useContext, useId } from "react";
 
 export function Card({ title, children }: { title: string; children: React.ReactNode }) {

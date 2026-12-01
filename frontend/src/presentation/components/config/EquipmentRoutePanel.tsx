@@ -4,7 +4,7 @@ import type { HotFolderFormat, InstrumentRouteDTO } from "@/domain/outputDTO/App
 import type { InstrumentOutputDTO } from "@/domain/outputDTO/InstrumentOutputDTO";
 import { useInstrumentTypes } from "@/adapters/ui/instrumentTypes";
 import { CommitInput, FolderInput } from "@/presentation/components/config/inputs";
-import { inputStyle } from "@/presentation/components/config/controls";
+import { inputStyle } from "@/presentation/components/common/FormControls";
 
 export function EquipmentRoutePanel({
   instruments,

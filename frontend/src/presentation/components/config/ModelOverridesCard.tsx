@@ -1,7 +1,7 @@
 // Pantalla de Configuración: por cada modelo de equipo, si muestra la clave y la unidad distinto de lo general.
 import type { AppConfigDTO, InstrumentSettingsDTO } from "@/domain/outputDTO/AppConfigOutputDTO";
 import type { PluginOutputDTO } from "@/domain/outputDTO/PluginOutputDTO";
-import { Card, Row, RowSelect, inputStyle } from "@/presentation/components/config/controls";
+import { Card, Row, RowSelect, inputStyle } from "@/presentation/components/common/FormControls";
 
 export function ModelOverridesCard({
   plugins,

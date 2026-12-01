@@ -8,9 +8,9 @@ motivó es el OptiFuel.
 Este mecanismo aplica esa corrección solo, antes de dejar el resultado
 disponible para el LIMS, sin perder el valor original.
 
-**Estado (30/11/2026): fase 1.** Está el motor, la base y la API. No hay
-pantalla todavía, y **no hay reglas cargadas**: sin reglas el programa se
-comporta igual que antes. Los factores reales salen del script del laboratorio.
+**Estado (30/11/2026): fases 1 y 2.** Está el motor, la base, la API y las
+pantallas. **No hay reglas cargadas**: sin reglas el programa se comporta igual
+que antes. Los factores reales salen del script del laboratorio.
 
 En el código no se nombra a ningún equipo: las reglas se definen por tipo de
 equipo.
@@ -193,12 +193,44 @@ Aviso en vivo nuevo: `sample_held`.
 
 ---
 
+## Las pantallas
+
+| Pantalla | Qué tiene |
+|---|---|
+| **Correcciones** (`CorrectionsView.tsx`) | El editor: por tipo de equipo, los puntos de muestreo, la grilla de factores (analito × punto), la vista previa y el historial de versiones |
+| **Muestras** | En la lista, la marca Corregida / Retenida / No es un ensayo y el filtro por corrección. En el detalle, el valor del equipo, la cuenta y el corregido; y para una retenida, asignar el punto de muestreo |
+| **Dashboard** | Un aviso cuando hay muestras retenidas |
+| **Análisis** | Compara los valores que se informan (los corregidos, si los hay) |
+
+Por dónde pasa en el frontend:
+
+| Capa | Dónde | Qué |
+|---|---|---|
+| Dominio | `domain/outputDTO/CorrectionOutputDTO.ts` | Lo que entrega y recibe el backend |
+| Dominio | `domain/entities/Correction.ts` | `reported()`: la muestra con los valores corregidos, para mostrar |
+| Dominio | `domain/entities/CorrectionGrid.ts` | La grilla del editor: pasa de reglas a casillas y de casillas a reglas |
+| Aplicación | `application/ports/ICorrectionRepository.ts` | El contrato |
+| Infraestructura | `infrastructure/repositories/CorrectionRepositoryImpl.ts` | Los pedidos al backend |
+| Presentación | `presentation/views/CorrectionsView.tsx` y `components/corrections/` | La pantalla y sus tarjetas |
+| Presentación | `components/samples/CorrectionSection.tsx` | La corrección en el detalle de una muestra |
+
+Dos cosas del editor que conviene saber:
+
+- **Trabaja con casillas, no con grupos.** Al abrir unas reglas que usan grupos
+  (`@TANQUES`), cada punto del grupo queda con su casilla. Al guardar desde la
+  pantalla, las casillas iguales de una fila salen como una sola regla con su
+  lista de puntos, sin grupos. El resultado es el mismo.
+- **Los decimales se editan por fila.** Si unas reglas cargadas por la API traen
+  decimales distintos según el punto para un mismo analito, la fila toma los de
+  la primera.
+
 ## Antes de activar reglas reales
 
-1. Cargar las reglas con `enabled: false` no sirve para probar: usar la
-   **vista previa**, que muestra qué pasaría con las muestras ya guardadas.
-2. Comparar valor por valor contra la salida del script del laboratorio.
-3. Recién entonces guardar con `enabled: true`.
+1. Cargar los puntos y los factores con la corrección **apagada**, y guardar.
+2. Usar la **vista previa**, que muestra qué pasaría con las muestras ya
+   guardadas, y comparar valor por valor contra la salida del script del
+   laboratorio.
+3. Recién entonces encender la corrección y guardar.
 
 ## Tests
 
@@ -208,3 +240,5 @@ Aviso en vivo nuevo: `sample_held`.
 | `tests/PacCollector.Application.Tests/Services/CorrectionStepTests.cs` | El paso solo |
 | `tests/PacCollector.Infrastructure.Tests/CorrectionPipelineTests.cs` | El mensaje real del OptiFuel de punta a punta, con la base de verdad: corregida, retenida, liberar, mensaje de prueba, que ningún formato lleve el valor original, historial de reglas |
 | `tests/PacCollector.Api.Tests/CorrectionEndpointTests.cs` | Lo mismo por la API |
+| `frontend/src/domain/entities/CorrectionGrid.test.ts` | La grilla del editor y la muestra "como se informa" |
+| `frontend/src/adapters/ui/correctionScreens.test.tsx` | Las pantallas: la marca en la lista, el detalle de una retenida, asignar el punto, guardar y la vista previa |

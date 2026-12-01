@@ -1,7 +1,7 @@
 // Pantalla de Configuración: cómo se escriben los archivos de salida (delimitador, fin de línea, clave y unidad)
 // y cómo se arma su nombre.
 import type { AppConfigDTO } from "@/domain/outputDTO/AppConfigOutputDTO";
-import { Card, Hint, Row, RowInput, RowSelect, Switch, inputStyle } from "@/presentation/components/config/controls";
+import { Card, Hint, Row, RowInput, RowSelect, Switch, inputStyle } from "@/presentation/components/common/FormControls";
 
 export function FileFormatCard({ config, updateGeneral }: { config: AppConfigDTO; updateGeneral: (patch: Partial<AppConfigDTO["general"]>) => void }) {
   return (
