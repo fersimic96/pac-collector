@@ -9,6 +9,7 @@ public abstract record PluginSource
     {
         public override string Kind => "builtin";
     }
+    // agregado por el usuario. "Path" es solo el nombre del archivo, sin carpetas.
     public sealed record External(string Path) : PluginSource
     {
         public override string Kind => "external";
@@ -22,7 +23,9 @@ public sealed record PluginInfo(
     string Vendor,
     IReadOnlyList<string> SupportedTypes,
     PluginSource Source,
-    bool Enabled)
+    bool Enabled,
+    // por donde recibe: "lims" (red), "print" (impresion) o "poll" (consulta)
+    string Kind = "lims")
 {
     public bool IsBuiltin => Source is PluginSource.Builtin;
 }

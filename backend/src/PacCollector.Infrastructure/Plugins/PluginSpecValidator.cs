@@ -43,10 +43,8 @@ public sealed class PluginSpecValidator : IPluginSpecValidator
 
         if (spec is null) return PluginSpecValidation.Fail("spec deserializado como null");
 
-        var errs = new List<string>();
-        if (string.IsNullOrWhiteSpace(spec.PluginId)) errs.Add("pluginId requerido");
-        if (string.IsNullOrWhiteSpace(spec.AnalyzerType)) errs.Add("analyzerType requerido");
-        if (string.IsNullOrWhiteSpace(spec.DisplayName)) errs.Add("displayName requerido");
+        // las mismas reglas que al cargar los plugins desde el disco
+        var errs = PluginSpecRules.Check(spec);
         if (errs.Count > 0) return PluginSpecValidation.Fail(errs.ToArray());
 
         return PluginSpecValidation.Pass(spec.PluginId, JsonSerializer.Serialize(spec, PersistOptions));
@@ -60,11 +58,7 @@ public sealed class PluginSpecValidator : IPluginSpecValidator
 
         if (spec is null) return PluginSpecValidation.Fail("spec deserializado como null");
 
-        var errs = new List<string>();
-        if (string.IsNullOrWhiteSpace(spec.Id)) errs.Add("id requerido");
-        if (string.IsNullOrWhiteSpace(spec.AnalyzerType)) errs.Add("analyzerType requerido");
-        if (string.IsNullOrWhiteSpace(spec.HeaderMarker)) errs.Add("headerMarker requerido");
-        if (string.IsNullOrWhiteSpace(spec.DisplayName)) errs.Add("displayName requerido");
+        var errs = PluginSpecRules.Check(spec);
         if (errs.Count > 0) return PluginSpecValidation.Fail(errs.ToArray());
 
         return PluginSpecValidation.Pass(spec.Id, JsonSerializer.Serialize(spec, PersistOptions));

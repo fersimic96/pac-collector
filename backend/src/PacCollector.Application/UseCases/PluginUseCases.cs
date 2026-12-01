@@ -103,6 +103,12 @@ public sealed class UploadPluginUseCase
 
             var pluginId = validation.PluginId;
 
+            // el mismo identificador en un plugin de red y en uno de impresion dejaba
+            // dos plugins sin poder distinguirse
+            var wanted = kind == PluginKind.Lims ? "lims" : "print";
+            if (_registry.KindOf(pluginId) is { Length: > 0 } existing && existing != wanted)
+                return Result(PluginChangeOutcome.Invalid, new[] { $"ya hay un plugin de otro tipo ({existing}) con el identificador {pluginId}; elegí otro" });
+
             PluginSaveReceipt receipt;
             try
             {

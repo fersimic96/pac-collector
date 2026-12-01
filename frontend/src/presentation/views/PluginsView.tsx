@@ -6,6 +6,12 @@ import { errorText, useLoad } from "@/adapters/ui/useLoad";
 import type { PluginOutputDTO } from "@/domain/outputDTO/PluginOutputDTO";
 import { ErrorNotice } from "@/presentation/components/common/Feedback";
 
+const KIND_LABEL: Record<string, string> = {
+  lims: "Recibe por red",
+  print: "Recibe por impresión",
+  poll: "Recibe por consulta",
+};
+
 export function PluginsView() {
   const { data, error: loadError, loading, reload } = useLoad(() => pluginRepo.listAll(), []);
   const plugins: PluginOutputDTO[] = data ?? [];
@@ -88,11 +94,11 @@ function PluginCard({
             border: `1px solid ${isBuiltin ? "var(--accent)" : "var(--green)"}`,
           }}
         >
-          {isBuiltin ? "built-in" : "external"}
+          {isBuiltin ? "incluido" : "agregado"}
         </span>
       </div>
       <div style={{ fontSize: 11, color: "var(--fg-muted)", marginBottom: 8 }}>
-        v{plugin.version} · {plugin.vendor}
+        {KIND_LABEL[plugin.kind] ?? plugin.kind} · v{plugin.version} · {plugin.vendor}
       </div>
       <div style={{ fontSize: 11, color: "var(--fg-muted)", marginBottom: 12 }}>
         Soporta: {plugin.supportedTypes.join(", ")}

@@ -8,6 +8,30 @@
   "primaryUnit": "cSt",
   "vendor": "PAC Collector",
   "version": "0.1.0",
+  "message": {
+    "layout": "dataDictionary",
+    "dataObject": "DataDictionary",
+    "typeField": "AnalyzerType",
+    "fields": {
+      "serial": "AnalyzerSerialNumber",
+      "sampleId": "SampleIdentifier",
+      "operator": "OperatorId",
+      "program": "ProgramName",
+      "startDate": "StartRunDate",
+      "startTime": "StartRunTime",
+      "endDate": "EndRunDate",
+      "endTime": "EndRunTime",
+      "dateTimeFormats": ["d MMM yyyy H:mm", "d MMM yyyy HH:mm"],
+      "ibp": "IBP",
+      "fbp": "FBP",
+      "residue": "Residue",
+      "recovery": "Recovery",
+      "fbpVolume": "FBPvolume",
+      "endOfTest": "EndOfTest",
+      "alarm": "DuringRunAlarm",
+      "curvePrefix": "Recovered_"
+    }
+  },
   "fieldSpecs": [
     { "key": "DynamicViscosity", "label": "Viscosidad dinámica", "unit": "cP", "group": "Resultado" },
     { "key": "Density", "label": "Densidad", "unit": "g/cm³", "group": "Resultado" },

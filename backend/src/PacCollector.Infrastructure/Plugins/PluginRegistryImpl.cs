@@ -17,6 +17,7 @@ public sealed class PluginRegistryImpl : IPluginRegistry
     private readonly Lock _gate = new();
     private List<RegisteredPlugin> _plugins;
     private List<string> _warnings = new();
+    private Dictionary<string, string> _externalFiles = new(StringComparer.Ordinal);
 
     // override dirs guardados para que Reload() pueda releer del mismo lugar
     private string? _limsOverrideDir;
@@ -40,6 +41,7 @@ public sealed class PluginRegistryImpl : IPluginRegistry
             _limsOverrideDir = limsPluginsOverrideDir,
             _printOverrideDir = printPluginsOverrideDir,
         };
+        registry._externalFiles = registry.FindExternalFiles();
         return registry;
     }
 
@@ -58,10 +60,11 @@ public sealed class PluginRegistryImpl : IPluginRegistry
     // sobreviven al reload (matched por Id). Si el reload tira, NO toca el estado actual.
     public void Reload()
     {
-        IReadOnlyDictionary<string, bool> previousEnabled;
+        // un identificador repetido no rompe la recarga: se toma el primero
+        var previousEnabled = new Dictionary<string, bool>(StringComparer.Ordinal);
         lock (_gate)
         {
-            previousEnabled = _plugins.ToDictionary(p => p.Plugin.Id, p => p.Enabled, StringComparer.Ordinal);
+            foreach (var p in _plugins) previousEnabled.TryAdd(p.Plugin.Id, p.Enabled);
         }
 
         // construir afuera del lock para que las lecturas no se bloqueen mientras parseamos JSON
@@ -73,6 +76,32 @@ public sealed class PluginRegistryImpl : IPluginRegistry
         {
             _plugins = fresh;
             _warnings = FindWarnings(fresh);
+            _externalFiles = FindExternalFiles();
+        }
+    }
+
+    // identificador → nombre del archivo, para los plugins que agrego el usuario
+    private Dictionary<string, string> FindExternalFiles()
+    {
+        var files = new Dictionary<string, string>(StringComparer.Ordinal);
+        foreach (var (id, file) in PluginSpecRules.IdsInDirectory(_limsOverrideDir, "pluginId")) files[id] = file;
+        foreach (var (id, file) in PluginSpecRules.IdsInDirectory(_printOverrideDir, "id")) files[id] = file;
+        return files;
+    }
+
+    private static string KindOf(IInstrumentPlugin plugin) => plugin switch
+    {
+        IPrintInterpreter => "print",
+        PacCollector.Infrastructure.Network.Poll.OptiDistResultInterpreter => "poll",
+        _ => "lims",
+    };
+
+    public string? KindOf(string pluginId)
+    {
+        lock (_gate)
+        {
+            var reg = _plugins.FirstOrDefault(r => string.Equals(r.Plugin.Id, pluginId, StringComparison.Ordinal));
+            return reg is null ? null : KindOf(reg.Plugin);
         }
     }
 
@@ -114,6 +143,9 @@ public sealed class PluginRegistryImpl : IPluginRegistry
     private static List<string> FindWarnings(IEnumerable<RegisteredPlugin> plugins)
     {
         var warnings = new List<string>();
+        // el mismo identificador en dos plugins: el estado habilitado y el borrado no saben a cual se refieren
+        foreach (var repeated in plugins.GroupBy(r => r.Plugin.Id, StringComparer.Ordinal).Where(g => g.Count() > 1))
+            warnings.Add($"el identificador {repeated.Key} está en {repeated.Count()} plugins; cada plugin tiene que tener uno propio");
         var ownerByType = new Dictionary<string, string>(StringComparer.Ordinal);
         foreach (var reg in plugins)
         {
@@ -131,18 +163,22 @@ public sealed class PluginRegistryImpl : IPluginRegistry
 
     public IReadOnlyList<PluginInfo> List()
     {
+        // todos: los de red, los de impresion y el de consulta. Antes los de impresion no
+        // figuraban, asi que no se podian deshabilitar desde la pantalla.
         List<RegisteredPlugin> snapshot;
-        lock (_gate) snapshot = _plugins;
+        Dictionary<string, string> external;
+        lock (_gate) { snapshot = _plugins; external = _externalFiles; }
         return snapshot
-            .Where(r => r.Plugin is IMessageInterpreter)
             .Select(r => new PluginInfo(
                 Id: r.Plugin.Id,
                 DisplayName: r.Plugin.DisplayName,
                 Version: r.Plugin.Version,
                 Vendor: r.Plugin.Vendor,
                 SupportedTypes: r.Plugin.SupportedTypes,
-                Source: new PluginSource.Builtin(),
-                Enabled: r.Enabled))
+                // de donde salio de verdad: antes todos figuraban como incluidos
+                Source: external.TryGetValue(r.Plugin.Id, out var file) ? new PluginSource.External(file) : new PluginSource.Builtin(),
+                Enabled: r.Enabled,
+                Kind: KindOf(r.Plugin)))
             .ToList();
     }
 

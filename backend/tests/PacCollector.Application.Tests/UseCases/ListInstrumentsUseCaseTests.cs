@@ -18,7 +18,7 @@ public class ListInstrumentsUseCaseTests
             AnalyzerSerial.Create("2125"), "OptiPMD", "192.168.50.10", now);
         repo.ListAllAsync(Arg.Any<CancellationToken>())
             .Returns(new List<Instrument> { instrument });
-        var sut = new ListInstrumentsUseCase(repo, TimeProvider.System);
+        var sut = new ListInstrumentsUseCase(repo, TimeProvider.System, TestConfig.Default());
 
         var result = await sut.ExecuteAsync();
 
@@ -36,7 +36,7 @@ public class ListInstrumentsUseCaseTests
         var repo = Substitute.For<IInstrumentRepository>();
         repo.ListAllAsync(Arg.Any<CancellationToken>()).Returns(new List<Instrument>());
 
-        var result = await new ListInstrumentsUseCase(repo, TimeProvider.System).ExecuteAsync();
+        var result = await new ListInstrumentsUseCase(repo, TimeProvider.System, TestConfig.Default()).ExecuteAsync();
 
         result.Should().BeEmpty();
     }
@@ -50,7 +50,7 @@ public class ListInstrumentsUseCaseTests
         var repo = Substitute.For<IInstrumentRepository>();
         repo.ListAllAsync(Arg.Any<CancellationToken>()).Returns(new List<Instrument> { recent, old });
 
-        var result = await new ListInstrumentsUseCase(repo, TimeProvider.System).ExecuteAsync();
+        var result = await new ListInstrumentsUseCase(repo, TimeProvider.System, TestConfig.Default()).ExecuteAsync();
 
         result.Single(i => i.Serial == "1").Online.Should().BeTrue();
         result.Single(i => i.Serial == "2").Online.Should().BeFalse();
@@ -63,7 +63,7 @@ public class SaveInstrumentUseCaseTests
 
     private readonly IListenerControl _listeners = Substitute.For<IListenerControl>();
 
-    private SaveInstrumentUseCase Sut() => new(_repo, TimeProvider.System, _listeners);
+    private SaveInstrumentUseCase Sut() => new(_repo, TimeProvider.System, _listeners, TestConfig.Default());
 
     [Fact]
     public async Task NewSerial_WithType_CreatesTheInstrument()
@@ -151,5 +151,18 @@ public class SaveInstrumentUseCaseTests
 
         result.Ok.Should().BeFalse();
         await _repo.DidNotReceiveWithAnyArgs().SaveAsync(default!, default);
+    }
+}
+
+// una configuracion con los valores de fabrica, para los casos de uso que la leen
+internal static class TestConfig
+{
+    public static IConfigStore Default(Action<PacCollector.Domain.Config.AppConfig>? change = null)
+    {
+        var config = new PacCollector.Domain.Config.AppConfig();
+        change?.Invoke(config);
+        var store = Substitute.For<IConfigStore>();
+        store.Snapshot().Returns(_ => config.Clone());
+        return store;
     }
 }

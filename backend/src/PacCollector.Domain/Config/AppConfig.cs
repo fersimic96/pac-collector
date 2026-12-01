@@ -58,8 +58,10 @@ public sealed class AppConfig
         if (General.MaxMessageBytes is < 1024 or > 64 * 1024 * 1024)
             errs.Add("general.max_message_bytes debe estar entre 1024 y 67108864");
 
-        ValidatePath("db_dir", General.DbDir, errs, "general");
-        ValidatePath("recent_dir", General.RecentDir, errs, "general");
+        if (General.OnlineThresholdSeconds is < 5 or > 86_400)
+            errs.Add("general.online_threshold_seconds debe estar entre 5 y 86400");
+        if (General.HistoryKeepDays > 36_500)
+            errs.Add("general.history_keep_days debe ser menor a 36500 (0 = conservar siempre)");
 
         foreach (var (analyzerType, inst) in Instruments)
         {

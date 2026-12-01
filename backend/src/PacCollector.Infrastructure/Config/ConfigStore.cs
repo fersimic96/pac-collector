@@ -2,6 +2,8 @@ using System.Text.Json;
 using PacCollector.Domain.Config;
 using PacCollector.Domain.Ports;
 
+using PacCollector.Infrastructure.Filesystem;
+
 namespace PacCollector.Infrastructure.Config;
 
 // carga settings.json al arrancar, atomic write con tmp + rename + fsync
@@ -98,37 +100,10 @@ public sealed class ConfigStore : IConfigStore
         // clone defensivo del input asi el caller no puede mutarlo despues de Replace
         var owned = newConfig.Clone();
         var json = JsonSerializer.Serialize(owned, JsonOptions.Pretty);
-        var tmp = $"{_path}.{Guid.NewGuid():N}.tmp";
-
-        try
-        {
-            WriteAtomically(tmp, json);
-            File.Move(tmp, _path, overwrite: true);
-        }
-        catch
-        {
-            try { if (File.Exists(tmp)) File.Delete(tmp); } catch { /* best-effort cleanup */ }
-            throw;
-        }
+        AtomicWriter.WriteAllText(_path, json);
 
         lock (_lock) _config = owned;
         Changed?.Invoke(this, owned.Clone());
-    }
-
-    // serializa el json al tmp con flush a disco antes del rename
-    private static void WriteAtomically(string tmp, string content)
-    {
-        using var fs = new FileStream(
-            tmp,
-            FileMode.Create,
-            FileAccess.Write,
-            FileShare.None,
-            bufferSize: 4096,
-            FileOptions.WriteThrough);
-        using var sw = new StreamWriter(fs);
-        sw.Write(content);
-        sw.Flush();
-        fs.Flush(flushToDisk: true);
     }
 
     private static AppConfig ParseWithMigration(string raw)

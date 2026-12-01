@@ -201,6 +201,13 @@ try
     // └─ otra fábrica: "sp" = el service provider (la moza misma).
     //    sp.GetRequiredService<IConfigStore>() [.NET] = "traeme la configuración que ya registré arriba".
 
+    // limpieza de carpetas: temporales huérfanos, histórico vencido y copias de mensajes no
+    // reconocidos. Corre al arrancar y cada seis horas.
+    builder.Services.AddSingleton(sp => new StorageMaintenance(
+        dbDir, recentDir, sp.GetRequiredService<IConfigStore>(), sp.GetRequiredService<TimeProvider>(),
+        msg => Log.Information("[archivos] {Message}", msg)));
+    builder.Services.AddHostedService<StorageMaintenanceService>();
+
     // plugins del usuario: dónde se guardan y cómo se revisan antes de guardarlos
     builder.Services.AddSingleton<IPluginStorage>(new FilePluginStorage(limsPluginsOverrideDir, printPluginsOverrideDir));
     builder.Services.AddSingleton<IPluginSpecValidator, PluginSpecValidator>();
@@ -362,7 +369,7 @@ try
     app.MapListenerEndpoints();     // /api/listeners... (arrancar/parar red desde la UI)
     app.MapNetworkEndpoints();      // /api/network...
     app.MapSystemEndpoints();       // /api/system...
-    app.MapWebSocketEndpoints();    // /ws — eventos en vivo al frontend
+    app.MapWebSocketEndpoints();    // /api/events — avisos en vivo al frontend
 
     Log.Information("Api lista — escuchando en {HttpUrl}", httpUrl);
 

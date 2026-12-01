@@ -12,7 +12,9 @@ internal sealed record IppRequest(
     // codigo de operacion IPP (bytes 2 y 3 del cuerpo); 0 si el cuerpo es muy corto
     ushort OperationId,
     // numero de pedido, que hay que repetir en la respuesta
-    byte[] RequestId)
+    byte[] RequestId,
+    // a que direccion y puerto le hablo el equipo (encabezado Host); null si no lo mando
+    string? Host = null)
 {
     // las operaciones que traen un documento para imprimir
     public const ushort PrintJob = 0x0002;
@@ -71,8 +73,14 @@ internal static class IppRequestReader
 
         var operation = body.Length >= 4 ? (ushort)((body[2] << 8) | body[3]) : (ushort)0;
         var requestId = body.Length >= 8 ? body[4..8] : new byte[] { 0, 0, 0, 1 };
-        return new IppRequest(body, operation, requestId);
+        var host = headers.TryGetValue("host", out var h) && IsPlainHost(h) ? h : null;
+        return new IppRequest(body, operation, requestId, host);
     }
+
+    // el encabezado Host viene de afuera: solo se acepta si es una direccion simple
+    private static bool IsPlainHost(string host)
+        => host.Length is > 0 and <= 255
+           && host.All(c => char.IsAsciiLetterOrDigit(c) || c is '.' or '-' or ':' or '[' or ']');
 
     // cuerpo "en partes": cada parte viene precedida por su largo en hexadecimal,
     // y una parte de largo cero marca el final

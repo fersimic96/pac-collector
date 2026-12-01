@@ -85,7 +85,6 @@ public sealed class Instrument
     public bool IsOnline(DateTimeOffset now, TimeSpan threshold)
         => (now - LastSeenAt) < threshold;
 
-    public bool CanBeDeleted() => false;
 
     public string DisplayName()
         => !string.IsNullOrEmpty(Alias) ? Alias : $"{Serial} ({AnalyzerType})";

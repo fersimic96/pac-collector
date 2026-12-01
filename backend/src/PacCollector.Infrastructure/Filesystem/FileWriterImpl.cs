@@ -42,7 +42,7 @@ public sealed class FileWriterImpl : IFileWriter
         _paths = new ExportPaths(dbDir, recentDir);
         _hotFolder = new HotFolderExporter(
             hotfolderTemplates ?? new Dictionary<string, HotfolderTemplate>(StringComparer.Ordinal));
-        _unknown = new UnknownPayloadWriter(_paths.UnknownDir);
+        _unknown = new UnknownPayloadWriter(_paths.UnknownDir, () => (int)_config.Snapshot().General.UnknownKeep);
     }
 
     public Task<UnknownPayloadSaved> WriteUnknownPayloadAsync(

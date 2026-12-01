@@ -465,7 +465,7 @@ function SampleDetailPanel({ uuid, onClose }: { uuid: string; onClose: () => voi
         )}
         {sample.extra && Object.keys(sample.extra).length > 0 && (
           <Section title="Datos adicionales">
-            <ExtraFields extra={sample.extra} skip={resultKeys(sample, types[sample.analyzerType])} />
+            <ExtraFields extra={sample.extra} units={sample.units} skip={resultKeys(sample, types[sample.analyzerType])} />
           </Section>
         )}
       </div>
@@ -528,7 +528,7 @@ function KVList({ rows }: { rows: Array<[string, string | null]> }) {
   );
 }
 
-function ExtraFields({ extra, skip }: { extra: Record<string, string>; skip: Set<string> }) {
+function ExtraFields({ extra, units, skip }: { extra: Record<string, string>; units: Record<string, string>; skip: Set<string> }) {
   // no se repiten los campos que ya se mostraron como resultado, ni la curva en crudo
   const SKIP = new Set([...skip, "hpgl_curve"]);
   const visible = Object.entries(extra).filter(([k, v]) => !SKIP.has(k) && v !== "");
@@ -538,7 +538,8 @@ function ExtraFields({ extra, skip }: { extra: Record<string, string>; skip: Set
   return (
     <>
       {visible.map(([k, v]) => (
-        <KV key={k} label={k} value={v} />
+        // la unidad es la que informó el equipo para ese valor, si informó alguna
+        <KV key={k} label={k} value={units[k] ? `${v} ${units[k]}` : v} />
       ))}
     </>
   );

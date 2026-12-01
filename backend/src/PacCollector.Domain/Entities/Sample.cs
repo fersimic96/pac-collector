@@ -11,8 +11,7 @@ using PacCollector.Domain.ValueObjects;   // [NUESTRO] trae AnalyzerSerial y Dis
 namespace PacCollector.Domain.Entities;
 
 // class [C#] = molde de objeto.  sealed [C#] = nadie puede heredar de Sample.
-// A diferencia del "record" de los eventos, esta es una class MUTABLE: el pipeline
-// la va llenando campo por campo mientras procesa el mensaje del equipo.
+// La arma el plugin que interpreta el mensaje. Antes de guardarla se revisa con Validate().
 public sealed class Sample
 {
     // Cada línea es una PROPIEDAD (un campo del objeto). Se leen así:
@@ -50,6 +49,10 @@ public sealed class Sample
     // StringComparer.Ordinal [.NET] = compara claves como texto crudo (rápido, sin locale).
     public SortedDictionary<string, string> Extra { get; set; } = new(StringComparer.Ordinal);
 
+    // la unidad que el EQUIPO informo para un resultado, por clave. Solo esta lo que el
+    // equipo dijo: si no informa unidad, la clave no figura y vale la de la especificacion.
+    public SortedDictionary<string, string> Units { get; set; } = new(StringComparer.Ordinal);
+
     public string? SourceIp { get; set; }              // desde qué IP llegó
     public DateTimeOffset ReceivedAt { get; set; }     // cuándo LA RECIBIMOS nosotros (siempre presente)
     public string RawJson { get; set; } = string.Empty;// el JSON crudo original del equipo (para auditoría)
@@ -68,6 +71,21 @@ public sealed class Sample
     // true si es un ensayo de destilación: lleva el archivo de texto clásico de LIMS.
     // Lo marca el plugin que interpretó el mensaje, según su especificación.
     public bool IsDistillation { get; set; }
+
+    // Lo minimo que tiene que cumplir una muestra para guardarse. Devuelve los
+    // problemas; vacio si esta bien. Antes una muestra sin numero de serie o sin
+    // tipo se podia guardar y exportar igual.
+    public IReadOnlyList<string> Validate()
+    {
+        var problems = new List<string>();
+        if (string.IsNullOrWhiteSpace(Serial.AsString)) problems.Add("no tiene número de serie del equipo");
+        if (string.IsNullOrWhiteSpace(AnalyzerType)) problems.Add("no tiene tipo de equipo");
+        if (ReceivedAt == default) problems.Add("no tiene fecha de recepción");
+        foreach (var (name, value) in new[] { ("IBP", Ibp), ("FBP", Fbp), ("residuo", Residue), ("recuperación", Recovery), ("volumen al FBP", FbpVolume) })
+            if (value is { } v && !double.IsFinite(v)) problems.Add($"{name} no es un número válido");
+        if (StartAt is { } start && EndAt is { } end && end < start) problems.Add("la hora de fin es anterior a la de inicio");
+        return problems;
+    }
 
     // ─── MÉTODOS: pequeñas preguntas sobre la muestra ────────────────────────
     // El "=>" [C#] es un método de una sola línea (expression body).

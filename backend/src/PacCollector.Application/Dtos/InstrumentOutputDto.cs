@@ -20,13 +20,12 @@ public sealed record InstrumentOutputDto(
     int PollPort,
     int PollIntervalMs,
     bool PollReadResults,
-    // lo calcula el backend: el equipo dio señales de vida hace menos de OnlineThreshold
+    // lo calcula el backend: el equipo dio señales de vida hace menos del plazo configurado
     bool Online)
 {
-    // un equipo se considera en linea si se lo vio hace menos de este tiempo
-    public static readonly TimeSpan OnlineThreshold = TimeSpan.FromSeconds(60);
-
-    public static InstrumentOutputDto FromEntity(Instrument i, DateTimeOffset now) => new(
+    // onlineThreshold: el equipo figura en linea si se lo vio hace menos de ese tiempo
+    // (sale de la configuracion: general.onlineThresholdSeconds)
+    public static InstrumentOutputDto FromEntity(Instrument i, DateTimeOffset now, TimeSpan onlineThreshold) => new(
         Serial: i.Serial.AsString,
         AnalyzerType: i.AnalyzerType,
         Alias: i.Alias,
@@ -41,7 +40,7 @@ public sealed record InstrumentOutputDto(
         PollPort: i.PollPort,
         PollIntervalMs: i.PollIntervalMs,
         PollReadResults: i.PollReadResults,
-        Online: i.IsOnline(now, OnlineThreshold));
+        Online: i.IsOnline(now, onlineThreshold));
 
     public static string ConnectionText(InstrumentConnection c) => c switch
     {

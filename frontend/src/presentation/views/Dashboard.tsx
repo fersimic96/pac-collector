@@ -14,6 +14,7 @@ import type { AppEvent } from "@/domain/events/AppEvent";
 import { Instrument } from "@/domain/entities/Instrument";
 import { onAccent } from "@/design-tokens/colors";
 import { errorText } from "@/adapters/ui/useLoad";
+import { useInstrumentTypes } from "@/adapters/ui/instrumentTypes";
 import { Dialog, ErrorNotice } from "@/presentation/components/common/Feedback";
 
 interface PendingInstrument {
@@ -29,6 +30,8 @@ export function Dashboard() {
   const [feed, setFeed] = useState<FeedEntry[]>([]);
   const [pendingInstrument, setPendingInstrument] = useState<PendingInstrument | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
+  // los modelos salen de los plugins cargados, no de una lista escrita acá
+  const typeNames = Object.keys(useInstrumentTypes()).sort();
 
   
   useEffect(() => {
@@ -97,7 +100,11 @@ export function Dashboard() {
           {instruments.length === 0 ? (
             <Empty
               text="Ningún equipo detectado todavía"
-              hint="Conectá cualquier equipo PAC (OptiPMD, OptiCPP, OptiFPP, OptiFZP, OptiMPP, OptiMVD, OptiFuel) al cable Ethernet."
+              hint={
+                typeNames.length > 0
+                  ? `Conectá un equipo al cable Ethernet. Hay plugin para: ${typeNames.join(", ")}.`
+                  : "Conectá un equipo al cable Ethernet."
+              }
             />
           ) : (
             <ul style={{ listStyle: "none", padding: 0, margin: 0, display: "flex", flexDirection: "column", gap: 8 }}>

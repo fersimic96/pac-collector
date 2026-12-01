@@ -7,7 +7,7 @@ namespace PacCollector.Infrastructure.Network;
 // crea que estamos imprimiendo bien. Le respondemos como si fueramos una HP LaserJet 4.
 internal static class IppResponseBuilder
 {
-    public static byte[] BuildOk(ReadOnlySpan<byte> requestId)
+    public static byte[] BuildOk(ReadOnlySpan<byte> requestId, string hostAndPort = "127.0.0.1:631")
     {
         if (requestId.Length != 4)
             throw new ArgumentException("requestId must be 4 bytes", nameof(requestId));
@@ -25,7 +25,9 @@ internal static class IppResponseBuilder
 
         // printer-attributes-tag
         ipp.Add(0x04);
-        AppendAttr(ipp, 0x45, "printer-uri-supported"u8, "http://127.0.0.1:631/ipp"u8);
+        // la direccion por la que el equipo llego a esta impresora. Antes se anunciaba siempre
+        // 127.0.0.1:631, aunque el puerto configurado fuera otro.
+        AppendAttr(ipp, 0x45, "printer-uri-supported"u8, System.Text.Encoding.ASCII.GetBytes($"http://{hostAndPort}/ipp"));
         AppendAttr(ipp, 0x44, "uri-authentication-supported"u8, "none"u8);
         AppendAttr(ipp, 0x44, "uri-security-supported"u8, "none"u8);
         AppendAttr(ipp, 0x42, "printer-name"u8, "PAC-IRIS-CAPTURE"u8);
