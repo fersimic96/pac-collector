@@ -13,6 +13,8 @@ import type { InstrumentOutputDTO } from "@/domain/outputDTO/InstrumentOutputDTO
 import type { AppEvent } from "@/domain/events/AppEvent";
 import { Instrument } from "@/domain/entities/Instrument";
 import { onAccent } from "@/design-tokens/colors";
+import { errorText } from "@/adapters/ui/useLoad";
+import { Dialog, ErrorNotice } from "@/presentation/components/common/Feedback";
 
 interface PendingInstrument {
   serial: string;
@@ -26,6 +28,7 @@ export function Dashboard() {
   const [instruments, setInstruments] = useState<InstrumentOutputDTO[]>([]);
   const [feed, setFeed] = useState<FeedEntry[]>([]);
   const [pendingInstrument, setPendingInstrument] = useState<PendingInstrument | null>(null);
+  const [loadError, setLoadError] = useState<string | null>(null);
 
   
   useEffect(() => {
@@ -48,8 +51,10 @@ export function Dashboard() {
       ]);
       setStatus(s);
       setInstruments(list);
+      setLoadError(null);
     } catch (e) {
-      console.warn("refresh failed:", e);
+      // antes solo se escribía en la consola: el panel quedaba vacío, igual que sin equipos
+      setLoadError(errorText(e));
     }
   };
 
@@ -61,6 +66,8 @@ export function Dashboard() {
           Estado en tiempo real de los equipos PAC
         </p>
       </header>
+
+      {loadError && <ErrorNotice message={`No se pudo actualizar el panel: ${loadError}`} onRetry={refresh} />}
 
       <section style={{ display: "grid", gridTemplateColumns: "repeat(4, 1fr)", gap: 12 }}>
         <Stat label="Equipos detectados" value={instruments.length} />
@@ -299,6 +306,7 @@ function NewInstrumentModal({
 }) {
   const [outputDir, setOutputDir] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
 
   const pick = async () => {
     const folder = askFolder("Carpeta de salida para " + instrument.analyzerType);
@@ -308,6 +316,7 @@ function NewInstrumentModal({
   const save = async () => {
     if (!outputDir) return;
     setSaving(true);
+    setError(null);
     try {
       const cfg = await configRepo.load();
       const existing = cfg.instruments[instrument.analyzerType] ?? {
@@ -329,39 +338,18 @@ function NewInstrumentModal({
         },
       });
       onClose();
+    } catch (e) {
+      // la ventana queda abierta, con la carpeta elegida, para poder reintentar
+      setError(`No se pudo guardar la carpeta: ${errorText(e)}`);
     } finally {
       setSaving(false);
     }
   };
 
   return (
-    <div
-      style={{
-        position: "fixed",
-        inset: 0,
-        background: "rgba(0,0,0,0.6)",
-        display: "flex",
-        alignItems: "center",
-        justifyContent: "center",
-        zIndex: 1000,
-      }}
-    >
-      <div
-        style={{
-          background: "var(--bg-elev-2)",
-          border: "1px solid var(--border)",
-          borderRadius: "var(--radius)",
-          padding: 24,
-          width: 480,
-          display: "flex",
-          flexDirection: "column",
-          gap: 16,
-        }}
-      >
+    <Dialog title="Equipo nuevo detectado" onClose={onClose}>
+      <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
         <div>
-          <h2 style={{ margin: "0 0 6px", fontSize: 15, fontWeight: 600 }}>
-            Equipo nuevo detectado
-          </h2>
           <p style={{ margin: 0, fontSize: 12, color: "var(--fg-muted)" }}>
             {instrument.analyzerType} · SN {instrument.serial}
             {instrument.ip ? ` · ${instrument.ip}` : ""}
@@ -392,6 +380,7 @@ function NewInstrumentModal({
             {outputDir ?? "— ninguna carpeta elegida —"}
           </div>
           <button
+            type="button"
             onClick={pick}
             style={{
               padding: "6px 14px",
@@ -407,8 +396,11 @@ function NewInstrumentModal({
           </button>
         </div>
 
+        {error && <ErrorNotice message={error} />}
+
         <div style={{ display: "flex", justifyContent: "flex-end", gap: 8, marginTop: 4 }}>
           <button
+            type="button"
             onClick={onClose}
             style={{
               padding: "7px 18px",
@@ -423,6 +415,7 @@ function NewInstrumentModal({
             Omitir por ahora
           </button>
           <button
+            type="button"
             onClick={save}
             disabled={!outputDir || saving}
             style={{
@@ -440,7 +433,7 @@ function NewInstrumentModal({
           </button>
         </div>
       </div>
-    </div>
+    </Dialog>
   );
 }
 
@@ -460,6 +453,7 @@ function InstrumentRow({ instrument }: { instrument: InstrumentOutputDTO }) {
     >
       <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
         <span
+          aria-hidden="true"
           style={{
             width: 6,
             height: 6,

@@ -7,8 +7,11 @@
   --border: #262626;
   --border-strong: #333;
   --fg: #e5e5e5;
-  --fg-muted: #888;
-  --fg-dim: #555;
+  /* texto secundario y terciario. Antes eran #888 y #555: el terciario no llegaba al
+     contraste minimo (4.5:1) sobre los fondos oscuros. Ahora los dos lo superan en
+     todos los fondos de la aplicacion. */
+  --fg-muted: #a3a3a3;
+  --fg-dim: #8f8f8f;
   --accent: #3b82f6;
   --green: #10b981;
   --amber: #f59e0b;
@@ -47,3 +50,43 @@ a { color: inherit; text-decoration: none; }
 ::-webkit-scrollbar-track { background: transparent; }
 ::-webkit-scrollbar-thumb { background: var(--border-strong); border-radius: 4px; }
 ::-webkit-scrollbar-thumb:hover { background: #444; }
+
+/* foco visible al moverse con el teclado */
+:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+button:disabled { cursor: not-allowed; opacity: 0.55; }
+
+/* ventana emergente (componente Dialog) */
+.pac-dialog {
+  background: var(--bg-elev-2);
+  color: var(--fg);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 24px;
+  width: 480px;
+  max-width: calc(100vw - 32px);
+}
+.pac-dialog::backdrop { background: rgba(0, 0, 0, 0.6); }
+
+/* boton que se ve como texto: para filas y elementos de lista que se eligen */
+.pac-row-button {
+  display: block;
+  width: 100%;
+  text-align: left;
+  font: inherit;
+  color: inherit;
+  padding: 0;
+}
+
+/* texto solo para lectores de pantalla */
+.pac-visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}

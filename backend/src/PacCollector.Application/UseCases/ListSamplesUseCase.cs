@@ -9,6 +9,17 @@ public sealed class ListSamplesUseCase
 
     public ListSamplesUseCase(ISampleRepository samples) => _samples = samples;
 
+    // un nombre que no se conoce ordena por fecha de llegada: nunca llega texto libre a la base
+    public static SampleSort ParseSort(string? name) => name?.Trim().ToLowerInvariant() switch
+    {
+        "serial" => SampleSort.Serial,
+        "type" => SampleSort.AnalyzerType,
+        "sample" => SampleSort.SampleIdentifier,
+        "operator" => SampleSort.Operator,
+        "program" => SampleSort.Program,
+        _ => SampleSort.ReceivedAt,
+    };
+
     public async Task<SamplePage> ExecuteAsync(
         SampleFiltersInput filters,
         uint offset,
@@ -20,7 +31,10 @@ public sealed class ListSamplesUseCase
             Program: filters.Program,
             Operator: filters.Operator,
             From: filters.From,
-            To: filters.To);
+            To: filters.To,
+            AnalyzerType: filters.AnalyzerType,
+            SortBy: ParseSort(filters.SortBy),
+            Descending: filters.Descending);
 
         var entities = await _samples.ListPaginatedAsync(domainFilters, offset, limit, ct);
         var total = await _samples.CountAsync(domainFilters, ct);

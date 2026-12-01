@@ -18,7 +18,7 @@ La pantalla queda en <http://127.0.0.1:5174>, solo desde esta PC.
 Para correr los tests dentro de Docker:
 
 ```
-docker build --target test .            backend (456 tests)
+docker build --target test .            backend (472 tests)
 docker build --target frontend-test .   pantalla: tipos y 32 tests
 ```
 
@@ -97,8 +97,10 @@ Eso tiene tres consecuencias para la recepción por red:
 2. **El programa no ve la dirección real de cada equipo.** Todas las muestras
    quedan con la dirección interna de Docker como origen. El número de serie
    sí es el correcto, porque viene dentro del mensaje.
-3. **No está probado con un equipo real** que el aviso por difusión llegue al
-   contenedor. Con el simulador en la misma PC funciona.
+3. **Falta probarlo con un equipo real.** Un aviso por difusión mandado desde
+   esta misma PC (por un adaptador de red interno) llega al contenedor y recibe
+   la respuesta. No se probó un aviso que venga de otro aparato por el cable:
+   ahí depende de que el firewall de Windows deje entrar el UDP 3000.
 
 En un servidor Linux esos tres puntos desaparecen usando la red de la máquina:
 
@@ -127,6 +129,6 @@ docker compose -f docker-compose.yml -f docker-compose.linux-host.yml up --build
 - Un mensaje con coma decimal, un valor que no es número y un punto de curva
   ilegible: queda guardado con el número bien leído, el texto original y avisos.
 - Al detener el contenedor, la recepción espera a las conexiones en curso antes de cerrar.
-- Los 456 tests del backend y los 32 de la pantalla pasan dentro de Docker.
+- Los 472 tests del backend y los 48 de la pantalla pasan dentro de Docker.
 
 No se probó: equipos reales, la recepción por impresión, ni la variante para Linux.

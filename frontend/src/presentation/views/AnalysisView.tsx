@@ -1,16 +1,21 @@
 
 
-import { useEffect, useMemo, useState } from "react";
-import { samples as repo } from "@/adapters/ui/services";
-import type { SamplePage } from "@/application/ports/ISampleRepository";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { events, samples as repo } from "@/adapters/ui/services";
+import { errorText, isAbort } from "@/adapters/ui/useLoad";
+import { useSortedRows } from "@/adapters/ui/sorting";
+import { toggleSelection, type ColorSelection } from "@/adapters/ui/selectionColors";
 import type { SampleOutputDTO } from "@/domain/outputDTO/SampleOutputDTO";
 import { chartBackground, chartPalette } from "@/design-tokens/colors";
 import type { InstrumentTypeOutputDTO, Visualization } from "@/domain/outputDTO/InstrumentTypeOutputDTO";
 import { primaryValue } from "@/domain/entities/SampleResult";
 import { useInstrumentTypes } from "@/adapters/ui/instrumentTypes";
-
+import { ErrorNotice, SortHeader } from "@/presentation/components/common/Feedback";
 
 const COLORS = chartPalette;
+
+// cuántas muestras se piden por vez
+const PAGE_SIZE = 200;
 
 type VizType = "distillation-overlay" | "scalar-trend" | "dual-axis" | "composition" | "unknown";
 
@@ -23,14 +28,61 @@ const VIZ_BY_VISUALIZATION: Record<Visualization, VizType> = {
   none: "unknown",
 };
 
+// una muestra elegida, con el color que le tocó
+interface Picked {
+  sample: SampleOutputDTO;
+  color: string;
+}
+
 export function AnalysisView() {
   const types = useInstrumentTypes();
   const [samples, setSamples] = useState<SampleOutputDTO[]>([]);
-  const [selected, setSelected] = useState<Set<string>>(new Set());
+  const [total, setTotal] = useState(0);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  // muestra → color. De acá salen el color de la lista Y el del gráfico.
+  const [selection, setSelection] = useState<ColorSelection>(new Map());
+  // las muestras elegidas se guardan enteras: siguen dibujadas aunque la lista se recargue
+  const [pickedSamples, setPickedSamples] = useState<Record<string, SampleOutputDTO>>({});
+  const request = useRef<AbortController | null>(null);
+
+  // pide muestras desde "from". Con from = 0 reemplaza la lista; si no, agrega al final.
+  const load = useCallback(async (from: number, count: number) => {
+    request.current?.abort();
+    const controller = new AbortController();
+    request.current = controller;
+    setLoading(true);
+    try {
+      const page = await repo.listPaginated({}, from, count, controller.signal);
+      if (controller.signal.aborted) return;
+      setSamples((prev) => {
+        if (from === 0) return page.items;
+        const known = new Set(prev.map((s) => s.uuid));
+        return [...prev, ...page.items.filter((s) => !known.has(s.uuid))];
+      });
+      setTotal(page.total);
+      setError(null);
+    } catch (e) {
+      if (controller.signal.aborted || isAbort(e)) return;
+      setError(errorText(e));
+    } finally {
+      if (request.current === controller) setLoading(false);
+    }
+  }, []);
 
   useEffect(() => {
-    repo.listPaginated({}, 0, 200).then((p: SamplePage) => setSamples(p.items));
-  }, []);
+    load(0, PAGE_SIZE);
+    return () => request.current?.abort();
+  }, [load]);
+
+  // al llegar una muestra nueva se vuelve a pedir lo que ya estaba cargado
+  const loadedCount = useRef(PAGE_SIZE);
+  loadedCount.current = Math.max(PAGE_SIZE, samples.length);
+  useEffect(() => {
+    return events.subscribe((e) => {
+      if (e.type === "sample_received") load(0, loadedCount.current);
+    });
+  }, [load]);
 
   const grouped = useMemo(() => {
     const m: Record<string, SampleOutputDTO[]> = {};
@@ -40,51 +92,55 @@ export function AnalysisView() {
     return m;
   }, [samples]);
 
-  const selectedSamples = useMemo(
-    () => samples.filter((s) => selected.has(s.uuid)),
-    [samples, selected],
+  const picked: Picked[] = useMemo(
+    () =>
+      [...selection.entries()]
+        .map(([uuid, color]) => ({ sample: pickedSamples[uuid], color }))
+        .filter((x): x is Picked => x.sample !== undefined),
+    [selection, pickedSamples],
   );
 
-  
-  
+  const lockedAnalyzerType = picked[0]?.sample.analyzerType ?? null;
+
   const vizType: VizType = useMemo(() => {
-    if (selectedSamples.length === 0) return "unknown";
-    const type = types[selectedSamples[0].analyzerType];
+    if (!lockedAnalyzerType) return "unknown";
+    const type = types[lockedAnalyzerType];
     return type ? VIZ_BY_VISUALIZATION[type.visualization] : "unknown";
-  }, [selectedSamples, types]);
+  }, [lockedAnalyzerType, types]);
 
-  const lockedAnalyzerType = selectedSamples[0]?.analyzerType ?? null;
+  const full = selection.size >= COLORS.length;
 
-  const toggle = (uuid: string, sample: SampleOutputDTO) => {
-    setSelected((prev) => {
-      const next = new Set(prev);
-      if (next.has(uuid)) {
-        next.delete(uuid);
-      } else {
-        
-        if (lockedAnalyzerType && sample.analyzerType !== lockedAnalyzerType) {
-          return prev;
-        }
-        if (next.size >= COLORS.length) return prev;
-        next.add(uuid);
-      }
-      return next;
-    });
+  const toggle = (sample: SampleOutputDTO) => {
+    // solo se comparan muestras del mismo tipo de equipo
+    if (!selection.has(sample.uuid) && lockedAnalyzerType && sample.analyzerType !== lockedAnalyzerType) return;
+    setPickedSamples((prev) => ({ ...prev, [sample.uuid]: sample }));
+    setSelection((prev) => toggleSelection(prev, sample.uuid, COLORS));
   };
-  const clearSelection = () => setSelected(new Set());
+  const clearSelection = () => {
+    setSelection(new Map());
+    setPickedSamples({});
+  };
 
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 16, height: "100%" }}>
       <header>
         <h1 style={{ margin: 0, fontSize: 22, fontWeight: 600 }}>Análisis</h1>
         <p style={{ margin: "4px 0 0", color: "var(--fg-muted)", fontSize: 12 }}>
-          Compará muestras del mismo tipo de equipo. La visualización se elige
+          Compará hasta {COLORS.length} muestras del mismo tipo de equipo. La visualización se elige
           automáticamente según el tipo (curvas, tendencias, composición).
         </p>
       </header>
 
+      {error && (
+        <ErrorNotice
+          message={`No se pudieron cargar las muestras: ${error}`}
+          onRetry={() => load(0, loadedCount.current)}
+        />
+      )}
+
       <div style={{ display: "grid", gridTemplateColumns: "300px 1fr", gap: 16, flex: 1, minHeight: 0 }}>
         <aside
+          aria-label="Muestras para comparar"
           style={{
             background: "var(--bg-elev-2)",
             border: "1px solid var(--border)",
@@ -97,12 +153,14 @@ export function AnalysisView() {
           }}
         >
           <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-            <span style={{ fontSize: 11, color: "var(--fg-muted)" }}>
-              {selected.size} seleccionada{selected.size === 1 ? "" : "s"}
+            <span style={{ fontSize: 11, color: "var(--fg-muted)" }} aria-live="polite">
+              {selection.size} seleccionada{selection.size === 1 ? "" : "s"}
               {lockedAnalyzerType ? ` · ${lockedAnalyzerType}` : ""}
+              {full ? " · máximo alcanzado" : ""}
             </span>
-            {selected.size > 0 && (
+            {selection.size > 0 && (
               <button
+                type="button"
                 onClick={clearSelection}
                 style={{
                   background: "var(--bg-elev-3)",
@@ -118,9 +176,9 @@ export function AnalysisView() {
             )}
           </div>
 
-          {Object.keys(grouped).length === 0 ? (
+          {samples.length === 0 ? (
             <div style={{ color: "var(--fg-dim)", fontSize: 12, padding: 8 }}>
-              Sin muestras todavía.
+              {loading ? "Cargando…" : error ? "No hay datos para mostrar." : "Sin muestras todavía."}
             </div>
           ) : (
             Object.entries(grouped).map(([type, list]) => (
@@ -128,15 +186,37 @@ export function AnalysisView() {
                 key={type}
                 type={type}
                 samples={list}
-                selected={selected}
+                selection={selection}
                 lockedType={lockedAnalyzerType}
+                full={full}
                 onToggle={toggle}
-                colorOf={(uuid) => {
-                  const idx = Array.from(selected).indexOf(uuid);
-                  return idx >= 0 ? COLORS[idx % COLORS.length] : null;
-                }}
               />
             ))
+          )}
+
+          {samples.length > 0 && (
+            <div style={{ fontSize: 11, color: "var(--fg-muted)", display: "flex", flexDirection: "column", gap: 6 }}>
+              <span>
+                Se muestran las {samples.length} más recientes de {total}.
+              </span>
+              {samples.length < total && (
+                <button
+                  type="button"
+                  disabled={loading}
+                  onClick={() => load(samples.length, PAGE_SIZE)}
+                  style={{
+                    background: "var(--bg-elev-3)",
+                    border: "1px solid var(--border)",
+                    borderRadius: 4,
+                    padding: "4px 8px",
+                    color: "var(--fg)",
+                    fontSize: 11,
+                  }}
+                >
+                  {loading ? "Cargando…" : `Cargar ${Math.min(PAGE_SIZE, total - samples.length)} más`}
+                </button>
+              )}
+            </div>
           )}
         </aside>
 
@@ -149,21 +229,21 @@ export function AnalysisView() {
             overflow: "auto",
           }}
         >
-          {selectedSamples.length === 0 ? (
+          {picked.length === 0 ? (
             <Empty
               text="Seleccioná muestras de la barra izquierda"
               hint="La visualización se adapta al tipo del equipo (curva, tendencia, etc.)"
             />
           ) : vizType === "distillation-overlay" ? (
-            <DistillationOverlay samples={selectedSamples} />
+            <DistillationOverlay picked={picked} />
           ) : vizType === "scalar-trend" ? (
-            <ScalarTrend samples={selectedSamples} type={types[selectedSamples[0].analyzerType]} />
+            <ScalarTrend picked={picked} type={types[picked[0].sample.analyzerType]} />
           ) : vizType === "dual-axis" ? (
-            <DualAxisStub samples={selectedSamples} />
+            <DualAxisStub samples={picked.map((x) => x.sample)} />
           ) : vizType === "composition" ? (
-            <CompositionStub samples={selectedSamples} />
+            <CompositionStub samples={picked.map((x) => x.sample)} />
           ) : (
-            <Empty text={`Tipo desconocido: ${selectedSamples[0].analyzerType}`} />
+            <Empty text={`No hay un plugin que diga cómo mostrar el tipo ${picked[0].sample.analyzerType}`} />
           )}
         </main>
       </div>
@@ -174,19 +254,19 @@ export function AnalysisView() {
 function SamplesGroup({
   type,
   samples,
-  selected,
+  selection,
   lockedType,
+  full,
   onToggle,
-  colorOf,
 }: {
   type: string;
   samples: SampleOutputDTO[];
-  selected: Set<string>;
+  selection: ColorSelection;
   lockedType: string | null;
-  onToggle: (uuid: string, sample: SampleOutputDTO) => void;
-  colorOf: (uuid: string) => string | null;
+  full: boolean;
+  onToggle: (sample: SampleOutputDTO) => void;
 }) {
-  const disabled = lockedType !== null && lockedType !== type;
+  const otherType = lockedType !== null && lockedType !== type;
   return (
     <div>
       <div
@@ -196,34 +276,46 @@ function SamplesGroup({
           textTransform: "uppercase",
           letterSpacing: 0.5,
           marginBottom: 6,
-          opacity: disabled ? 0.4 : 1,
+          opacity: otherType ? 0.6 : 1,
         }}
       >
         {type} · {samples.length}
       </div>
       <ul style={{ listStyle: "none", padding: 0, margin: 0, display: "flex", flexDirection: "column", gap: 4 }}>
         {samples.map((s) => {
-          const isSelected = selected.has(s.uuid);
-          const color = colorOf(s.uuid);
+          const color = selection.get(s.uuid) ?? null;
+          const isSelected = color !== null;
+          // no se puede elegir: es de otro tipo, o ya se llegó al máximo
+          const disabled = !isSelected && (otherType || full);
           return (
-            <li
-              key={s.uuid}
-              onClick={() => !disabled && onToggle(s.uuid, s)}
-              style={{
-                padding: "6px 8px",
-                background: isSelected ? "var(--bg-elev-3)" : "transparent",
-                borderLeft: `3px solid ${color ?? "transparent"}`,
-                borderRadius: 4,
-                cursor: disabled ? "not-allowed" : "pointer",
-                opacity: disabled ? 0.4 : 1,
-                fontSize: 12,
-                fontFamily: "ui-monospace, SF Mono, Consolas, monospace",
-              }}
-            >
-              <div style={{ color: "var(--fg)" }}>{s.sampleIdentifier}</div>
-              <div style={{ fontSize: 10, color: "var(--fg-muted)" }}>
-                {s.serial} · {new Date(s.startAt ?? s.receivedAt).toLocaleDateString("es-AR")}
-              </div>
+            <li key={s.uuid}>
+              <button
+                type="button"
+                className="pac-row-button"
+                aria-pressed={isSelected}
+                disabled={disabled}
+                title={
+                  disabled
+                    ? otherType
+                      ? `Solo se comparan muestras del mismo tipo (${lockedType})`
+                      : "Ya se eligió el máximo de muestras"
+                    : undefined
+                }
+                onClick={() => onToggle(s)}
+                style={{
+                  padding: "6px 8px",
+                  background: isSelected ? "var(--bg-elev-3)" : "transparent",
+                  borderLeft: `3px solid ${color ?? "transparent"}`,
+                  borderRadius: 4,
+                  fontSize: 12,
+                  fontFamily: "ui-monospace, SF Mono, Consolas, monospace",
+                }}
+              >
+                <div style={{ color: "var(--fg)" }}>{s.sampleIdentifier}</div>
+                <div style={{ fontSize: 10, color: "var(--fg-muted)" }}>
+                  {s.serial} · {new Date(s.startAt ?? s.receivedAt).toLocaleDateString("es-AR")}
+                </div>
+              </button>
             </li>
           );
         })}
@@ -232,13 +324,14 @@ function SamplesGroup({
   );
 }
 
-function DistillationOverlay({ samples }: { samples: SampleOutputDTO[] }) {
+function DistillationOverlay({ picked }: { picked: Picked[] }) {
   const W = 720, H = 420, padL = 50, padR = 20, padT = 16, padB = 32;
 
-  const lines = samples.map((s, i) => ({
-    sample: s,
-    color: COLORS[i % COLORS.length],
-    points: buildCurvePoints(s),
+  // el color de cada curva es el mismo que tiene la muestra en la lista
+  const lines = picked.map((x) => ({
+    sample: x.sample,
+    color: x.color,
+    points: buildCurvePoints(x.sample),
   }));
 
   const allTemps = lines.flatMap((l) => l.points.map((p) => p.temperatureC));
@@ -251,10 +344,15 @@ function DistillationOverlay({ samples }: { samples: SampleOutputDTO[] }) {
   return (
     <div>
       <h3 style={{ margin: "0 0 12px", fontSize: 13 }}>
-        Curvas de destilación · {samples.length} muestras
+        Curvas de destilación · {picked.length} muestra{picked.length === 1 ? "" : "s"}
       </h3>
-      <svg width={W} height={H} style={{ background: chartBackground, borderRadius: 6 }}>
-        {}
+      <svg
+        width={W}
+        height={H}
+        style={{ background: chartBackground, borderRadius: 6 }}
+        role="img"
+        aria-label={`Curvas de destilación de ${picked.length} muestras. Los valores están en la lista de abajo.`}
+      >
         {[0, 25, 50, 75, 100].map((p) => (
           <line key={`vx-${p}`} x1={sx(p)} y1={padT} x2={sx(p)} y2={H - padB} stroke="var(--border)" strokeWidth="0.5" />
         ))}
@@ -274,7 +372,6 @@ function DistillationOverlay({ samples }: { samples: SampleOutputDTO[] }) {
             {p}%
           </text>
         ))}
-        {}
         {lines.map((l) => (
           <g key={l.sample.uuid}>
             <path
@@ -299,17 +396,18 @@ function DistillationOverlay({ samples }: { samples: SampleOutputDTO[] }) {
   );
 }
 
-function ScalarTrend({ samples, type }: { samples: SampleOutputDTO[]; type: InstrumentTypeOutputDTO | undefined }) {
+function ScalarTrend({ picked, type }: { picked: Picked[]; type: InstrumentTypeOutputDTO | undefined }) {
+  const samples = picked.map((x) => x.sample);
   // qué campo es el resultado, con qué etiqueta y en qué unidad, lo dice el backend
   if (!type || type.primaryKeys.length === 0) {
     return <Empty text={`El plugin de ${samples[0].analyzerType} no declara cuál es su resultado principal`} />;
   }
   const meta = { label: type.primaryLabel, unit: type.primaryUnit };
 
-  const values = samples
-    .map((s) => {
+  const values = picked
+    .map(({ sample: s, color }) => {
       const v = primaryValue(s, type)?.value ?? NaN;
-      return { sample: s, x: new Date(s.startAt ?? s.receivedAt).getTime(), y: v };
+      return { sample: s, color, x: new Date(s.startAt ?? s.receivedAt).getTime(), y: v };
     })
     .filter((p) => Number.isFinite(p.y))
     .sort((a, b) => a.x - b.x);
@@ -333,7 +431,13 @@ function ScalarTrend({ samples, type }: { samples: SampleOutputDTO[]; type: Inst
       <h3 style={{ margin: "0 0 12px", fontSize: 13 }}>
         Tendencia de {meta.label} ({meta.unit}) · {values.length} puntos
       </h3>
-      <svg width={W} height={H} style={{ background: chartBackground, borderRadius: 6 }}>
+      <svg
+        width={W}
+        height={H}
+        style={{ background: chartBackground, borderRadius: 6 }}
+        role="img"
+        aria-label={`Tendencia de ${meta.label} en ${values.length} muestras. Los valores están en la tabla de abajo.`}
+      >
         {[0, 0.25, 0.5, 0.75, 1].map((f) => {
           const y = minY + f * yRange;
           return (
@@ -354,21 +458,44 @@ function ScalarTrend({ samples, type }: { samples: SampleOutputDTO[]; type: Inst
           strokeWidth="1.5"
         />
         {values.map((p, i) => (
-          <circle key={i} cx={sx(p.x)} cy={sy(p.y)} r="2.5" fill={COLORS[i % COLORS.length]} />
+          <circle key={i} cx={sx(p.x)} cy={sy(p.y)} r="3" fill={p.color} />
         ))}
       </svg>
+      <TrendTable rows={values} valueLabel={`${meta.label} (${meta.unit})`} />
+    </div>
+  );
+}
+
+interface TrendRow {
+  sample: SampleOutputDTO;
+  color: string;
+  x: number;
+  y: number;
+}
+
+function TrendTable({ rows, valueLabel }: { rows: TrendRow[]; valueLabel: string }) {
+  const { sorted, sort, toggle } = useSortedRows(rows, {
+    sample: (r) => r.sample.sampleIdentifier,
+    date: (r) => r.x,
+    value: (r) => r.y,
+  });
+  return (
+    <div>
       <table style={{ marginTop: 12, fontSize: 11, borderCollapse: "collapse" }}>
         <thead>
           <tr>
-            <th style={thStyle}>Muestra</th>
-            <th style={thStyle}>Fecha</th>
-            <th style={thStyle}>{meta.label} ({meta.unit})</th>
+            <SortHeader label="Muestra" sortKey="sample" sort={sort} onSort={toggle} style={thStyle} />
+            <SortHeader label="Fecha" sortKey="date" sort={sort} onSort={toggle} style={thStyle} />
+            <SortHeader label={valueLabel} sortKey="value" sort={sort} onSort={toggle} style={thStyle} />
           </tr>
         </thead>
         <tbody>
-          {values.map((p) => (
+          {sorted.map((p) => (
             <tr key={p.sample.uuid}>
-              <td style={tdStyle}>{p.sample.sampleIdentifier}</td>
+              <td style={tdStyle}>
+                <span aria-hidden="true" style={{ color: p.color, marginRight: 6 }}>●</span>
+                {p.sample.sampleIdentifier}
+              </td>
               <td style={tdStyle}>{new Date(p.x).toLocaleString("es-AR")}</td>
               <td style={{ ...tdStyle, fontFamily: "ui-monospace, monospace" }}>{p.y.toFixed(2)}</td>
             </tr>
@@ -382,15 +509,27 @@ function ScalarTrend({ samples, type }: { samples: SampleOutputDTO[]; type: Inst
 function DualAxisStub({ samples }: { samples: SampleOutputDTO[] }) {
   return (
     <Empty
-      text={`Doble eje (viscosidad + densidad) — pendiente`}
-      hint={`Cuando lleguen muestras reales del OptiMVD vamos a graficar Dynamic Viscosity (cP) en un eje y Density (g/cm³) en el otro. Tenés ${samples.length} muestra${samples.length === 1 ? "" : "s"} para visualizar.`}
+      text="Todavía no hay gráfico para este tipo de equipo"
+      hint={`Elegiste ${samples.length} muestra${samples.length === 1 ? "" : "s"}. Los valores de cada una se ven en el detalle, en la pantalla Muestras.`}
     />
   );
 }
 
+const COMPOSITION_FIELDS = ["Benzene", "Saturates", "Olefins", "MonoAromatics", "DiAromatics", "PolycyclicAromatics", "TotalAromatics"];
+
+// el valor de un campo como número si lo es, para que la columna ordene por valor
+function numericOrText(text: string | undefined): number | string | null {
+  if (text === undefined || text === "") return null;
+  const n = Number(text.replace(",", "."));
+  return Number.isFinite(n) ? n : text;
+}
+
 function CompositionStub({ samples }: { samples: SampleOutputDTO[] }) {
-  
-  const fields = ["Benzene", "Saturates", "Olefins", "MonoAromatics", "DiAromatics", "PolycyclicAromatics", "TotalAromatics"];
+  const fields = COMPOSITION_FIELDS;
+  const { sorted, sort, toggle } = useSortedRows(samples, {
+    sample: (s) => s.sampleIdentifier,
+    ...Object.fromEntries(fields.map((f) => [f, (s: SampleOutputDTO) => numericOrText(s.extra[f])])),
+  });
   return (
     <div>
       <h3 style={{ margin: "0 0 12px", fontSize: 13 }}>
@@ -399,16 +538,14 @@ function CompositionStub({ samples }: { samples: SampleOutputDTO[] }) {
       <table style={{ width: "100%", fontSize: 12, borderCollapse: "collapse" }}>
         <thead>
           <tr>
-            <th style={thStyle}>Muestra</th>
+            <SortHeader label="Muestra" sortKey="sample" sort={sort} onSort={toggle} style={thStyle} />
             {fields.map((f) => (
-              <th key={f} style={thStyle}>
-                {f}
-              </th>
+              <SortHeader key={f} label={f} sortKey={f} sort={sort} onSort={toggle} style={thStyle} />
             ))}
           </tr>
         </thead>
         <tbody>
-          {samples.map((s) => (
+          {sorted.map((s) => (
             <tr key={s.uuid}>
               <td style={tdStyle}>{s.sampleIdentifier}</td>
               {fields.map((f) => (
@@ -420,9 +557,6 @@ function CompositionStub({ samples }: { samples: SampleOutputDTO[] }) {
           ))}
         </tbody>
       </table>
-      <p style={{ marginTop: 12, fontSize: 11, color: "var(--fg-muted)" }}>
-        Cuando lleguen muestras reales del OptiFuel agregamos barras apiladas + radar chart.
-      </p>
     </div>
   );
 }

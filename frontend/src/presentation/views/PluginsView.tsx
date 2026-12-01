@@ -1,63 +1,45 @@
 
 
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { plugins as pluginRepo } from "@/adapters/ui/services";
+import { errorText, useLoad } from "@/adapters/ui/useLoad";
 import type { PluginOutputDTO } from "@/domain/outputDTO/PluginOutputDTO";
+import { ErrorNotice } from "@/presentation/components/common/Feedback";
 
 export function PluginsView() {
-  const [plugins, setPlugins] = useState<PluginOutputDTO[]>([]);
-  const [loading, setLoading] = useState(true);
+  const { data, error: loadError, loading, reload } = useLoad(() => pluginRepo.listAll(), []);
+  const plugins: PluginOutputDTO[] = data ?? [];
   const [busy, setBusy] = useState<string | null>(null);
-
-  const refresh = async () => {
-    const list = await pluginRepo.listAll();
-    setPlugins(list);
-  };
-
-  useEffect(() => {
-    refresh().finally(() => setLoading(false));
-  }, []);
+  const [error, setError] = useState<string | null>(null);
 
   const toggle = async (id: string, enabled: boolean) => {
     setBusy(id);
+    setError(null);
     try {
       await pluginRepo.setEnabled(id, enabled);
-      await refresh();
+    } catch (e) {
+      setError(`No se pudo ${enabled ? "habilitar" : "deshabilitar"} el plugin: ${errorText(e)}`);
     } finally {
       setBusy(null);
+      reload();
     }
   };
 
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
-      <header style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline" }}>
-        <div>
-          <h1 style={{ margin: 0, fontSize: 22, fontWeight: 600 }}>Plugins</h1>
-          <p style={{ margin: "4px 0 0", color: "var(--fg-muted)", fontSize: 12 }}>
-            Cada modelo de equipo tiene su propio plugin que sabe interpretar su payload.
-            Deshabilitá un plugin si querés que sus payloads vayan a <code>_unknown/</code>{" "}
-            en lugar de procesarse.
-          </p>
-        </div>
-        <button
-          disabled
-          title="Disponible en Fase F (carga de plugins externos WASM)"
-          style={{
-            background: "var(--bg-elev-3)",
-            border: "1px solid var(--border)",
-            borderRadius: "var(--radius-sm)",
-            padding: "6px 12px",
-            color: "var(--fg-dim)",
-            fontSize: 12,
-            cursor: "not-allowed",
-          }}
-        >
-          + Subir plugin externo (.wasm)
-        </button>
+      <header>
+        <h1 style={{ margin: 0, fontSize: 22, fontWeight: 600 }}>Plugins</h1>
+        <p style={{ margin: "4px 0 0", color: "var(--fg-muted)", fontSize: 12 }}>
+          Cada modelo de equipo tiene su propio plugin, que sabe interpretar sus mensajes. Con un plugin
+          deshabilitado, los mensajes de ese modelo se guardan como recibidos pero no se interpretan.
+        </p>
       </header>
 
-      {loading ? (
-        <div style={{ color: "var(--fg-muted)", fontSize: 12 }}>Cargando…</div>
+      {loadError && <ErrorNotice message={`No se pudo cargar la lista de plugins: ${loadError}`} onRetry={reload} />}
+      {error && <ErrorNotice message={error} onDismiss={() => setError(null)} />}
+
+      {data === null ? (
+        <div style={{ color: "var(--fg-muted)", fontSize: 12 }}>{loading ? "Cargando…" : "No hay datos para mostrar."}</div>
       ) : (
         <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(280px, 1fr))", gap: 12 }}>
           {plugins.map((p) => (
@@ -145,7 +127,10 @@ function PluginCard({
             cursor: busy ? "wait" : "pointer",
             opacity: busy ? 0.6 : 1,
           }}
-          aria-label={plugin.enabled ? "Deshabilitar plugin" : "Habilitar plugin"}
+          type="button"
+          role="switch"
+          aria-checked={plugin.enabled}
+          aria-label={`Plugin ${plugin.displayName} habilitado`}
         >
           {busy ? "..." : plugin.enabled ? "Deshabilitar" : "Habilitar"}
         </button>

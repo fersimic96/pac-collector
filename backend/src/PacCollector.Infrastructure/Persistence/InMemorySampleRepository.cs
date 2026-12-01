@@ -66,9 +66,22 @@ public sealed class InMemorySampleRepository : ISampleRepository
         uint limit,
         CancellationToken ct = default)
     {
-        var ordered = _byUuid.Values
-            .Where(s => Matches(s, filters))
-            .OrderByDescending(s => s.ReceivedAt)
+        Func<Sample, string?> key = filters.SortBy switch
+        {
+            SampleSort.Serial => s => s.Serial.AsString,
+            SampleSort.AnalyzerType => s => s.AnalyzerType,
+            SampleSort.SampleIdentifier => s => s.SampleIdentifier,
+            SampleSort.Operator => s => s.Operator,
+            SampleSort.Program => s => s.Program,
+            _ => _ => null,
+        };
+        var matching = _byUuid.Values.Where(s => Matches(s, filters));
+        var sorted = filters.SortBy == SampleSort.ReceivedAt
+            ? (filters.Descending ? matching.OrderByDescending(s => s.ReceivedAt) : matching.OrderBy(s => s.ReceivedAt))
+            : (filters.Descending
+                ? matching.OrderByDescending(key, StringComparer.OrdinalIgnoreCase)
+                : matching.OrderBy(key, StringComparer.OrdinalIgnoreCase)).ThenByDescending(s => s.ReceivedAt);
+        var ordered = sorted
             .Skip((int)offset)
             .Take((int)limit)
             .ToList();
@@ -89,11 +102,17 @@ public sealed class InMemorySampleRepository : ISampleRepository
 
     private static bool Matches(Sample s, SampleQueryFilters f)
     {
-        if (f.Serial is not null && s.Serial.AsString != f.Serial) return false;
-        if (f.Program is not null && s.Program != f.Program) return false;
-        if (f.Operator is not null && s.Operator != f.Operator) return false;
+        if (!Contains(s.Serial.AsString, f.Serial)) return false;
+        if (!Contains(s.Program, f.Program)) return false;
+        if (!Contains(s.Operator, f.Operator)) return false;
+        if (!string.IsNullOrEmpty(f.AnalyzerType) && s.AnalyzerType != f.AnalyzerType) return false;
         if (f.From is { } from && s.ReceivedAt < from) return false;
         if (f.To is { } to && s.ReceivedAt > to) return false;
         return true;
     }
+
+    // "contiene", sin distinguir mayusculas; sin texto buscado, todo coincide
+    private static bool Contains(string? value, string? wanted)
+        => string.IsNullOrWhiteSpace(wanted)
+           || (value is not null && value.Contains(wanted.Trim(), StringComparison.OrdinalIgnoreCase));
 }

@@ -80,7 +80,7 @@ public sealed class SqliteSampleRepository : ISampleRepository
         await using var conn = _db.Connect();
         await using var cmd = conn.CreateCommand();
         var where = BuildWhere(filters, cmd);
-        cmd.CommandText = $"SELECT payload FROM samples {where} ORDER BY received_at DESC, uuid LIMIT $limit OFFSET $offset;";
+        cmd.CommandText = $"SELECT payload FROM samples {where} ORDER BY {OrderBy(filters)} LIMIT $limit OFFSET $offset;";
         cmd.Parameters.AddWithValue("$limit", (long)limit);
         cmd.Parameters.AddWithValue("$offset", (long)offset);
         return await ReadSamplesAsync(cmd, ct);
@@ -154,12 +154,41 @@ public sealed class SqliteSampleRepository : ISampleRepository
     private static string BuildWhere(SampleQueryFilters f, SqliteCommand cmd)
     {
         var parts = new List<string>();
-        if (f.Serial is not null) { parts.Add("serial = $fSerial"); cmd.Parameters.AddWithValue("$fSerial", f.Serial); }
-        if (f.Program is not null) { parts.Add("program = $fProgram"); cmd.Parameters.AddWithValue("$fProgram", f.Program); }
-        if (f.Operator is not null) { parts.Add("operator = $fOperator"); cmd.Parameters.AddWithValue("$fOperator", f.Operator); }
+        // "contiene", sin distinguir mayusculas: antes habia que escribir el valor exacto
+        Contains("serial", "$fSerial", f.Serial);
+        Contains("program", "$fProgram", f.Program);
+        Contains("operator", "$fOperator", f.Operator);
+        if (!string.IsNullOrEmpty(f.AnalyzerType)) { parts.Add("analyzer_type = $fType"); cmd.Parameters.AddWithValue("$fType", f.AnalyzerType); }
         if (f.From is { } from) { parts.Add("received_at >= $fFrom"); cmd.Parameters.AddWithValue("$fFrom", SqliteDatabase.ToMs(from)); }
         if (f.To is { } to) { parts.Add("received_at <= $fTo"); cmd.Parameters.AddWithValue("$fTo", SqliteDatabase.ToMs(to)); }
         return parts.Count == 0 ? "" : "WHERE " + string.Join(" AND ", parts);
+
+        void Contains(string column, string name, string? text)
+        {
+            if (string.IsNullOrWhiteSpace(text)) return;
+            // % y _ son comodines de LIKE: se escapan para buscarlos como texto
+            var escaped = text.Trim().Replace("\\", "\\\\").Replace("%", "\\%").Replace("_", "\\_");
+            parts.Add($"{column} LIKE {name} ESCAPE '\\'");
+            cmd.Parameters.AddWithValue(name, $"%{escaped}%");
+        }
+    }
+
+    // la columna sale de una lista fija, nunca de un texto que mande el cliente
+    private static string OrderBy(SampleQueryFilters f)
+    {
+        var dir = f.Descending ? "DESC" : "ASC";
+        var column = f.SortBy switch
+        {
+            SampleSort.Serial => "serial",
+            SampleSort.AnalyzerType => "analyzer_type",
+            SampleSort.SampleIdentifier => "sample_identifier",
+            SampleSort.Operator => "operator",
+            SampleSort.Program => "program",
+            _ => null,
+        };
+        return column is null
+            ? $"received_at {dir}, uuid"
+            : $"{column} COLLATE NOCASE {dir}, received_at DESC, uuid";
     }
 
     private static async Task<IReadOnlyList<Sample>> ReadSamplesAsync(SqliteCommand cmd, CancellationToken ct)
