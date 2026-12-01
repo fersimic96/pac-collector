@@ -227,13 +227,20 @@ PAC Collector los convierte en `null` y descarta esos puntos de la curva.
 
 | Componente | Archivo |
 |---|---|
-| Modelos y parser | `src/PacCollector.Infrastructure/Plugins/OptiDist/OptiDistModels.cs` y `OptiDistProtocol.cs` |
-| Cliente TCP | `src/PacCollector.Infrastructure/Plugins/OptiDist/OptiDistClient.cs` |
-| Loop de polling | `src/PacCollector.Infrastructure/Plugins/OptiDist/OptiDistPoller.cs` |
-| Arranque/parada | `src/PacCollector.Infrastructure/Plugins/OptiDist/OptiDistManager.cs` |
-| Configuración | `src/PacCollector.Infrastructure/Config/OptiDistSettings.cs` |
-| API | `src/PacCollector.Api/Endpoints/OptiDistEndpoints.cs` |
+| Modelos y lectura de los XML del OptiDist | `src/PacCollector.Infrastructure/Network/Poll/OptiDistModels.cs` y `OptiDistProtocol.cs` |
+| Lo propio del OptiDist para el conector (etiqueta, pedidos, serie, aviso de resultado) | `src/PacCollector.Infrastructure/Network/Poll/OptiDistPollProtocol.cs` |
+| Contrato de un protocolo de consulta y lista de los que trae el programa | `src/PacCollector.Infrastructure/Network/Poll/IPollProtocol.cs` |
+| Cliente TCP, para cualquier equipo | `src/PacCollector.Infrastructure/Network/Poll/XmlPollClient.cs` |
+| Conector y bucle de consulta, para cualquier equipo | `src/PacCollector.Infrastructure/Network/Poll/PollConnector.cs` (`PollConnector` y `DevicePoller`) |
+| Del resultado a la muestra | `src/PacCollector.Infrastructure/Network/Poll/OptiDistResultInterpreter.cs` |
+| Arranque y parada | `POST /api/poll-listener/start` y `/stop`; opción `general.pollEnabled` |
+| Equipos a consultar | El catálogo: equipos con conexión "Consulta" (`PUT /api/instruments/{serie}`) |
 | Simulador | `src/PacCollector.MockDevice/OptiDistCommand.cs` |
+
+Para sumar otro equipo que hable este mismo protocolo con otra etiqueta se escribe
+una clase como `OptiDistPollProtocol` y se la agrega a `PollProtocols.Builtin`. El
+conector no se toca. Un protocolo que traiga un pedido que no sea `Get PollStatus`
+o `Get Result` se rechaza al arrancar.
 
 ### Configuración
 

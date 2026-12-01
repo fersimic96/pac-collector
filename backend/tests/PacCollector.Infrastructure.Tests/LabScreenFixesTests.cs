@@ -281,7 +281,8 @@ public class LabScreenFixesTests
         closed.Stop();
 
         var lines = new List<(string Text, NetLogLevel Level)>();
-        var poller = new OptiDistPoller(
+        var poller = new DevicePoller(
+            new OptiDistPollProtocol(),
             new PollDevice("15003", "127.0.0.1", port, ReadResults: false, IntervalMs: 200),
             connectTimeoutMs: 500, receiveTimeoutMs: 500, reconnectDelayMs: 200,
             onResult: (_, _, _) => Task.FromResult(true),
