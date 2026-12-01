@@ -28,6 +28,32 @@ public class PclStripperTests
     }
 
     [Fact]
+    public void Strip_DropsTheGraphicsBlock_AsItComesInARealReport()
+    {
+        // en los informes reales la marca viene con su byte ESC adelante: es la orden de
+        // pasar a modo grafico. Con ese byte, antes el bloque no se cortaba.
+        var pcl = "Freeze point: -92.1\n\u001B%1BIN;SP1;PW.4;PU1002,500;PD1002,3500;";
+        var cleaned = PclStripper.Strip(pcl);
+        cleaned.Should().Be("Freeze point: -92.1\n");
+    }
+
+    [Theory]
+    [InlineData("opticpp_print_8035.bin")]
+    [InlineData("optifzp_print_8076.bin")]
+    [InlineData("optipmd_print_1216.bin")]
+    public void Strip_OnTheRealReports_LeavesNoDrawingCommands(string fixture)
+    {
+        var raw = System.Text.Encoding.Latin1.GetString(
+            File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory, "Fixtures", fixture)));
+        raw.Should().Contain("\u001B%1BIN;", "el informe real trae el bloque gráfico");
+
+        var cleaned = PclStripper.Strip(raw);
+
+        cleaned.Should().NotContain("IN;SP1;", "el dibujo no es texto del informe");
+        cleaned.Length.Should().BeLessThan(3000, "el texto del informe son unos pocos renglones; el resto era dibujo");
+    }
+
+    [Fact]
     public void Strip_TwoCharEscape_RemovedCorrectly()
     {
         // ESC + un solo char final (E = reset printer)

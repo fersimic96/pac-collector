@@ -65,15 +65,16 @@ public static class HotfolderTemplateLoader
             try { raw = File.ReadAllText(path); }
             catch (Exception e) when (e is IOException or UnauthorizedAccessException)
             {
-                Console.Error.WriteLine($"[hotfolder-template-loader] skipping {path}: read error ({e.Message})");
+                LoadWarnings.Report($"[plantillas] se saltea {path}: no se pudo leer ({e.Message})");
                 continue;
             }
 
             HotfolderTemplate? tpl;
             try { tpl = Parse(raw, source: path); }
-            catch (ConfigInvalidException e)
+            // cualquier falla de una plantilla agregada por el usuario la saltea, sea del tipo que sea
+            catch (Exception e) when (e is not OutOfMemoryException)
             {
-                Console.Error.WriteLine($"[hotfolder-template-loader] skipping {path}: {e.Message}");
+                LoadWarnings.Report($"[plantillas] se saltea {path}: {e.Message}");
                 continue;
             }
             if (tpl is not null) yield return tpl;

@@ -30,7 +30,7 @@ public sealed class ConfigurablePrintPlugin : IPrintInterpreter
         _spec = spec;
         _headerRegex = string.IsNullOrEmpty(spec.HeaderRegexOverride)
             ? PrintRegex.BuildHeaderRegex(spec.HeaderMarker)
-            : new Regex(spec.HeaderRegexOverride, RegexOptions.Compiled);
+            : new Regex(spec.HeaderRegexOverride, RegexOptions.Compiled, SpecRegex.Timeout);
 
         var fields = new Dictionary<string, FieldMeta>(StringComparer.Ordinal);
         foreach (var f in CommonPrintFields)
@@ -65,7 +65,7 @@ public sealed class ConfigurablePrintPlugin : IPrintInterpreter
         var rawText = MessageText.Decode(raw.Span);
         var cleaned = PclStripper.Strip(rawText);
 
-        var headerMatch = _headerRegex.Match(cleaned);
+        var headerMatch = SpecRegex.Match(_headerRegex, cleaned);
         if (!headerMatch.Success)
             throw new MalformedMessageException(
                 $"{_spec.HeaderMarker} header not found in print payload");
@@ -361,10 +361,8 @@ public sealed class ConfigurablePrintPlugin : IPrintInterpreter
     {
         // solo espacios y tabulaciones alrededor del valor: un campo vacio no captura la linea siguiente
         var pat = $@"(?m)^[ \t]*{Regex.Escape(label)}[ \t]*:[ \t]*([^\r\n]+?)[ \t\r]*$";
-        Regex re;
-        try { re = new Regex(pat); }
-        catch (ArgumentException) { return null; }
-        var m = re.Match(text);
+        if (SpecRegex.Get(pat) is not { } re) return null;
+        var m = SpecRegex.Match(re, text);
         if (!m.Success) return null;
         return TwoColumnFieldCollector.CleanValue(m.Groups[1].Value);
     }

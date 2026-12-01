@@ -22,6 +22,16 @@ internal sealed class UnknownPayloadWriter
     // cuantos mensajes se conservan por grupo; 0 = sin limite
     private readonly Func<int> _keep;
 
+    // cuantas carpetas de tipos distintos puede haber, y a donde va lo que llega despues
+    public const int MaxTypeFolders = 50;
+    public const string OverflowFolder = "_otros";
+
+    private int FolderCount()
+    {
+        try { return Directory.Exists(_unknownRoot) ? Directory.GetDirectories(_unknownRoot).Length : 0; }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return 0; }
+    }
+
     public UnknownPayloadWriter(string unknownRoot, Func<int>? keep = null)
     {
         _unknownRoot = unknownRoot;
@@ -44,6 +54,10 @@ internal sealed class UnknownPayloadWriter
             bucket = LooksLikeJson(raw.Span) ? "_untyped" : "_invalid";
 
         var unknownRoot = Path.Combine(_unknownRoot, bucket);
+        // El tipo lo escribe quien manda el mensaje: sin tope, cada texto distinto creaba una
+        // carpeta nueva. Pasado el tope, los tipos nuevos van todos a una misma carpeta.
+        if (!Directory.Exists(unknownRoot) && FolderCount() >= MaxTypeFolders)
+            unknownRoot = Path.Combine(_unknownRoot, OverflowFolder);
         Directory.CreateDirectory(unknownRoot);
 
         var ts = receivedAt.ToString("yyyyMMdd_HHmmss_fff", Inv);

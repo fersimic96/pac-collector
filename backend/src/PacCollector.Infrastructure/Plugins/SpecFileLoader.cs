@@ -47,9 +47,12 @@ public static class SpecFileLoader
                 {
                     if (parse(File.ReadAllText(path), path) is { } spec) specs[idOf(spec)] = spec;
                 }
-                catch (Exception e) when (e is IOException or UnauthorizedAccessException or ConfigInvalidException)
+                // Cualquier falla de un archivo agregado por el usuario lo saltea, sea del tipo
+                // que sea (un campo en null daba otro tipo de error, que llegaba hasta el
+                // arranque y dejaba sin funcionar a todos los equipos).
+                catch (Exception e) when (e is not OutOfMemoryException)
                 {
-                    Console.Error.WriteLine($"[{tag}] se saltea {path}: {e.Message}");
+                    LoadWarnings.Report($"[{tag}] se saltea {path}: {e.Message}");
                 }
             }
         }

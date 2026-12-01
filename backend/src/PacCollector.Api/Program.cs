@@ -76,6 +76,10 @@ Log.Logger = new LoggerConfiguration()                          // [SERILOG] arr
         outputTemplate: "{Timestamp:yyyy-MM-dd HH:mm:ss.fff zzz} [{Level:u3}] {Message:lj}{NewLine}{Exception}")
     .CreateLogger();                                            // [SERILOG] finaliza la config
 
+// Los avisos de lo que se carga al arrancar (una ficha de plugin o una plantilla que se
+// saltea por estar mal escrita) van al registro: antes iban a la consola y nadie los veia.
+PacCollector.Infrastructure.LoadWarnings.Sink = message => Log.Warning("{Aviso}", message);
+
 // ─── HANDLERS GLOBALES DE EXCEPCIONES ────────────────────────────────────────
 // Estos dos handlers capturan excepciones que se escapan de cualquier lado del
 // código y no fueron atrapadas por un try/catch. Sin esto, la app se muere

@@ -62,7 +62,7 @@ internal sealed class HotFolderExporter
             }
             else
             {
-                Console.Error.WriteLine($"[hotfolder] template '{templateName}' not found, falling back to enum HotFolderFormat");
+                LoadWarnings.Report($"[plantillas] no existe la plantilla '{templateName}': se usa el formato elegido para el equipo");
             }
         }
 
@@ -101,8 +101,12 @@ internal sealed class HotFolderExporter
     // agrega un numero.
     internal static string SafeTarget(string dir, string filename, string body)
     {
-        var name = SafeFilename.Sanitize(Path.GetFileName(filename.Replace('\\', '/'))).AsString;
-        if (name.Length == 0 || name is "." or "..")
+        // Una plantilla cuyo nombre queda vacio, "." o ".." esta mal armada: se rechaza con
+        // el motivo en lugar de escribir un archivo con un nombre inventado. Se mira antes de
+        // limpiar, porque la limpieza convierte esos nombres en "_".
+        var asked = Path.GetFileName(filename.Replace('\\', '/')).Trim();
+        var name = SafeFilename.Sanitize(asked).AsString;
+        if (name.Length == 0 || asked.Trim('.').Length == 0)
             throw new ConfigInvalidException("hot_folder_template", $"nombre de archivo invalido: '{filename}'");
 
         var root = Path.GetFullPath(dir);
