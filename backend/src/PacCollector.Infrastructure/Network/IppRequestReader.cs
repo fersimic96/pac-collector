@@ -20,9 +20,21 @@ internal sealed record IppRequest(
     public const ushort PrintJob = 0x0002;
     public const ushort SendDocument = 0x0006;
 
-    // true si es un trabajo de impresion. Las demas operaciones (preguntar por el
-    // estado de la impresora, validar un trabajo) no traen ningun informe.
-    public bool CarriesDocument => OperationId is PrintJob or SendDocument;
+    // Operaciones IPP que son CONSULTAS o gestion: no traen ningun informe.
+    //   0x0004 validar un trabajo     0x0005 crear un trabajo (sin documento)
+    //   0x0008 cancelar un trabajo    0x0009 datos de un trabajo
+    //   0x000A lista de trabajos      0x000B datos de la impresora
+    private static readonly HashSet<ushort> QueryOperations = new() { 0x0004, 0x0005, 0x0008, 0x0009, 0x000A, 0x000B };
+
+    // true si el cuerpo empieza como un pedido IPP (version 1.x o 2.x)
+    private bool LooksLikeIpp => Body.Length >= 8 && Body[0] is 1 or 2 && Body[1] <= 2;
+
+    // false SOLO si es, sin duda, una consulta: un pedido IPP bien formado cuya operacion
+    // esta en la lista de arriba. Todo lo demas se trata como un informe y se guarda: un
+    // trabajo de impresion, una operacion que no se conoce, o un cuerpo que no es IPP
+    // (hay equipos y herramientas que mandan el informe directamente como cuerpo del
+    // pedido). Ante la duda no se descarta nada.
+    public bool CarriesDocument => Body.Length > 0 && !(LooksLikeIpp && QueryOperations.Contains(OperationId));
 }
 
 // Lee un pedido IPP, que viaja dentro de un pedido HTTP. Entiende las dos formas

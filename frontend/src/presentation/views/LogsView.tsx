@@ -134,8 +134,6 @@ function formatLine(e: AppEvent): LogLine | null {
         level: "ok",
         text: `equipo nuevo: ${e.data.serial} (${e.data.analyzerType}) ${e.data.ip ?? ""}`,
       };
-    case "instrument_touched":
-      return null; 
     case "sample_received":
       return {
         ts,
@@ -166,8 +164,6 @@ function formatLine(e: AppEvent): LogLine | null {
         level: "error",
         text: `persistencia falló (${e.data.stage}): ${e.data.reason}${e.data.serial ? ` — SN ${e.data.serial}` : ""}`,
       };
-    case "server_error":
-      return { ts, level: "error", text: `server: ${e.data.message}` };
   }
 }
 

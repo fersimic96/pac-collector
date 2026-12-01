@@ -31,7 +31,14 @@ const string DefaultApiUrl = "http://127.0.0.1:5174";
 // └─ DefaultApiUrl [NUESTRO] nombre de variable. La URL donde escucha la Api.
 //    127.0.0.1 = esta misma PC (loopback). Puerto 5174.
 
-const string ServiceName = "PacCollector";
+const string DefaultServiceName = "PacCollector";
+// nombre del servicio de Windows y cuanto se espera a que la API responda: valores de
+// fabrica, que se pueden cambiar con variables de entorno sin recompilar
+var serviceName = Environment.GetEnvironmentVariable("PAC_COLLECTOR_SERVICE_NAME") is { Length: > 0 } customName
+    ? customName : DefaultServiceName;
+var startTimeout = TimeSpan.FromSeconds(
+    int.TryParse(Environment.GetEnvironmentVariable("PAC_SHELL_START_TIMEOUT_SECONDS"), out var seconds) && seconds is > 0 and <= 600
+        ? seconds : 15);
 // └─ ServiceName [NUESTRO] nombre de variable. El nombre del Windows Service, si está instalado.
 
 // ─── VARIABLE (puede cambiar) ─────────────────────────────────────────────────
@@ -57,6 +64,15 @@ var logDir = Path.Combine(
 // resultado: C:\Users\<usuario>\AppData\Local\PacCollector\logs
 
 Directory.CreateDirectory(logDir);
+
+// se guarda un registro por cada vez que se abre: quedan solo los ultimos 20
+try
+{
+    foreach (var old in new DirectoryInfo(logDir).GetFiles("shell-*.log")
+                 .OrderByDescending(f => f.Name, StringComparer.Ordinal).Skip(19))
+        old.Delete();
+}
+catch { /* la limpieza no puede frenar el arranque */ }
 // └─ Directory [.NET] clase  .  CreateDirectory() [.NET] método
 //    crea esa carpeta si no existe. Si ya existe, no hace nada.
 
@@ -94,13 +110,13 @@ if (!await ApiReadyAsync(TimeSpan.FromMilliseconds(800)))
 {
     Log("Api not running, starting...");
 
-    if (OperatingSystem.IsWindows() && ServiceController.IsServiceInstalled(ServiceName))
+    if (OperatingSystem.IsWindows() && ServiceController.IsServiceInstalled(serviceName))
     // └─ OperatingSystem [.NET] clase  .  IsWindows() [.NET] método
     //    && [C#] = "Y" lógico  .  ServiceController [NUESTRO] clase  .  IsServiceInstalled() [NUESTRO] método
     //    ¿estamos en Windows Y el servicio está instalado?
     {
         Log("Service installed, SCM TryStart");
-        ServiceController.TryStart(ServiceName);
+        ServiceController.TryStart(serviceName);
         // └─ ServiceController [NUESTRO]  .  TryStart() [NUESTRO] — le pide a Windows que arranque el servicio
     }
     else   // else [C#] = "si no se cumplió el if"
@@ -112,7 +128,7 @@ if (!await ApiReadyAsync(TimeSpan.FromMilliseconds(800)))
         //    busca PacCollector.Api.exe en la misma carpeta y lo lanza como proceso independiente
     }
 
-    var ready = await WaitForApiAsync(TimeSpan.FromSeconds(15));
+    var ready = await WaitForApiAsync(startTimeout);
     // └─ ready [NUESTRO] variable  .  WaitForApiAsync [NUESTRO] función (abajo)  .  TimeSpan.FromSeconds() [.NET]
     //    espera hasta 15 segundos a que la Api responda al healthcheck (reintenta cada 250ms)
 
@@ -121,7 +137,7 @@ if (!await ApiReadyAsync(TimeSpan.FromMilliseconds(800)))
 
     if (!ready)
     {
-        Log("ERROR: Api no respondio en 15s, abrimos browser igual");
+        Log($"ERROR: Api no respondio en {startTimeout.TotalSeconds:0}s, abrimos browser igual");
         // └─ si no respondió en 15s → abrimos el browser igual
         //    el usuario verá un error de conexión en el browser, pero al menos arrancó algo
     }

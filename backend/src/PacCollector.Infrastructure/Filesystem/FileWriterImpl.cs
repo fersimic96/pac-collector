@@ -139,10 +139,11 @@ public sealed class FileWriterImpl : IFileWriter
         try
         {
             var row = SampleFormatters.MasterRow(sample);
+            var masterName = ExportPaths.MasterCsvName(general.MasterCsvRotation, sample.ReceivedAt);
             if (formats.WriteMasterCsv)
-                await AppendMasterCsvAsync(Path.Combine(dbRoot, "master.csv"), row, ct);
+                await AppendMasterCsvAsync(Path.Combine(dbRoot, masterName), row, ct);
             if (formats.WriteGlobalMasterCsv)
-                await AppendMasterCsvAsync(Path.Combine(dbGlobal, "master.csv"), row, ct);
+                await AppendMasterCsvAsync(Path.Combine(dbGlobal, masterName), row, ct);
         }
         finally
         {

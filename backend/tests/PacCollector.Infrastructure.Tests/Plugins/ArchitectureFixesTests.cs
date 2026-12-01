@@ -273,14 +273,13 @@ public class SampleValidationTests
 
     [Fact]
     public void ASampleCreatedEmpty_IsNotValid()
-        => new Sample().Validate().Should().HaveCount(3, "sin serie, sin tipo y sin fecha de recepción");
+        // "new Sample()" a secas ya no compila: serie y tipo son obligatorios. Vacios, no pasa la revision.
+        => new Sample { Serial = default, AnalyzerType = "" }.Validate().Should().HaveCount(3, "sin serie, sin tipo y sin fecha de recepción");
 
     [Fact]
     public void ResultsThatAreNotRealNumbers_AreRejected()
     {
-        var s = Valid();
-        s.Ibp = double.NaN;
-        s.Fbp = double.PositiveInfinity;
+        var s = Valid() with { Ibp = double.NaN, Fbp = double.PositiveInfinity };
 
         s.Validate().Should().HaveCount(2);
     }
@@ -288,9 +287,8 @@ public class SampleValidationTests
     [Fact]
     public void EndBeforeStart_IsRejected()
     {
-        var s = Valid();
-        s.StartAt = DateTimeOffset.UtcNow;
-        s.EndAt = s.StartAt.Value.AddMinutes(-5);
+        var start = DateTimeOffset.UtcNow;
+        var s = Valid() with { StartAt = start, EndAt = start.AddMinutes(-5) };
 
         s.Validate().Should().ContainSingle().Which.Should().Contain("anterior");
     }
@@ -461,5 +459,89 @@ public class PrintAnswerTests
 
         response.Should().Contain("http://192.168.1.10:9100/ipp", "antes se anunciaba siempre 127.0.0.1:631");
         response.Should().NotContain("127.0.0.1");
+    }
+}
+
+public class UnitsFromSpecTests
+{
+    private static readonly DateTimeOffset Now = new(2026, 11, 20, 13, 0, 0, TimeSpan.Zero);
+
+    [Fact]
+    public void WhenTheInstrumentDoesNotReportAUnit_TheOneInItsSpecIsUsed()
+    {
+        var s = new PacFamilyPlugin(BuiltinSpecs.ForType("OptiPMD")).ParseMessage(
+            Encoding.UTF8.GetBytes("{\"AnalyzerType\":\"OptiPMD\",\"DataDictionary\":{\"AnalyzerSerialNumber\":\"2125\",\"IBP\":\"142.7\",\"Residue\":\"1.2\",\"Ethanol\":\"5\"}}"), null, Now);
+
+        s.Units["IBP"].Should().Be("°C");
+        s.Units["Residue"].Should().Be("%");
+        s.Units["Ethanol"].Should().Be("%");
+        s.Units.Should().NotContainKey("AnalyzerSerialNumber", "no tiene unidad");
+    }
+
+    [Fact]
+    public void TheSameField_CanHaveADifferentUnitInAnotherInstrument()
+    {
+        // el residuo en mililitros en un equipo y en porcentaje en otro ya no se confunden
+        var spec = new PacInstrumentSpec
+        {
+            PluginId = "otro",
+            AnalyzerType = "Otro",
+            FieldSpecs = new List<PacFieldSpec> { new("Residue", "Residuo", "mL", "Destilación") },
+        };
+
+        var s = new PacFamilyPlugin(spec).ParseMessage(
+            Encoding.UTF8.GetBytes("{\"DataDictionary\":{\"AnalyzerSerialNumber\":\"9\",\"Residue\":\"1.2\"}}"), null, Now);
+
+        s.Units["Residue"].Should().Be("mL");
+    }
+}
+
+public class MasterCsvRotationTests
+{
+    private static readonly DateTimeOffset InJuly = new(2026, 7, 15, 12, 0, 0, TimeSpan.Zero);
+
+    [Fact]
+    public void ByDefault_ThereIsOneFile_WithTheNameTheLimsExpects()
+    {
+        new AppConfig().General.MasterCsvRotation.Should().Be("none");
+        ExportPaths.MasterCsvName("none", InJuly).Should().Be("master.csv");
+        ExportPaths.MasterCsvName(null, InJuly).Should().Be("master.csv");
+    }
+
+    [Fact]
+    public void Yearly_PutsTheYearInTheName()
+        => ExportPaths.MasterCsvName("yearly", InJuly).Should().Be("master-2026.csv");
+
+    [Fact]
+    public void AnUnknownValue_IsRejected()
+    {
+        var config = new AppConfig();
+        config.General.MasterCsvRotation = "monthly";
+
+        config.Validate().Should().Contain(e => e.Contains("master_csv_rotation"));
+    }
+}
+
+public class SpecFileLoaderTests
+{
+    [Fact]
+    public void BothKindsOfPlugin_AreLoadedByTheSameCode()
+    {
+        PacInstrumentSpecLoader.LoadAll().Should().HaveCount(7);
+        PacCollector.Infrastructure.Plugins.Print.PrintPluginSpecLoader.LoadAll().Should().HaveCount(4);
+    }
+
+    [Fact]
+    public void AUserFileReplacesTheBuiltinOne_AndABrokenOneIsSkipped()
+    {
+        using var td = new TempDir();
+        File.WriteAllText(td.File("pmd.json"), "{\"pluginId\":\"optipmd-builtin\",\"analyzerType\":\"OptiPMD\",\"displayName\":\"PMD del laboratorio\"}");
+        File.WriteAllText(td.File("roto.json"), "{ esto no es json");
+        File.WriteAllText(td.File("sin-tipo.json"), "{\"pluginId\":\"sin-tipo\"}");
+
+        var specs = PacInstrumentSpecLoader.LoadAll(td.Path);
+
+        specs.Should().HaveCount(7, "los archivos mal escritos se saltean y no impiden arrancar");
+        specs.Single(s => s.PluginId == "optipmd-builtin").DisplayName.Should().Be("PMD del laboratorio");
     }
 }

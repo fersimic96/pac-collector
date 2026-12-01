@@ -21,7 +21,6 @@ public static class AppEventContract
         DomainEvent.BeaconReceived e => new("beacon_received", new { ip = e.Ip, ts = e.Ts }),
         DomainEvent.InstrumentDiscovered e => new("instrument_discovered",
             new { serial = e.Serial, analyzerType = e.AnalyzerType, ip = e.Ip }),
-        DomainEvent.InstrumentTouched e => new("instrument_touched", new { serial = e.Serial, ip = e.Ip }),
         DomainEvent.SampleReceived e => new("sample_received",
             new { uuid = e.Uuid, serial = e.Serial, sampleIdentifier = e.SampleIdentifier, ibp = e.Ibp, fbp = e.Fbp }),
         DomainEvent.SampleDuplicateSkipped e => new("sample_duplicate_skipped",
@@ -32,7 +31,6 @@ public static class AppEventContract
             new { analyzerType = e.AnalyzerType, sourceIp = e.SourceIp, bytes = e.Bytes, reason = e.Reason }),
         DomainEvent.PersistenceFailed e => new("persistence_failed",
             new { stage = e.Stage, serial = e.Serial, sampleIdentifier = e.SampleIdentifier, reason = e.Reason }),
-        DomainEvent.ServerError e => new("server_error", new { message = e.Message }),
         _ => new("server_error", new { message = $"aviso sin contrato: {evt.GetType().Name}" }),
     };
 }

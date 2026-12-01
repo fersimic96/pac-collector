@@ -40,7 +40,7 @@ describe("parseAppEvent", () => {
   });
 
   it("acepta un campo que viene en null", () => {
-    const e = parseAppEvent({ type: "instrument_touched", data: { serial: "1", ip: null } });
-    expect(e?.type).toBe("instrument_touched");
+    const e = parseAppEvent({ type: "instrument_discovered", data: { serial: "1", analyzerType: "OptiPMD", ip: null } });
+    expect(e?.type).toBe("instrument_discovered");
   });
 });

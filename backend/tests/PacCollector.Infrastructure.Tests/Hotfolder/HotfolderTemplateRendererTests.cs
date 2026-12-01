@@ -64,8 +64,7 @@ public class HotfolderTemplateRendererTests
     [Fact]
     public void Render_NullFallbackUsesLiteral()
     {
-        var s = MakeSample();
-        s.Ibp = null;
+        var s = MakeSample() with { Ibp = null };
         var tpl = MakeTemplate("IBP: {Ibp:R|NaN}");
         var r = HotfolderTemplateRenderer.Render(tpl, s, alias: null);
         r.Body.Should().Contain("IBP: NaN");

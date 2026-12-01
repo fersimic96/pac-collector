@@ -1,80 +1,168 @@
-// ══════════════════════════════════════════════════════════════════════════════
+// ═════════════════════════════════════════════════
 // ENTIDAD Sample — representa UNA muestra analítica (un análisis de combustible).
 // Es el dato central del sistema: todo el pipeline existe para producir uno de estos
 // y guardarlo. Vive en Domain porque describe QUÉ es una muestra, sin saber cómo
 // llega por la red ni cómo se guarda en disco.
-// ══════════════════════════════════════════════════════════════════════════════
-// LEYENDA:  [C#] = palabra del lenguaje   [.NET] = de Microsoft   [NUESTRO] = nuestro
-// ══════════════════════════════════════════════════════════════════════════════
-using PacCollector.Domain.ValueObjects;   // [NUESTRO] trae AnalyzerSerial y DistillationCurve
+// ═════════════════════════════════════════════════
+using PacCollector.Domain.ValueObjects;
 
 namespace PacCollector.Domain.Entities;
 
-// class [C#] = molde de objeto.  sealed [C#] = nadie puede heredar de Sample.
-// La arma el plugin que interpreta el mensaje. Antes de guardarla se revisa con Validate().
-public sealed class Sample
+// Los resultados de un ensayo de DESTILACION. Solo lo tienen las muestras de
+// equipos que destilan: en las demas, Sample.Distillation es null. Antes estos
+// campos estaban sueltos en todas las muestras, tambien en las de un equipo de
+// punto de nube o de viscosidad.
+public sealed record DistillationData
 {
-    // Cada línea es una PROPIEDAD (un campo del objeto). Se leen así:
-    //   { get; set; } [C#] = "se puede leer Y escribir" (propiedad auto-implementada)
-    //   = string.Empty      = valor inicial por defecto (texto vacío, no null)
+    public double? Ibp { get; init; }        // punto inicial de ebullicion
+    public double? Fbp { get; init; }        // punto final de ebullicion
+    public double? Residue { get; init; }    // residuo
+    public double? Recovery { get; init; }   // recuperacion
+    public double? FbpVolume { get; init; }  // volumen al punto final
+    public DistillationCurve Curve { get; init; } = DistillationCurve.Empty();
 
-    public string Uuid { get; set; } = string.Empty;              // id único interno (lo generamos nosotros)
-    public AnalyzerSerial Serial { get; set; }                    // AnalyzerSerial [NUESTRO] = nro de serie validado del equipo
-    public string AnalyzerType { get; set; } = string.Empty;      // tipo de equipo: "OptiPMD", "OptiDist"...
-    public string SampleIdentifier { get; set; } = string.Empty;  // id de la muestra según el equipo
+    public bool IsEmpty => Ibp is null && Fbp is null && Residue is null && Recovery is null && FbpVolume is null && Curve.IsEmpty;
+}
 
-    public string? Operator { get; set; }   // string? [C#] = puede ser null. Quién operó el equipo
-    public string? Program { get; set; }    // método/programa de análisis usado
+// De donde salio la muestra: el mensaje tal como llego del equipo y por donde vino.
+// No es un resultado del ensayo: por eso va aparte de los datos de la muestra.
+public sealed record SampleOrigin
+{
+    // el mensaje original, como texto
+    public string RawText { get; init; } = string.Empty;
+    // en que formato esta: "json", o "xml" (el OptiDist entrega XML)
+    public string RawFormat { get; init; } = "json";
+    // desde que direccion llego
+    public string? SourceIp { get; init; }
+    // huella (SHA-256 en hexadecimal) del mensaje tal como llego. Dos mensajes
+    // identicos tienen la misma huella: sirve para detectar repetidos.
+    public string ContentHash { get; init; } = string.Empty;
+}
 
-    // DateTimeOffset? [.NET]+[C#] = fecha+hora que PUEDE faltar (el "?" la hace opcional)
-    public DateTimeOffset? StartAt { get; set; }   // cuándo empezó el análisis
-    public DateTimeOffset? EndAt { get; set; }     // cuándo terminó
+// Una muestra NO se modifica despues de creada: es un record con propiedades de
+// solo inicio. Para cambiar un dato se hace una copia con "with". No se puede
+// crear sin numero de serie ni sin tipo de equipo (son "required"), y antes de
+// guardarla se revisa con Validate().
+//
+// La arma el plugin que interpreta el mensaje.
+public sealed record Sample
+{
+    public string Uuid { get; init; } = string.Empty;              // id unico interno (lo generamos nosotros)
+    public required AnalyzerSerial Serial { get; init; }           // numero de serie del equipo, ya validado
+    public required string AnalyzerType { get; init; }             // tipo de equipo: "OptiPMD", "OptiDist"...
+    public string SampleIdentifier { get; init; } = string.Empty;  // id de la muestra segun el equipo
 
-    // double? [C#] = número decimal opcional. Son los RESULTADOS del análisis:
-    public double? Ibp { get; set; }        // Initial Boiling Point — punto inicial de ebullición (°C)
-    public double? Fbp { get; set; }        // Final Boiling Point — punto final de ebullición (°C)
-    public double? Residue { get; set; }    // residuo (%)
-    public double? Recovery { get; set; }   // recuperación (%)
-    public double? FbpVolume { get; set; }  // volumen al FBP
+    public string? Operator { get; init; }   // quien opero el equipo
+    public string? Program { get; init; }    // metodo o programa de analisis
 
-    public bool? EndOfTest { get; set; }       // bool? [C#] = verdadero/falso opcional. ¿El test terminó completo?
-    public ulong? AlarmBitmask { get; set; }   // ulong? [C#] = entero grande opcional. Banderas de alarmas (bit a bit)
+    public DateTimeOffset? StartAt { get; init; }   // cuando empezo el analisis
+    public DateTimeOffset? EndAt { get; init; }     // cuando termino
 
-    // DistillationCurve [NUESTRO] = la curva de destilación (lista de puntos % vs °C).
-    // = DistillationCurve.Empty() = arranca vacía en vez de null.
-    public DistillationCurve Curve { get; set; } = DistillationCurve.Empty();
+    public bool? EndOfTest { get; init; }       // ¿el ensayo termino completo?
+    public ulong? AlarmBitmask { get; init; }   // banderas de alarmas (bit a bit)
 
-    // SortedDictionary [.NET] = diccionario ordenado (clave→valor). Guarda campos "extra"
-    // que el equipo mandó pero que no tienen un campo propio arriba.
-    // StringComparer.Ordinal [.NET] = compara claves como texto crudo (rápido, sin locale).
-    public SortedDictionary<string, string> Extra { get; set; } = new(StringComparer.Ordinal);
+    // ── resultados ──────────────────────────────────────────────────────────
+    // Los de destilacion, en su propio objeto; null si el equipo no destila o no los mando.
+    public DistillationData? Distillation { get; init; }
 
-    // la unidad que el EQUIPO informo para un resultado, por clave. Solo esta lo que el
-    // equipo dijo: si no informa unidad, la clave no figura y vale la de la especificacion.
-    public SortedDictionary<string, string> Units { get; set; } = new(StringComparer.Ordinal);
+    // Los demas resultados y datos que mando el equipo, por clave, como texto tal como
+    // llegaron. La unidad de cada uno esta en Units; el valor numerico se pide con NumberOf.
+    public SortedDictionary<string, string> Extra { get; init; } = new(StringComparer.Ordinal);
 
-    public string? SourceIp { get; set; }              // desde qué IP llegó
-    public DateTimeOffset ReceivedAt { get; set; }     // cuándo LA RECIBIMOS nosotros (siempre presente)
-    public string RawJson { get; set; } = string.Empty;// el JSON crudo original del equipo (para auditoría)
+    // La unidad de cada resultado, por clave. Manda la que informo el equipo; si el equipo
+    // no informa unidad, es la que declara la especificacion de ese tipo de equipo. Asi el
+    // residuo puede ser mililitros en un equipo y porcentaje en otro sin confundirse.
+    public SortedDictionary<string, string> Units { get; init; } = new(StringComparer.Ordinal);
 
-    // huella (SHA-256 en hexadecimal) del mensaje original tal como llegó.
-    // Dos mensajes idénticos tienen la misma huella: sirve para detectar repetidos.
-    // en que formato esta RawJson: "json" o "xml" (el OptiDist entrega XML)
-    public string RawFormat { get; set; } = "json";
+    // ── de donde salio ──────────────────────────────────────────────────────
+    public SampleOrigin Origin { get; init; } = new();
+    public DateTimeOffset ReceivedAt { get; init; }     // cuando la recibimos nosotros
 
-    public string ContentHash { get; set; } = string.Empty;
-
-    // cosas del mensaje que no se pudieron leer bien (un valor que no es un número,
+    // cosas del mensaje que no se pudieron leer bien (un valor que no es un numero,
     // un punto de la curva fuera de rango). La muestra se guarda igual, con el aviso.
-    public List<string> Warnings { get; set; } = new();
+    public List<string> Warnings { get; init; } = new();
 
-    // true si es un ensayo de destilación: lleva el archivo de texto clásico de LIMS.
-    // Lo marca el plugin que interpretó el mensaje, según su especificación.
-    public bool IsDistillation { get; set; }
+    // true si es un ensayo de destilacion: lleva el archivo de texto clasico de LIMS.
+    // Lo marca el plugin que interpreto el mensaje, segun su especificacion.
+    public bool IsDistillation { get; init; }
+
+    // ── atajos ──────────────────────────────────────────────────────────────
+    // Leen y escriben dentro de Distillation y de Origin. Existen para que armar y
+    // leer una muestra siga siendo simple; el dato vive en un solo lugar.
+    //
+    // Al crear: poner un valor de destilacion crea el objeto Distillation; poner
+    // null o una curva vacia sobre una muestra que no lo tiene, no lo crea.
+
+    public double? Ibp
+    {
+        get => Distillation?.Ibp;
+        init { if (value is not null || Distillation is not null) Distillation = (Distillation ?? new()) with { Ibp = value }; }
+    }
+
+    public double? Fbp
+    {
+        get => Distillation?.Fbp;
+        init { if (value is not null || Distillation is not null) Distillation = (Distillation ?? new()) with { Fbp = value }; }
+    }
+
+    public double? Residue
+    {
+        get => Distillation?.Residue;
+        init { if (value is not null || Distillation is not null) Distillation = (Distillation ?? new()) with { Residue = value }; }
+    }
+
+    public double? Recovery
+    {
+        get => Distillation?.Recovery;
+        init { if (value is not null || Distillation is not null) Distillation = (Distillation ?? new()) with { Recovery = value }; }
+    }
+
+    public double? FbpVolume
+    {
+        get => Distillation?.FbpVolume;
+        init { if (value is not null || Distillation is not null) Distillation = (Distillation ?? new()) with { FbpVolume = value }; }
+    }
+
+    public DistillationCurve Curve
+    {
+        get => Distillation?.Curve ?? DistillationCurve.Empty();
+        init
+        {
+            var curve = value ?? DistillationCurve.Empty();
+            if (!curve.IsEmpty || Distillation is not null) Distillation = (Distillation ?? new()) with { Curve = curve };
+        }
+    }
+
+    public string RawJson
+    {
+        get => Origin.RawText;
+        init => Origin = Origin with { RawText = value ?? string.Empty };
+    }
+
+    public string RawFormat
+    {
+        get => Origin.RawFormat;
+        init => Origin = Origin with { RawFormat = string.IsNullOrEmpty(value) ? "json" : value };
+    }
+
+    public string? SourceIp
+    {
+        get => Origin.SourceIp;
+        init => Origin = Origin with { SourceIp = value };
+    }
+
+    public string ContentHash
+    {
+        get => Origin.ContentHash;
+        init => Origin = Origin with { ContentHash = value ?? string.Empty };
+    }
+
+    // el valor de un resultado como numero, o null si no esta o no es un numero
+    public double? NumberOf(string key)
+        => Extra.TryGetValue(key, out var text) && PacNumber.TryParse(text, out var number) ? number : null;
 
     // Lo minimo que tiene que cumplir una muestra para guardarse. Devuelve los
-    // problemas; vacio si esta bien. Antes una muestra sin numero de serie o sin
-    // tipo se podia guardar y exportar igual.
+    // problemas; vacio si esta bien.
     public IReadOnlyList<string> Validate()
     {
         var problems = new List<string>();
@@ -87,16 +175,6 @@ public sealed class Sample
         return problems;
     }
 
-    // ─── MÉTODOS: pequeñas preguntas sobre la muestra ────────────────────────
-    // El "=>" [C#] es un método de una sola línea (expression body).
-
-    public bool IsComplete() => EndOfTest ?? false;
-    // └─ ?? [C#] = "si EndOfTest es null, devolvé false". ¿El test terminó?
-
-    public bool HasAlarms() => AlarmBitmask is { } b && b != 0;
-    // └─ "is { } b" [C#] = "si AlarmBitmask NO es null, guardalo en la variable b"
-    //    && b != 0 = "y además b no es cero" → hay alarmas activas
-
-    public bool HasCurve() => !Curve.IsEmpty;
-    // └─ ! [C#] = negación. "¿la curva NO está vacía?" → tiene puntos de destilación
+    // corto a proposito: el texto automatico de un record incluiria el mensaje original entero
+    public override string ToString() => $"Sample {Serial.AsString}/{SampleIdentifier} ({AnalyzerType})";
 }

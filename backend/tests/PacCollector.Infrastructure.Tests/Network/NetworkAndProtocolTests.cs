@@ -216,6 +216,29 @@ public class IppRequestTests
     }
 
     [Fact]
+    public async Task AReportSentAsThePlainBody_WithoutIppHeader_IsStored()
+    {
+        // hay equipos y herramientas que mandan el informe directamente como cuerpo del pedido.
+        // No es una consulta reconocida: se guarda. Descartarlo seria perder un informe.
+        var body = Encoding.ASCII.GetBytes("\u001b%-12345X@PJL\r\nOptiFZP Analyzer\r\nSample ID : LXV10\r\n");
+
+        var (status, stored) = await SendAsync(Ascii($"POST /ipp HTTP/1.1\r\nContent-Length: {body.Length}\r\n\r\n").Concat(body).ToArray());
+
+        status.Should().Be(0x0000);
+        stored.Should().ContainSingle().Which.Should().Equal(body);
+    }
+
+    [Fact]
+    public async Task AnIppOperationThatIsNotKnown_IsStored_NotDiscarded()
+    {
+        var body = IppBody(0x4001, "operacion propia de un fabricante");
+
+        var (_, stored) = await SendAsync(Ascii($"POST /ipp HTTP/1.1\r\nContent-Length: {body.Length}\r\n\r\n").Concat(body).ToArray());
+
+        stored.Should().ContainSingle("ante la duda no se descarta nada");
+    }
+
+    [Fact]
     public async Task ReportLargerThanTheLimit_IsRejected_AndNothingIsStored()
     {
         var (status, stored) = await SendAsync(Ascii("POST /ipp HTTP/1.1\r\nContent-Length: 900000000\r\n\r\n"));

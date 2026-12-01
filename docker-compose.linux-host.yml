@@ -1,0 +1,17 @@
+# Variante para un servidor Linux: el contenedor usa la red de la maquina
+# directamente, sin traduccion de direcciones. Asi el programa ve la direccion
+# real de cada equipo y recibe los avisos por difusion sin intermediarios.
+#
+#   docker compose -f docker-compose.yml -f docker-compose.linux-host.yml up --build -d
+#
+# No sirve en Docker Desktop para Windows o Mac: ahi "host" es la maquina
+# virtual de Docker, no la PC.
+
+services:
+  pac-collector:
+    network_mode: host
+    ports: !reset []
+    environment:
+      # con la red de la maquina no hay "ports" que limite el acceso: se vuelve
+      # a escuchar solo en la propia maquina
+      PAC_COLLECTOR_HTTP_URL: http://127.0.0.1:5174

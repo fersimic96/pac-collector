@@ -86,9 +86,6 @@ public sealed class Instrument
         => (now - LastSeenAt) < threshold;
 
 
-    public string DisplayName()
-        => !string.IsNullOrEmpty(Alias) ? Alias : $"{Serial} ({AnalyzerType})";
-
     public void SetAlias(string? alias)
     {
         if (alias is null)

@@ -86,7 +86,7 @@ public sealed class PollConnector : ConnectorBase
                 ReadResults: instrument.PollReadResults,
                 IntervalMs: instrument.PollIntervalMs);
             var poller = new OptiDistPoller(device, general.PollConnectTimeoutMs, general.PollReceiveTimeoutMs,
-                general.PollReconnectDelayMs, OnResultAsync, state, Log);
+                general.PollReconnectDelayMs, OnResultAsync, state, Log, general.MaxMessageBytes);
             tasks.Add(Task.Run(() => poller.RunAsync(ct), ct));
         }
 
@@ -169,6 +169,7 @@ public sealed class OptiDistPoller
     private readonly Func<string, string, CancellationToken, Task<bool>> _onResult;
     private readonly PollDeviceState _state;
     private readonly Action<string>? _log;
+    private readonly int _maxMessageBytes;
 
     public OptiDistPoller(
         PollDevice device,
@@ -177,8 +178,10 @@ public sealed class OptiDistPoller
         int reconnectDelayMs,
         Func<string, string, CancellationToken, Task<bool>> onResult,
         PollDeviceState state,
-        Action<string>? log = null)
+        Action<string>? log = null,
+        int maxMessageBytes = OptiDistClient.DefaultMaxMessageBytes)
     {
+        _maxMessageBytes = maxMessageBytes;
         _device = device;
         _connectTimeout = TimeSpan.FromMilliseconds(Math.Clamp(connectTimeoutMs, 500, 60_000));
         _receiveTimeout = TimeSpan.FromMilliseconds(Math.Clamp(receiveTimeoutMs, 500, 120_000));
@@ -199,7 +202,7 @@ public sealed class OptiDistPoller
             {
                 _state.SetConnecting();
                 _log?.Invoke($"[poll] {name}: conectando a {_device.Ip}:{_device.Port}");
-                await using var client = await OptiDistClient.ConnectAsync(_device.Ip, _device.Port, _connectTimeout, ct);
+                await using var client = await OptiDistClient.ConnectAsync(_device.Ip, _device.Port, _connectTimeout, ct, _maxMessageBytes);
                 _log?.Invoke($"[poll] {name}: conectado");
 
                 var pendingLogged = false;

@@ -32,6 +32,8 @@ export interface GeneralSettingsDTO {
   unknownKeep: number;
   // días que se conservan los archivos del histórico (0 = siempre)
   historyKeepDays: number;
+  // "none": un solo master.csv; "yearly": uno por año (master-2026.csv)
+  masterCsvRotation: "none" | "yearly";
   // un equipo figura en línea si dio señales de vida hace menos de estos segundos
   onlineThresholdSeconds: number;
   selectedIp: string | null;
