@@ -52,6 +52,7 @@ quedó pendiente y se reintenta después. No se rechaza al equipo por eso.
 | El equipo está deshabilitado en el catálogo | `instrument_disabled` | `false` |
 | La muestra ya estaba | `duplicate` | `false` |
 | La muestra ya estaba, incompleta, y esta la completa | `processed` | `true` |
+| La muestra ya estaba, y el equipo la reenvió con datos distintos | `processed` | `true` |
 | No se pudo guardar la muestra | `save_failed` | lanza el error |
 | No se pudo guardar ni el mensaje original | (no queda) | lanza `MessageNotStoredException` |
 
@@ -143,6 +144,12 @@ Devuelve un `StoredRun`:
 |---|---|
 | `Duplicate` | Ya está guardada y no hay nada que hacer |
 | `Incomplete` | Ya está guardada, pero sin curva, y la que llega la trae: se completa esa misma muestra |
+| `Changed` | Ya está guardada, y el equipo la volvió a mandar con algún dato distinto: se actualiza esa misma muestra y **no se vuelve a exportar** (igual que IRIS). Queda un aviso en la muestra y en el registro |
+
+`Changed` solo vale si el reenvío llega por el mismo camino que el original
+(red, impresión o consulta): el informe impreso de un ensayo que ya se leyó por
+consulta trae menos datos, y no es un cambio. Y nunca se cambia una muestra
+completa por una versión sin curva. La comparación está en `SampleComparison`.
 
 ### CorrectionStep — paso 5b
 

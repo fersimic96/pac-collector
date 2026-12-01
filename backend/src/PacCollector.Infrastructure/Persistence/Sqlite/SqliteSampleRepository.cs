@@ -295,7 +295,8 @@ public sealed class SqliteSampleRepository : ISampleRepository
         string RawFormat = "json",
         List<string>? Warnings = null,
         SortedDictionary<string, string>? Units = null,
-        SampleCorrection? Correction = null)
+        SampleCorrection? Correction = null,
+        string Channel = "")
     {
         public static SampleRecord FromEntity(Sample s) => new(
             s.Uuid, s.Serial.AsString, s.AnalyzerType, s.SampleIdentifier, s.Operator, s.Program,
@@ -304,7 +305,7 @@ public sealed class SqliteSampleRepository : ISampleRepository
             new SortedDictionary<string, string>(s.Extra, StringComparer.Ordinal),
             s.SourceIp, s.ReceivedAt, s.RawJson, s.ContentHash, s.IsDistillation, s.RawFormat, s.Warnings,
             new SortedDictionary<string, string>(s.Units, StringComparer.Ordinal),
-            s.Correction);
+            s.Correction, s.Channel);
 
         public Sample ToEntity() => new()
         {
@@ -334,6 +335,7 @@ public sealed class SqliteSampleRepository : ISampleRepository
             Units = new SortedDictionary<string, string>(Units ?? new(), StringComparer.Ordinal),
             RawFormat = string.IsNullOrEmpty(RawFormat) ? "json" : RawFormat,
             Correction = Correction,
+            Channel = Channel ?? string.Empty,
         };
     }
 }

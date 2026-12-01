@@ -101,6 +101,9 @@ public static class ActivityLogging
             case DomainEvent.SampleHeld e:
                 log.Warning("Muestra {SampleId} del equipo {Serial}: RETENIDA, no se exporta. {Reason}", e.SampleIdentifier, e.Serial, e.Reason);
                 break;
+            case DomainEvent.SampleUpdated e:
+                log.Warning("Muestra {SampleId} del equipo {Serial}: el equipo la volvió a mandar con datos distintos. Se actualizó lo guardado y no se volvió a exportar", e.SampleIdentifier, e.Serial);
+                break;
             case DomainEvent.UnknownPayloadReceived e:
                 log.Warning("Mensaje no reconocido ({AnalyzerType}, {Bytes} bytes) desde {SourceIp}: {Reason}. Quedó guardado como mensaje original",
                     e.AnalyzerType ?? "sin tipo de equipo", e.Bytes, e.SourceIp ?? "?", e.Reason);
