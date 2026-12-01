@@ -4,6 +4,7 @@
 // y guardarlo. Vive en Domain porque describe QUÉ es una muestra, sin saber cómo
 // llega por la red ni cómo se guarda en disco.
 // ═════════════════════════════════════════════════
+using PacCollector.Domain.Corrections;
 using PacCollector.Domain.ValueObjects;
 
 namespace PacCollector.Domain.Entities;
@@ -85,6 +86,41 @@ public sealed record Sample
     // true si es un ensayo de destilacion: lleva el archivo de texto clasico de LIMS.
     // Lo marca el plugin que interpreto el mensaje, segun su especificacion.
     public bool IsDistillation { get; init; }
+
+    // ── correccion ──────────────────────────────────────────────────────────
+    // Lo que las reglas de correccion hicieron con esta muestra: valores
+    // corregidos, o por que quedo retenida. null si el tipo de equipo no tiene
+    // reglas activas. Los valores de arriba (Extra) son SIEMPRE los que mando el
+    // equipo; los corregidos estan aca adentro.
+    public SampleCorrection? Correction { get; init; }
+
+    // true si la muestra se guarda pero no se exporta: esta retenida, o no es un ensayo
+    public bool IsHeldFromExport => Correction?.BlocksExport == true;
+
+    // LA VISTA PARA INFORMAR: una copia de la muestra con los valores corregidos en
+    // lugar de los originales. Es lo unico que se le pasa a quien escribe los
+    // archivos de salida: asi hay un solo lugar que decide que valor sale, y los
+    // formatos y las plantillas no necesitan saber que existe una correccion.
+    //
+    // Una muestra sin correccion se devuelve tal cual.
+    public Sample ForReporting()
+    {
+        if (Correction is not { Status: CorrectionStatus.Corrected, Applied.Count: > 0 } correction) return this;
+
+        var extra = new SortedDictionary<string, string>(Extra, StringComparer.Ordinal);
+        var reported = this;
+        foreach (var applied in correction.Applied)
+        {
+            extra[applied.Analyte] = applied.CorrectedText;
+            // el punto inicial y el final tambien viajan sueltos, fuera de Extra: si se
+            // corrigen, tienen que salir corregidos por los dos lados
+            if (string.Equals(applied.Analyte, "IBP", StringComparison.OrdinalIgnoreCase) && Ibp is not null)
+                reported = reported with { Ibp = (double)applied.Corrected };
+            else if (string.Equals(applied.Analyte, "FBP", StringComparison.OrdinalIgnoreCase) && Fbp is not null)
+                reported = reported with { Fbp = (double)applied.Corrected };
+        }
+        return reported with { Extra = extra };
+    }
 
     // ── atajos ──────────────────────────────────────────────────────────────
     // Leen y escriben dentro de Distillation y de Origin. Existen para que armar y

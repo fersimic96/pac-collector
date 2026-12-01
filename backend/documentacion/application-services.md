@@ -2,338 +2,181 @@
 
 Path: `src/PacCollector.Application/Services/`
 
-Esta carpeta tiene **un solo archivo** pero es el más importante de toda la
-capa Application: `SampleProcessingService`.
+Acá está **el camino de la muestra**: lo que le pasa a cada mensaje que llega
+de un equipo, desde que entra hasta que queda guardado y exportado. Es el
+corazón del programa.
+
+Desde el 30/11/2026 está partido en dos niveles:
+
+- `SampleProcessingService.cs` — **la receta**: en qué orden se hacen las
+  cosas y qué pasa si una falla. No hace el trabajo de ningún paso.
+- `Pipeline\` — **los pasos**, uno por archivo. Cada uno se puede leer y
+  probar por separado.
+
+Antes todo estaba en una sola clase de 569 líneas.
 
 ---
 
-## SampleProcessingService.cs
-Path: `src/PacCollector.Application/Services/SampleProcessingService.cs`
+## El orden, siempre el mismo
 
-**Es el corazón del sistema.** Toda muestra que entra al colector pasa por
-este servicio. Es la orquestación entre: plugins (para parsear), repositorios
-(para persistir), file writer (para outputs), y event bus (para anunciar).
+| N.º | Qué | Pieza |
+|---|---|---|
+| 1 | Guardar el mensaje original tal como llegó. Desde acá no se pierde | `RawMessageJournal` |
+| 2 | Buscar quién lo sabe interpretar (el plugin) | `MessageInterpretation` |
+| 3 | Interpretarlo: sale una muestra. Se revisa que sea coherente y se la termina de armar | `MessageInterpretation`, `Sample.Validate()`, `SampleFinisher` |
+| 4 | Anotar el equipo en el catálogo. Si está deshabilitado, cortar | `InstrumentCatalogStep` |
+| 5 | Ver si la muestra ya estaba guardada | `DuplicateCheck` |
+| 6 | Guardar la muestra. Recién acá se le confirma al equipo | `ISampleRepository` |
+| 7 | Escribir los archivos de exportación | `SampleExporter` |
+| 8 | Avisar a la pantalla | `IEventBus` |
 
-### Constructor
+### Qué se le responde al equipo
+
+Lo decide quien llama, según cómo termina `SampleProcessingService`:
+
+- **Devuelve `true` o `false` sin error:** "recibido". El mensaje está guardado.
+- **Lanza una excepción:** "rechazado". No se pudo guardar el mensaje, el
+  plugin no lo pudo interpretar, o no se pudo guardar la muestra.
+
+Si falla el paso 7 la muestra ya está guardada: se anota que la exportación
+quedó pendiente y se reintenta después. No se rechaza al equipo por eso.
+
+### Cómo termina cada caso
+
+| Qué pasa | Estado del mensaje original | Devuelve |
+|---|---|---|
+| Se guardó la muestra | `processed` | `true` |
+| No hay plugin para ese mensaje, o no dice de qué equipo es | `unknown` | `false` |
+| El plugin no pudo interpretarlo, o la muestra no es válida | `parse_failed` | lanza el error |
+| El equipo está deshabilitado en el catálogo | `instrument_disabled` | `false` |
+| La muestra ya estaba | `duplicate` | `false` |
+| La muestra ya estaba, incompleta, y esta la completa | `processed` | `true` |
+| No se pudo guardar la muestra | `save_failed` | lanza el error |
+| No se pudo guardar ni el mensaje original | (no queda) | lanza `MessageNotStoredException` |
+
+---
+
+## SampleProcessingService.cs — la receta
+
+**Constructor.** Recibe los contratos de `Domain.Ports` y arma los pasos:
 
 ```csharp
 public SampleProcessingService(
     IPluginRegistry plugins,
     ISampleRepository samples,
     IInstrumentRepository instruments,
+    IRawMessageStore rawMessages,
     IFileWriter files,
-    IEventBus events)
+    IEventBus events,
+    TimeProvider time,
+    IHostInfo? host = null)
 ```
 
-Recibe **5 ports** por DI. No conoce ninguna implementación concreta. Todo
-lo que va a llamar son interfaces de `Domain.Ports`.
+**Entradas**, una por camino de llegada:
+
+| Método | Para qué |
+|---|---|
+| `ProcessRawMessageAsync(raw, sourceIp)` | Un mensaje que el equipo mandó por red |
+| `ProcessPrintMessageAsync(raw, sourceIp)` | Un informe que el equipo mandó a imprimir |
+| `ProcessPollResultAsync(raw, analyzerType, sourceIp)` | Un resultado pedido a un equipo. El tipo no viene en el mensaje: lo sabe el conector |
+| `ExportAsync(sample)` | Reintentar la exportación de una muestra guardada |
+| `ReinterpretAsync(message)` | Volver a interpretar una muestra guardada |
+
+Las tres primeras llaman al mismo `ProcessAsync`, que recorre los ocho pasos.
 
 ---
 
-### `ProcessRawMessageAsync(raw, sourceIp, ct) → Task<bool>`
+## Pipeline — los pasos
 
-**Entry point para LIMS Ethernet** (TCP 9980 con JSON). Devuelve `true` si
-el sample se procesó OK, `false` si se descartó (payload desconocido o
-duplicado).
+### RawMessageJournal — la bitácora del mensaje
 
-#### Los 10 pasos detallados
+Guarda el mensaje antes que nada (paso 1) y después anota en ese mismo
+registro en qué terminó: `UnknownAsync`, `ParseFailedAsync`,
+`InstrumentDisabledAsync`, `DuplicateAsync`, `SaveFailedAsync`,
+`ProcessedAsync`. De un mensaje no reconocido deja además una copia en archivo;
+si esa copia falla, el mensaje sigue guardado en la base.
 
-**Paso 1 — Decodificar bytes a texto UTF-8.**
+### MessageInterpretation — pasos 2 y 3
 
-```csharp
-try { rawText = Encoding.UTF8.GetString(raw.Span); }
-catch { rawText = null; }
-```
+Busca el plugin y le pide que interprete. No guarda ni anota nada: devuelve
+una `Interpretation`, que es una de tres cosas.
 
-Si los bytes no son UTF-8 válido, `rawText` queda en null. No tira excepción
-todavía — queremos llegar al paso 4 con esa info para guardar el blob como
-"_invalid".
+| Resultado | Cuándo |
+|---|---|
+| `Sample` | Se interpretó |
+| `UnknownReason` | No hay quién lo interprete |
+| `Failure` | Había plugin, pero no pudo |
 
-**Paso 2 — Parsear el JSON y extraer AnalyzerType.**
+Cómo elige el plugin según el camino:
 
-```csharp
-parsed = JsonDocument.Parse(rawText);
-if (parsed.RootElement.TryGetProperty("AnalyzerType", out var t))
-    analyzerType = t.GetString()?.Trim();
-```
+| Camino | Cómo sabe qué plugin usar |
+|---|---|
+| Red | Por el campo `AnalyzerType` del mensaje |
+| Consulta | Por el tipo que le pasa el conector |
+| Impresión | Le pregunta a cada plugin de impresión si el informe es suyo, y usa el primero que lo puede leer |
 
-Si el JSON es inválido, `parsed` queda null. Si no tiene `AnalyzerType`,
-queda string vacío. Tampoco tiramos todavía.
+Lo usan el camino normal y `SampleReinterpreter`.
 
-**Paso 3 — Buscar el plugin.**
+### SampleFinisher — terminar de armar la muestra
 
-```csharp
-var plugin = analyzerType is null ? null : _plugins.FindForType(analyzerType);
-```
+Le pone la huella del mensaje, le inventa un identificador si el equipo no
+mandó ninguno (siempre el mismo para el mismo mensaje) y le agrega los avisos
+de lo que le falta, por ejemplo una destilación sin curva.
 
-El registry itera sus plugins LIMS y devuelve el primero que tenga
-`analyzerType` en sus `SupportedTypes`. Null si ningún plugin lo soporta.
+### InstrumentCatalogStep — paso 4
 
-**Paso 4 — Caso "no sé qué es esto".**
+Anota que el equipo dio señales de vida. Si es la primera vez que se lo ve, lo
+da de alta con la forma en que llegó (red, impresión o consulta). Devuelve si
+está habilitado. La dirección interna compartida de Docker Desktop no se anota
+como la del equipo.
 
-Si `analyzerType` es null o no hay plugin para ese tipo:
+### DuplicateCheck — paso 5
 
-```csharp
-var reason = analyzerType is null
-    ? (rawText is null ? "invalid UTF-8 in payload"
-        : parsed is null ? "invalid JSON"
-        : "missing AnalyzerType field")
-    : $"no plugin registered for AnalyzerType '{analyzerType}'";
-var saved = await _files.WriteUnknownPayloadAsync(raw, analyzerType, sourceIp, reason, now, ct);
-_events.Publish(new DomainEvent.UnknownPayloadReceived(
-    AnalyzerType: analyzerType,
-    SourceIp: sourceIp,
-    Bytes: (ulong)raw.Length,
-    Reason: reason,
-    SavedPath: saved.Path));
-return false;
-```
+Una muestra es repetida si ya hay una del mismo equipo nacida de un mensaje
+idéntico, o del mismo ensayo (mismo identificador y misma hora de inicio).
+Devuelve un `StoredRun`:
 
-**Tres cosas importantes acá**:
-1. El blob se guarda en `db/_unknown/<bucket>/` para auditoría.
-2. Se emite evento `UnknownPayloadReceived` con el detalle.
-3. Retornamos `false` — el caller sabe que NO se procesó pero NO hubo
-   excepción.
+| Campo | Qué significa |
+|---|---|
+| `Duplicate` | Ya está guardada y no hay nada que hacer |
+| `Incomplete` | Ya está guardada, pero sin curva, y la que llega la trae: se completa esa misma muestra |
 
-El operador puede revisar `_unknown/` y ver qué se perdió, por qué, desde
-qué IP. **Visibilidad completa de lo que falla.**
+### SampleExporter — paso 7
 
-**Paso 5 — Parsear con el plugin.**
+Escribe los archivos de una muestra ya guardada y anota cómo terminó
+(`exported` o `failed`). No lanza excepciones. Tiene además `TryAsync`, que
+usan los pasos posteriores al guardado: si uno falla se avisa, pero el camino
+sigue.
 
-```csharp
-try { sample = plugin.ParseMessage(raw, sourceIp, now); }
-catch (DomainException e)
-{
-    _events.Publish(new DomainEvent.PluginParseFailed(analyzerType, e.Message));
-    throw;
-}
-```
+### SampleReinterpreter — volver a interpretar
 
-El plugin convierte los bytes en una entidad `Sample` ya estructurada. Si
-falla, emitimos evento `PluginParseFailed` y propagamos la excepción
-(porque ahora sí, algo está roto en el plugin o el payload — no es un
-caso de borde).
-
-**Paso 6 — Sintetizar SampleIdentifier si está vacío.**
-
-```csharp
-if (string.IsNullOrWhiteSpace(sample.SampleIdentifier))
-    sample.SampleIdentifier = SynthesizeSampleId(sample);
-```
-
-A veces el operador no carga el sample ID en el equipo. En vez de dejarlo
-vacío (lo que rompe la dedup y los nombres de archivo), generamos uno con
-un hash determinístico de serial + startAt + receivedAt. **Mismo input →
-mismo ID generado** (importante para dedup posterior).
-
-**Paso 7 — Upsert del instrumento.**
-
-```csharp
-await UpsertInstrumentAsync(sample, analyzerType, sourceIp, now, ct);
-```
-
-Ver método privado más abajo. Auto-discovery del equipo si es nuevo, touch
-si ya existía.
-
-**Paso 8 — Dedup check.**
-
-```csharp
-if (await _samples.ExistsForRunAsync(sample.Serial.AsString, sample.SampleIdentifier, sample.StartAt, ct))
-{
-    _events.Publish(new DomainEvent.SampleDuplicateSkipped(
-        Serial: sample.Serial.AsString,
-        SampleIdentifier: sample.SampleIdentifier));
-    return false;
-}
-```
-
-Preguntamos al repo: "¿ya tenés un sample con esta terna (serial, sampleId,
-startAt)?". Si sí, salimos. Esto cubre:
-- Equipo que reintenta porque no le llegó el ACK.
-- Operador que manda manualmente algo que ya estaba.
-- Cualquier escenario donde el mismo sample podría procesarse dos veces.
-
-**Paso 9 — Las 3 operaciones de persistencia.**
-
-```csharp
-await RunPersistStepAsync("save_sample", sample,
-    () => _samples.SaveReceivedSampleAsync(sample, ct));
-await RunPersistStepAsync("increment_sample_count", sample,
-    () => _instruments.IncrementSampleCountAsync(sample.Serial.AsString, ct));
-await RunPersistStepAsync("write_artifacts", sample,
-    () => _files.WriteSampleArtifactsAsync(sample, ct));
-```
-
-Cada una envuelta en `RunPersistStepAsync` que captura cualquier excepción,
-emite evento `PersistenceFailed(stage, serial, sampleId, reason)`, y propaga.
-**No se traga ningún error silenciosamente.**
-
-Orden importante:
-1. Save sample primero — si falla, no incrementamos contador.
-2. Increment count después — el contador del instrumento sube con cada
-   sample persistido.
-3. Write artifacts al final — escribir archivos es la operación más lenta
-   y la más propensa a fallar por permisos / disco lleno.
-
-**Paso 10 — Anuncio.**
-
-```csharp
-_events.Publish(new DomainEvent.SampleReceived(
-    Uuid: sample.Uuid,
-    Serial: sample.Serial.AsString,
-    SampleIdentifier: sample.SampleIdentifier,
-    Ibp: sample.Ibp,
-    Fbp: sample.Fbp));
-return true;
-```
-
-Sample procesado OK. El evento lo escucha el WebSocket que notifica a la
-UI en tiempo real.
+No es parte del camino normal. Toma el mensaje original de una muestra ya
+guardada, lo interpreta con los plugins de ahora y actualiza la muestra si algo
+cambió. Conserva su identidad y su fecha de recepción. No vuelve a exportar ni
+borra nada. Lo usa `ReinterpretSamplesUseCase` (`POST /api/samples/reinterpret`).
 
 ---
 
-### `ProcessPrintMessageAsync(raw, sourceIp, ct) → Task<bool>`
+## Cómo agregar un paso nuevo
 
-**Entry point para Print over Ethernet** (TCP 631, IPP o raw PCL).
+Por ejemplo, corregir un valor antes de guardar la muestra.
 
-Estructura idéntica a `ProcessRawMessageAsync` pero con 2 diferencias:
+1. Escribir una clase en `Pipeline\` que haga solo eso, con sus tests.
+2. Crearla en el constructor de `SampleProcessingService`.
+3. Llamarla desde `ProcessAsync`, en el lugar del orden que le toca.
 
-**Diferencia 1: cómo encuentra el plugin.**
+Los demás pasos no se tocan.
 
-En vez de leer un campo `AnalyzerType` del JSON (no hay JSON acá), llama:
-
-```csharp
-var plugin = _plugins.FindForPrint(raw);
-```
-
-El registry itera los plugins print activos y llama
-`AcceptsPrintFormat(raw)` en cada uno. Cada plugin sniff-ea los primeros
-8KB del payload buscando su header marker (`"OptiPMD"`, `"OptiDist"`, etc.).
-Gana el primero que matchea.
-
-**Diferencia 2: método de parseo.**
-
-En vez de `plugin.ParseMessage(...)` usa `plugin.ParsePrintMessage(...)`,
-que sabe procesar PCL + texto + HP-GL.
-
-**Pasos 6-10 son IDÉNTICOS**: synthesize, upsert, dedup, persist 3 steps,
-emit event. Por eso el sample termina en el mismo lugar y con el mismo
-formato downstream — el hotfolder no se entera de por dónde llegó.
+Si el paso cambia la muestra, hay que decidir si también corre en
+`SampleReinterpreter`: si no, una muestra vuelta a interpretar quedaría sin
+ese cambio.
 
 ---
 
-### `UpsertInstrumentAsync(sample, analyzerType, sourceIp, now, ct) → Task` (private)
+## Tests
 
-Maneja el caso "instrumento que ya conocíamos" vs "instrumento nuevo".
-
-```csharp
-var existing = await _instruments.FindBySerialAsync(sample.Serial.AsString, ct);
-Instrument instrument;
-if (existing is not null)
-{
-    existing.Touch(sourceIp, now);  // actualiza LastSeenAt y LastIp
-    instrument = existing;
-}
-else
-{
-    instrument = Instrument.NewDiscovered(
-        AnalyzerSerial.Create(sample.Serial.AsString),
-        analyzerType,
-        sourceIp,
-        now);
-    _events.Publish(new DomainEvent.InstrumentDiscovered(
-        Serial: sample.Serial.AsString,
-        AnalyzerType: analyzerType,
-        Ip: sourceIp));
-}
-await _instruments.UpsertOnContactAsync(instrument, ct);
-```
-
-**Por qué esto es importante**: hace **auto-discovery** de equipos. La
-primera vez que conectan un OptiPMD nuevo al laboratorio, el primer
-sample que llegue va a:
-1. Crear el `Instrument` en el repo.
-2. Emitir `InstrumentDiscovered` que la UI muestra como notificación.
-3. El equipo aparece en la lista de instrumentos sin que nadie lo registre
-   manualmente.
-
----
-
-### `RunPersistStepAsync(stage, sample, step) → Task` (private)
-
-Wrapper para las 3 operaciones del paso 9. Captura excepciones, emite
-evento, propaga.
-
-```csharp
-try { await step(); }
-catch (Exception e)
-{
-    _events.Publish(new DomainEvent.PersistenceFailed(
-        Stage: stage,
-        Serial: sample.Serial.AsString,
-        SampleIdentifier: sample.SampleIdentifier,
-        Reason: e.Message));
-    throw;
-}
-```
-
-El `stage` identifica cuál de las 3 operaciones falló:
-`"save_sample"`, `"increment_sample_count"`, `"write_artifacts"`, o las
-variantes con `[print]` sufijo cuando viene por print mode.
-
-**Patrón clave**: emite el evento ANTES del rethrow. Así el monitoring se
-entera, aunque la excepción suba y mate el use case.
-
----
-
-### `SynthesizeSampleId(sample) → string` (private static)
-
-Genera un identificador determinístico cuando el operador no cargó uno.
-
-```csharp
-var seed = new StringBuilder();
-seed.Append(sample.Serial.AsString);
-seed.Append('|');
-seed.Append(sample.StartAt?.ToUnixTimeMilliseconds() ?? 0);
-seed.Append('|');
-seed.Append(sample.ReceivedAt.ToUnixTimeMilliseconds());
-var hash = (ulong)seed.ToString().GetHashCode();
-var token = hash.ToString("x");
-return $"auto-{token[..Math.Min(token.Length, 10)]}";
-```
-
-Concatena `serial|startAt|receivedAt` y hashea. Resultado: `"auto-3f5a2b9c"`
-o similar.
-
-**Propiedades**:
-- Mismo input → mismo output (determinístico).
-- Diferente sample (diferente startAt o receivedAt) → diferente output.
-- Imposible que coincida con un sampleId humano (prefijo `auto-`).
-
-> **Nota**: `string.GetHashCode()` no es estable entre procesos en .NET
-> Core+. Esto está documentado en `BUG-FINDINGS.md` como un issue
-> potencial — si un proceso muere y el sample se reintenta tras restart,
-> el ID puede cambiar. Pendiente reemplazar por SHA-256 truncado.
-
----
-
-## Por qué importa este servicio
-
-Tres propiedades clave que tienen que entender:
-
-1. **Idempotente**. Si el mismo sample llega dos veces (por reintentos del
-   equipo, por errores de red, por operador manual), se procesa UNA sola
-   vez. La dedup check + el SampleIdentifier determinístico garantizan esto.
-
-2. **Observable**. Cada paso emite eventos auditables: `BeaconReceived`,
-   `InstrumentDiscovered`, `InstrumentTouched`, `SampleReceived`,
-   `SampleDuplicateSkipped`, `PluginParseFailed`,
-   `UnknownPayloadReceived`, `PersistenceFailed`. Cualquier sistema de
-   monitoring se suscribe a estos y reconstruye qué pasó con cada sample.
-
-3. **Fail-loud**. Errores no se tragan. Si una operación de persistencia
-   falla, emite evento + propaga excepción. El operador se entera, no se
-   pierde info silenciosamente.
-
-Estas 3 propiedades hacen el servicio **production-grade** — apto para
-correr 24/7 sin que se rompa la trazabilidad ante eventos atípicos.
+| Archivo | Qué prueba |
+|---|---|
+| `tests/PacCollector.Application.Tests/Services/SampleProcessingServiceTests.cs` | El camino completo, con cada final posible |
+| `tests/PacCollector.Application.Tests/Services/PipelineStepsTests.cs` | Cada paso por separado |
+| `tests/PacCollector.Infrastructure.Tests/LabSessionFixesTests.cs` | El camino con plugins y base reales, y la reinterpretación |
