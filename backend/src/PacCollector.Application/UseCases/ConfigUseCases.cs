@@ -4,14 +4,14 @@ using PacCollector.Domain.Ports;
 
 namespace PacCollector.Application.UseCases;
 
-// devuelve la configuracion actual
+// devuelve la configuracion actual, en la forma en que viaja a la pantalla
 public sealed class GetConfigUseCase
 {
     private readonly IConfigStore _config;
 
     public GetConfigUseCase(IConfigStore config) => _config = config;
 
-    public AppConfig Execute() => _config.Snapshot();
+    public AppConfigDto Execute() => AppConfigDto.FromDomain(_config.Snapshot());
 }
 
 // guarda la configuracion que edita la pantalla: general, formatos de salida y opciones
@@ -31,6 +31,9 @@ public sealed class UpdateConfigUseCase
         _config = config;
         _listeners = listeners;
     }
+
+    // lo que manda la pantalla. Se pasa a la forma de adentro y sigue por el camino de siempre.
+    public OperationResult ExecuteFromScreen(AppConfigDto? request) => Execute(request?.ToDomain());
 
     public OperationResult Execute(AppConfig? newConfig)
     {
