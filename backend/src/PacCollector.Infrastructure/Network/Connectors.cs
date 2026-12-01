@@ -187,16 +187,53 @@ public sealed class PrintConnector : ConnectorBase
 
     public ushort Port { get; private set; } = 631;
 
+    // los puertos adicionales que quedaron abiertos (vacio si no hay, o si esta detenido)
+    public IReadOnlyList<ushort> ExtraPorts { get; private set; } = Array.Empty<ushort>();
+
     protected override Task[] Open(CancellationToken ct)
     {
         var general = _config.Snapshot().General;
-        var port = general.PrintPort;
-        var bind = new IPEndPoint(IPAddress.Any, port);
-        var listener = new TcpListener(bind);
-        listener.Start();
-        Port = port;
+        var ports = new List<ushort> { general.PrintPort };
+        foreach (var extra in general.PrintExtraPorts ?? new List<int>())
+            if (extra is >= 1 and <= 65535 && !ports.Contains((ushort)extra)) ports.Add((ushort)extra);
 
-        var print = new PrintServer(bind, _receivePrint, Log, general.PrintReadTimeoutMs, general.PrintIdleGapMs, general.ShutdownGraceMs, general.MaxMessageBytes, _markSeen);
-        return new[] { Task.Run(() => print.RunAsync(listener, ct)) };
+        // Se abren todos antes de atender ninguno: si uno esta ocupado, no queda la
+        // recepcion a medias, con unos puertos abiertos y otros no.
+        var listeners = new List<(IPEndPoint Bind, TcpListener Listener)>();
+        try
+        {
+            foreach (var port in ports)
+            {
+                var bind = new IPEndPoint(IPAddress.Any, port);
+                var listener = new TcpListener(bind);
+                try
+                {
+                    listener.Start();
+                }
+                catch (SocketException e)
+                {
+                    throw new InvalidOperationException($"no se pudo abrir el puerto de impresión {port}: {e.Message}", e);
+                }
+                listeners.Add((bind, listener));
+            }
+        }
+        catch
+        {
+            foreach (var (_, opened) in listeners) opened.Stop();
+            throw;
+        }
+
+        Port = ports[0];
+        ExtraPorts = ports.Skip(1).ToArray();
+
+        // un servidor por puerto; todos entregan al mismo caso de uso
+        return listeners
+            .Select(l =>
+            {
+                var bind = l.Bind;
+                var print = new PrintServer(bind, _receivePrint, Log, general.PrintReadTimeoutMs, general.PrintIdleGapMs, general.ShutdownGraceMs, general.MaxMessageBytes, _markSeen);
+                return Task.Run(() => print.RunAsync(l.Listener, ct));
+            })
+            .ToArray();
     }
 }

@@ -1,7 +1,9 @@
 // Pantalla de Configuración: el servidor de red (dirección que se anuncia, equipo en línea, arranque, consulta)
 // y la recepción por impresión.
 import type { AppConfigDTO } from "@/domain/outputDTO/AppConfigOutputDTO";
-import { Card, Hint, Row, RowInput, Switch, inputStyle } from "@/presentation/components/common/FormControls";
+import { useContext } from "react";
+import { Card, Hint, Row, RowIdContext, RowInput, Switch, inputStyle } from "@/presentation/components/common/FormControls";
+import { CommitInput } from "@/presentation/components/config/inputs";
 
 export function ServerCard({
   config,
@@ -92,6 +94,40 @@ export function PrintServerCard({ config, updateGeneral }: { config: AppConfigDT
         />
         <Hint>Default 631 (IPP). Algunos equipos usan 9100 (JetDirect raw).</Hint>
       </Row>
+      <Row label="Puertos adicionales">
+        <ExtraPortsInput ports={config.general.printExtraPorts ?? []} onChange={(printExtraPorts) => updateGeneral({ printExtraPorts })} />
+        <Hint>
+          Separados por coma. Sirve para recibir a la vez de equipos que imprimen a puertos distintos: el OptiDist
+          imprime al 9100. En Docker, cada puerto tiene que estar además publicado en docker-compose.yml.
+        </Hint>
+      </Row>
     </Card>
+  );
+}
+
+// lee una lista de puertos escrita por una persona: "9100, 9101". Lo que no es un
+// puerto se descarta, y no quedan repetidos.
+export function parsePorts(text: string): number[] {
+  const ports = text
+    .split(/[\s,;]+/)
+    .map((p) => (/^\d+$/.test(p) ? parseInt(p, 10) : NaN))
+    .filter((p) => Number.isInteger(p) && p >= 1 && p <= 65535);
+  return [...new Set(ports)];
+}
+
+// Los puertos adicionales de impresión. Se escriben como texto y pasan a la
+// configuración recién al salir del campo o al apretar Enter: así se puede escribir
+// "9100, " sin que la pantalla lo reacomode a mitad de camino.
+function ExtraPortsInput({ ports, onChange }: { ports: number[]; onChange: (ports: number[]) => void }) {
+  const id = useContext(RowIdContext);
+  return (
+    <CommitInput
+      id={id}
+      value={ports.join(", ")}
+      placeholder="9100"
+      inputMode="numeric"
+      onCommit={(text) => onChange(parsePorts(text))}
+      style={{ ...inputStyle, width: 160, fontFamily: "ui-monospace, monospace" }}
+    />
   );
 }

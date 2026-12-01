@@ -69,6 +69,7 @@ public sealed class GeneralSettingsDto
     public bool AutoStartServer { get; set; } = Default.AutoStartServer;
     public bool PrintServerEnabled { get; set; } = Default.PrintServerEnabled;
     public ushort PrintPort { get; set; } = Default.PrintPort;
+    public List<int> PrintExtraPorts { get; set; } = new();
     public int PrintReadTimeoutMs { get; set; } = Default.PrintReadTimeoutMs;
     public int PrintIdleGapMs { get; set; } = Default.PrintIdleGapMs;
     public ushort LimsUdpPort { get; set; } = Default.LimsUdpPort;
@@ -99,6 +100,7 @@ public sealed class GeneralSettingsDto
         AutoStartServer = g.AutoStartServer,
         PrintServerEnabled = g.PrintServerEnabled,
         PrintPort = g.PrintPort,
+        PrintExtraPorts = new List<int>(g.PrintExtraPorts ?? new List<int>()),
         PrintReadTimeoutMs = g.PrintReadTimeoutMs,
         PrintIdleGapMs = g.PrintIdleGapMs,
         LimsUdpPort = g.LimsUdpPort,
@@ -130,6 +132,7 @@ public sealed class GeneralSettingsDto
         AutoStartServer = AutoStartServer,
         PrintServerEnabled = PrintServerEnabled,
         PrintPort = PrintPort,
+        PrintExtraPorts = new List<int>(PrintExtraPorts ?? new List<int>()),
         PrintReadTimeoutMs = PrintReadTimeoutMs,
         PrintIdleGapMs = PrintIdleGapMs,
         LimsUdpPort = LimsUdpPort,

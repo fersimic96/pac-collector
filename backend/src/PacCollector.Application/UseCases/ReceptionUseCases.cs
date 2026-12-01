@@ -136,6 +136,9 @@ public sealed class GetServerStatusUseCase
             PrintRunning: _listeners.PrintRunning,
             // si esta corriendo, el puerto realmente abierto; si no, el que se va a usar al arrancar
             PrintPort: _listeners.PrintRunning ? _listeners.PrintPort : general.PrintPort,
+            PrintExtraPorts: _listeners.PrintRunning
+                ? (_listeners.PrintExtraPorts ?? Array.Empty<ushort>()).Select(p => (int)p).ToList()
+                : (general.PrintExtraPorts ?? new List<int>()).ToList(),
             ListenerError: _listeners.LimsError,
             PrintListenerError: _listeners.PrintError,
             ListenerWarning: _listeners.LimsWarning,

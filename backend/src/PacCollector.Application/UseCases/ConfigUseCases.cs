@@ -79,6 +79,7 @@ public sealed class UpdateConfigUseCase
             _listeners.StartLims();
         }
         var printChanged = before.General.PrintPort != after.PrintPort
+            || !(before.General.PrintExtraPorts ?? new List<int>()).SequenceEqual(after.PrintExtraPorts ?? new List<int>())
             || before.General.PrintReadTimeoutMs != after.PrintReadTimeoutMs
             || before.General.PrintIdleGapMs != after.PrintIdleGapMs;
         if (_listeners.PrintRunning && printChanged)

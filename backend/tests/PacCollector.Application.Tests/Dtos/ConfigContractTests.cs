@@ -45,7 +45,8 @@ public class ConfigContractTests
         var factory = new GeneralSettings();
 
         foreach (var p in typeof(GeneralSettings).GetProperties().Where(p => p.CanWrite))
-            p.GetValue(general).Should().Be(p.GetValue(factory), $"{p.Name} sin valor en el pedido tiene que quedar de fábrica");
+            // BeEquivalentTo: una lista vale por lo que contiene, no por ser el mismo objeto
+            p.GetValue(general).Should().BeEquivalentTo(p.GetValue(factory), $"{p.Name} sin valor en el pedido tiene que quedar de fábrica");
 
         var formats = new OutputFormatsDto().ToDomain();
         foreach (var p in typeof(OutputFormats).GetProperties().Where(p => p.CanWrite))

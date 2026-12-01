@@ -20,7 +20,7 @@ export function Card({ title, children }: { title: string; children: React.React
 }
 
 // el id del campo de la fila, para que la etiqueta quede asociada a su campo
-const RowIdContext = createContext<string | undefined>(undefined);
+export const RowIdContext = createContext<string | undefined>(undefined);
 
 export function Row({ label, children }: { label: string; children: React.ReactNode }) {
   const id = useId();

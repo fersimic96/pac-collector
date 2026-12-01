@@ -16,6 +16,7 @@ export class ConfigRepositoryImpl implements IConfigRepository {
   private _toOutputDTO(raw: AppConfigDTO): AppConfigDTO {
     return {
       ...raw,
+      general: { ...raw.general, printExtraPorts: raw.general?.printExtraPorts ?? [] },
       instruments: raw.instruments ?? {},
       instrumentRoutes: raw.instrumentRoutes ?? {},
     };

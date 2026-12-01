@@ -63,6 +63,7 @@ public sealed class ListenerManager : IListenerControl
     public ushort LimsUdpPort => _lims.UdpPort;
     public ushort LimsTcpPort => _lims.TcpPort;
     public ushort PrintPort => _print.Port;
+    public IReadOnlyList<ushort> PrintExtraPorts => _print.Running ? _print.ExtraPorts : Array.Empty<ushort>();
 
     // ─── ARRANCAR Y PARAR ─────────────────────────────────────────────────────
     // Los llama AutoStartReceptionUseCase al iniciar, o la pantalla vía /api/listeners.

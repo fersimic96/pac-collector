@@ -42,6 +42,8 @@ export interface GeneralSettingsDTO {
   printServerEnabled: boolean;
   
   printPort: number;
+  // otros puertos donde también se reciben informes impresos (por ejemplo 9100)
+  printExtraPorts: number[];
   // recepción por red: puertos, espera entre tramos de un mensaje y tamaño máximo
   limsUdpPort: number;
   limsTcpPort: number;

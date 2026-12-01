@@ -8,6 +8,8 @@ export interface ServerStatusDTO {
   running: boolean;
   printRunning: boolean;
   printPort: number;
+  // otros puertos de impresión abiertos
+  printExtraPorts?: number[] | null;
   // por qué no arrancó la recepción la última vez (por ejemplo, puerto ocupado)
   listenerError: string | null;
   printListenerError: string | null;
