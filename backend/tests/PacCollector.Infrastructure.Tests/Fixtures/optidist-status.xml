@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="utf-8"?><OptiDist version="1">
+<Response><command>Get</command><argument>PollStatus</argument></Response>
+<PollStatus>
+<achSerialNumber>15003</achSerialNumber>
+<achInstrumentName>15003</achInstrumentName>
+<achProtocolVersion>1.0</achProtocolVersion>
+<nDistillationStatus>0</nDistillationStatus>
+<achDistillationStatus> </achDistillationStatus>
+<lactVolume>10467</lactVolume>
+<lChargeVolume>100000</lChargeVolume>
+<lDistRate>0</lDistRate>
+<ulTestRunCriteria>160727</ulTestRunCriteria>
+<nBasePlateId>0</nBasePlateId>
+<achBasePlate>50</achBasePlate>
+<lVaporTmpC>29490</lVaporTmpC>
+<lSampleTmpC>-2147483648</lSampleTmpC>
+<lHeaterTmpC>33668</lHeaterTmpC>
+<lCondenserTmpC>40002</lCondenserTmpC>
+<lReceiverTmpC>29655</lReceiverTmpC>
+<lAmbientTmpC>33969</lAmbientTmpC>
+<lAirPressure>891</lAirPressure>
+<achSampleNo>TEST-001</achSampleNo>
+<achNotes>nota de prueba</achNotes>
+<achOperator>OPERADOR</achOperator>
+<achProductName>PRODUCTO</achProductName>
+<nTempUnit>0</nTempUnit>
+<nPressureUnit>2</nPressureUnit>
+<nDistTime>2222</nDistTime>
+<ulNewData>1</ulNewData>
+<nAlarmId>0</nAlarmId>
+<nMsgId>0</nMsgId>
+<ulAnalyserModi>0</ulAnalyserModi>
+</PollStatus></OptiDist>

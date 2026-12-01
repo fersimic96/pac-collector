@@ -93,4 +93,32 @@ public class ExportPathsUniqueNameTests
 
         ExportPaths.UniqueBaseName(td.File("a.json"), "a", S("12345678-aaaa"), "{}").Should().Be("a");
     }
+
+    [Fact]
+    public void KeepNewest_LeavesOnlyTheNewestFiles()
+    {
+        using var td = new TempDir();
+        for (var i = 1; i <= 5; i++)
+        {
+            var path = td.File($"m{i}.txt");
+            File.WriteAllText(path, "x");
+            File.SetLastWriteTimeUtc(path, new DateTime(2026, 11, 20, 10, i, 0, DateTimeKind.Utc));
+        }
+
+        ExportPaths.KeepNewest(td.Path, 2);
+
+        Directory.GetFiles(td.Path).Select(Path.GetFileName).Order().Should().Equal("m4.txt", "m5.txt");
+    }
+
+    [Fact]
+    public void KeepNewest_WithAMissingFolderOrZero_DoesNothing()
+    {
+        using var td = new TempDir();
+        File.WriteAllText(td.File("a.txt"), "x");
+
+        ExportPaths.KeepNewest(td.File("no-existe"), 3);
+        ExportPaths.KeepNewest(td.Path, 0);
+
+        File.Exists(td.File("a.txt")).Should().BeTrue();
+    }
 }

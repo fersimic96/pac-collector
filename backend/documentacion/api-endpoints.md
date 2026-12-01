@@ -49,6 +49,13 @@ Estados: `received`, `processed`, `unknown`, `parse_failed`, `duplicate`,
 En `PUT` y en `route`, un campo que no viene (o viene `null`) no se toca. En
 `route`, un texto vacío borra ese campo.
 
+Campos de `PUT`: `analyzerType`, `alias`, `enabled`, `connection`
+(`lims_ethernet`, `print` o `poll`), `notes`, `ip` y, para la conexión por
+consulta, `pollPort`, `pollIntervalMs` y `pollReadResults`.
+
+El alias de un equipo es uno solo y vive en el catálogo. Si se manda `alias` en
+`route` para un equipo que está en el catálogo, se guarda ahí.
+
 ## Configuración
 
 | Método | Dirección | Caso de uso | Qué hace |
@@ -65,12 +72,18 @@ En `PUT` y en `route`, un campo que no viene (o viene `null`) no se toca. En
 | POST | `/api/listeners/stop` | `StopReceptionUseCase` | La detiene |
 | POST | `/api/print-listener/start` | `StartReceptionUseCase` | Arranca la recepción por impresión; 409 si no pudo |
 | POST | `/api/print-listener/stop` | `StopReceptionUseCase` | La detiene |
+| POST | `/api/poll-listener/start` | `StartReceptionUseCase` | Arranca la consulta a los equipos del catálogo con conexión por consulta |
+| POST | `/api/poll-listener/stop` | `StopReceptionUseCase` | La detiene |
+
+El estado incluye `pollRunning`, `pollError` y `pollDevices` (un registro por
+equipo consultado: conectado, último error, si tiene un resultado pendiente).
 
 ## Plugins
 
 | Método | Dirección | Caso de uso | Qué hace |
 |---|---|---|---|
-| GET | `/api/plugins` | `ListPluginsUseCase` | Plugins de red |
+| GET | `/api/plugins` | `ListPluginsUseCase` | Plugins de red y por consulta |
+| GET | `/api/instrument-types` | `ListInstrumentTypesUseCase` | Cómo se muestra cada tipo de equipo: resultado principal, etiqueta, unidad y campos |
 | PATCH | `/api/plugins/{id}/enabled` | `SetPluginEnabledUseCase` | Habilita o deshabilita; 404 si no existe |
 | POST | `/api/plugins/lims` | `UploadPluginUseCase` | Sube un plugin de red (el cuerpo es su especificación) |
 | POST | `/api/plugins/print` | `UploadPluginUseCase` | Sube un plugin de impresión |
@@ -112,6 +125,11 @@ Tipos: `beacon_received`, `instrument_discovered`, `instrument_touched`,
 
 ## Seguridad
 
-La API no tiene control de acceso y acepta pedidos de cualquier origen. Por eso
-escucha solo en `127.0.0.1`, y en Docker el puerto se publica solo en esa
-dirección. No hay que exponerla a la red.
+La API no tiene usuarios ni claves. Tiene dos protecciones:
+
+- Escucha solo en `127.0.0.1`, y en Docker el puerto se publica solo en esa
+  dirección. No hay que exponerla a la red.
+- Rechaza con 403 los pedidos que un navegador manda desde otra página (los que
+  traen un encabezado `Origin` distinto del propio sitio). No está habilitado
+  CORS. Para desarrollar con el frontend en otro puerto, se agrega su origen en
+  la variable `PAC_COLLECTOR_ALLOWED_ORIGINS`.

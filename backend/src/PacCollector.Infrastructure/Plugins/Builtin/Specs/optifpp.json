@@ -2,6 +2,10 @@
   "pluginId": "optifpp-builtin",
   "displayName": "PAC OptiFPP",
   "analyzerType": "OptiFPP",
+  "visualization": "scalar",
+  "primaryKeys": ["Cfpp_Result", "CFPP", "FilterPluggingPoint"],
+  "primaryLabel": "CFPP",
+  "primaryUnit": "°C",
   "vendor": "PAC Collector",
   "version": "0.1.0",
   "fieldSpecs": [

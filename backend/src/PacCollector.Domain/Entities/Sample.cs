@@ -56,6 +56,9 @@ public sealed class Sample
 
     // huella (SHA-256 en hexadecimal) del mensaje original tal como llegó.
     // Dos mensajes idénticos tienen la misma huella: sirve para detectar repetidos.
+    // en que formato esta RawJson: "json" o "xml" (el OptiDist entrega XML)
+    public string RawFormat { get; set; } = "json";
+
     public string ContentHash { get; set; } = string.Empty;
 
     // true si es un ensayo de destilación: lleva el archivo de texto clásico de LIMS.

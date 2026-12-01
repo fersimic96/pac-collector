@@ -12,6 +12,9 @@ public static class PluginEndpoints
     {
         app.MapGet("/api/plugins", (ListPluginsUseCase uc) => Results.Ok(uc.Execute()));
 
+        // como mostrar las muestras de cada tipo de equipo (resultado principal, etiquetas, unidades)
+        app.MapGet("/api/instrument-types", (ListInstrumentTypesUseCase uc) => Results.Ok(uc.Execute()));
+
         app.MapPatch("/api/plugins/{id}/enabled",
             (string id, SetPluginEnabledRequest req, SetPluginEnabledUseCase uc) =>
                 uc.Execute(id, req.Enabled)

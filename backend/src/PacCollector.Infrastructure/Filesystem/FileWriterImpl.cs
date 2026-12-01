@@ -24,6 +24,7 @@ public sealed class FileWriterImpl : IFileWriter
     private static readonly CultureInfo Inv = CultureInfo.InvariantCulture;
 
     private readonly IConfigStore _config;
+    private readonly IInstrumentRepository? _instruments;   // el catalogo: de ahi sale el alias del equipo
     private readonly ExportPaths _paths;                 // en que carpeta y con que nombre
     private readonly HotFolderExporter _hotFolder;       // el archivo para el LIMS
     private readonly UnknownPayloadWriter _unknown;      // copia de los mensajes no reconocidos
@@ -33,9 +34,11 @@ public sealed class FileWriterImpl : IFileWriter
         string dbDir,
         string recentDir,
         IConfigStore config,
-        IReadOnlyDictionary<string, HotfolderTemplate>? hotfolderTemplates = null)
+        IReadOnlyDictionary<string, HotfolderTemplate>? hotfolderTemplates = null,
+        IInstrumentRepository? instruments = null)
     {
         _config = config;
+        _instruments = instruments;
         _paths = new ExportPaths(dbDir, recentDir);
         _hotFolder = new HotFolderExporter(
             hotfolderTemplates ?? new Dictionary<string, HotfolderTemplate>(StringComparer.Ordinal));
@@ -63,16 +66,18 @@ public sealed class FileWriterImpl : IFileWriter
         var delimiter = general.Delimiter == "TAB" ? "\t" : general.Delimiter;
         var eolStr = EolTranslator.Translate(general.Eol);
 
+        // el mensaje original se guarda con su formato: "json", o "xml" para el OptiDist
+        var rawFormat = string.Equals(sample.RawFormat, "xml", StringComparison.OrdinalIgnoreCase) ? "xml" : "json";
         var dbRoot = _paths.DbRoot(sample, cfg);
         var recentRoot = _paths.RecentRoot(sample, cfg);
         // el nombre no pisa el archivo de otra muestra que coincida en serie, identificador y minuto
         var plainName = ExportPaths.BaseFilename(sample, general);
         var baseName = ExportPaths.UniqueBaseName(
-            Path.Combine(dbRoot, "json", $"{plainName}.json"), plainName, sample, sample.RawJson);
+            Path.Combine(dbRoot, rawFormat, $"{plainName}.{rawFormat}"), plainName, sample, sample.RawJson);
 
-        await EnsureDirsAsync(dbRoot, formats, ct);
+        await EnsureDirsAsync(dbRoot, formats, rawFormat, ct);
         if (formats.MirrorToRecent)
-            await EnsureDirsAsync(recentRoot, formats, ct);
+            await EnsureDirsAsync(recentRoot, formats, rawFormat, ct);
 
         var dbGlobal = _paths.GlobalDir;
         if (formats.WriteGlobalMasterCsv)
@@ -82,7 +87,7 @@ public sealed class FileWriterImpl : IFileWriter
         // lo dice el plugin que interpreto la muestra (su especificacion), no un nombre de equipo escrito aca
         var isDistillation = sample.IsDistillation;
 
-        var jsonPath = Path.Combine(dbRoot, "json", $"{baseName}.json");
+        var jsonPath = Path.Combine(dbRoot, rawFormat, $"{baseName}.{rawFormat}");
         if (formats.WriteJson)
             await AtomicWriter.WriteAllTextAsync(jsonPath, sample.RawJson, ct);
 
@@ -105,18 +110,25 @@ public sealed class FileWriterImpl : IFileWriter
         if (formats.WriteCurveCsv && !sample.Curve.IsEmpty)
             await AtomicWriter.WriteAllTextAsync(curvePath, SampleFormatters.CurveCsv(sample), ct);
 
-        await _hotFolder.WriteAsync(sample, cfg, baseName, isDistillation, ct);
+        var catalogAlias = _instruments is null
+            ? null
+            : (await _instruments.FindBySerialAsync(sample.Serial.AsString, ct))?.Alias;
+        await _hotFolder.WriteAsync(sample, cfg, baseName, isDistillation, catalogAlias, ct);
 
         if (formats.MirrorToRecent)
         {
             if (formats.WriteJson)
-                TryCopy(jsonPath, Path.Combine(recentRoot, "json", $"{baseName}.json"));
+                TryCopy(jsonPath, Path.Combine(recentRoot, rawFormat, $"{baseName}.{rawFormat}"));
             if (formats.WriteLimsTxt && isDistillation)
                 TryCopy(txtPath, Path.Combine(recentRoot, "samples", $"{baseName}.txt"));
             if (formats.WriteLegibleTxt)
                 TryCopy(reportPath, Path.Combine(recentRoot, "reports", $"{baseName}.legible.txt"));
             if (formats.WriteCurveCsv && !sample.Curve.IsEmpty)
                 TryCopy(curvePath, Path.Combine(recentRoot, "curves", $"{baseName}.curva.csv"));
+
+            // la carpeta de recientes guarda solo los ultimos archivos de cada tipo
+            foreach (var sub in new[] { rawFormat, "samples", "reports", "curves" })
+                ExportPaths.KeepNewest(Path.Combine(recentRoot, sub), (int)general.RecentKeep);
         }
 
         if (formats.WriteLegibleTxt && reportBody is not null)
@@ -138,10 +150,10 @@ public sealed class FileWriterImpl : IFileWriter
         }
     }
 
-    private static async Task EnsureDirsAsync(string folderRoot, OutputFormats formats, CancellationToken ct)
+    private static async Task EnsureDirsAsync(string folderRoot, OutputFormats formats, string rawFormat, CancellationToken ct)
     {
         var subs = new List<string>();
-        if (formats.WriteJson) subs.Add("json");
+        if (formats.WriteJson) subs.Add(rawFormat);
         if (formats.WriteLimsTxt) subs.Add("samples");
         if (formats.WriteLegibleTxt) subs.Add("reports");
         if (formats.WriteCurveCsv) subs.Add("curves");

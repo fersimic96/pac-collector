@@ -64,6 +64,12 @@ public sealed class PacInstrumentSpec
     // true si el equipo hace ensayos de destilacion (lleva el archivo de texto clasico de LIMS)
     public bool Distillation { get; set; }
 
+    // como mostrar las muestras de este equipo (ver InstrumentTypePresentation)
+    public string Visualization { get; set; } = "";
+    public List<string> PrimaryKeys { get; set; } = new();
+    public string PrimaryLabel { get; set; } = "";
+    public string PrimaryUnit { get; set; } = "";
+
     // como viene armado el mensaje de este equipo. Si falta, es el formato
     // clasico de los Opti: todo dentro de "DataDictionary".
     public PacMessageFormat Message { get; set; } = new();

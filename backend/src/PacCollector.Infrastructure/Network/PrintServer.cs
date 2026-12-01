@@ -12,8 +12,9 @@ namespace PacCollector.Infrastructure.Network;
 public sealed class PrintServer
 {
     private const int HeadersMax = 65_536;
-    private const int ReadTimeoutMs = 15_000;
-    private const int IdleGapMs = 800;
+    // salen de la configuracion (antes estaban fijos en el codigo)
+    private readonly int _readTimeoutMs;
+    private readonly int _idleGapMs;
     private const int RawMaxBytes = 4 * 1024 * 1024;
     private const int DetectMinBytes = 32;
     private const int DetectPerReadMs = 300;
@@ -28,8 +29,12 @@ public sealed class PrintServer
     public PrintServer(
         IPEndPoint bindAddr,
         ReceivePrintUseCase receivePrint,
-        Action<string>? log = null)
+        Action<string>? log = null,
+        int readTimeoutMs = 15_000,
+        int idleGapMs = 800)
     {
+        _readTimeoutMs = Math.Clamp(readTimeoutMs, 500, 300_000);
+        _idleGapMs = Math.Clamp(idleGapMs, 50, 60_000);
         _bindAddr = bindAddr;
         _receivePrint = receivePrint;
         _log = log;
@@ -137,7 +142,7 @@ public sealed class PrintServer
             if (uelCount >= 2) break;
 
             using var cts = CancellationTokenSource.CreateLinkedTokenSource(ct);
-            cts.CancelAfter(IdleGapMs);
+            cts.CancelAfter(_idleGapMs);
             int n;
             try { n = await stream.ReadAsync(chunk, cts.Token).ConfigureAwait(false); }
             catch (OperationCanceledException) when (!ct.IsCancellationRequested) { break; }
@@ -176,7 +181,7 @@ public sealed class PrintServer
 
         while (headersEnd < 0 && buf.Count < HeadersMax)
         {
-            var n = await ReadWithTimeoutAsync(stream, chunk, ReadTimeoutMs, ct).ConfigureAwait(false);
+            var n = await ReadWithTimeoutAsync(stream, chunk, _readTimeoutMs, ct).ConfigureAwait(false);
             if (n <= 0) break;
             buf.AddRange(chunk[..n]);
             headersEnd = IndexOfSubseq(buf, HeaderTerminator);
@@ -197,7 +202,7 @@ public sealed class PrintServer
         {
             var need = headersEnd + contentLength - buf.Count;
             var want = Math.Min(need, chunk.Length);
-            var n = await ReadWithTimeoutAsync(stream, chunk.AsMemory(0, want), ReadTimeoutMs, ct).ConfigureAwait(false);
+            var n = await ReadWithTimeoutAsync(stream, chunk.AsMemory(0, want), _readTimeoutMs, ct).ConfigureAwait(false);
             if (n <= 0) break;
             buf.AddRange(chunk[..n]);
         }

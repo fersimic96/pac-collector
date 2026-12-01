@@ -62,6 +62,22 @@ internal sealed class ExportPaths
         return string.Join("_", parts);
     }
 
+    // deja en la carpeta solo los "keep" archivos mas nuevos. Es mantenimiento: si
+    // falla no se interrumpe el guardado de la muestra.
+    public static void KeepNewest(string dir, int keep)
+    {
+        if (keep < 1) return;
+        try
+        {
+            if (!Directory.Exists(dir)) return;
+            var old = new DirectoryInfo(dir).GetFiles()
+                .OrderByDescending(f => f.LastWriteTimeUtc).ThenByDescending(f => f.Name, StringComparer.Ordinal)
+                .Skip(keep);
+            foreach (var file in old) file.Delete();
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { /* se reintenta con la proxima muestra */ }
+    }
+
     // Devuelve un nombre base que no pise el archivo de OTRA muestra.
     //
     // El nombre base sale de serie + identificador + minuto de inicio, asi que dos

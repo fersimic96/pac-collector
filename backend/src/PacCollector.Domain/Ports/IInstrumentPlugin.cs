@@ -16,7 +16,32 @@ public interface IInstrumentPlugin
     string Vendor { get; }
     IReadOnlyList<string> SupportedTypes { get; }
     IReadOnlyDictionary<string, FieldMeta> FieldDescriptions { get; }
+
+    // como mostrar las muestras de este tipo de equipo
+    InstrumentTypePresentation Presentation { get; }
 }
+
+// Como mostrar las muestras de un tipo de equipo. Lo declara la especificacion
+// del plugin; las pantallas no tienen esta informacion escrita por su cuenta.
+public sealed record InstrumentTypePresentation(
+    // "distillation" (curva), "scalar" (un valor), "dual" (dos valores), "composition" (lista) o "none"
+    string Visualization,
+    // nombres posibles del campo del resultado principal, en orden de preferencia
+    // (el mismo dato puede llamarse distinto segun llegue por red o por impresion)
+    IReadOnlyList<string> PrimaryKeys,
+    string PrimaryLabel,
+    string PrimaryUnit)
+{
+    public static readonly InstrumentTypePresentation None = new("none", Array.Empty<string>(), "", "");
+    public static readonly InstrumentTypePresentation Distillation = new("distillation", Array.Empty<string>(), "", "");
+}
+
+// la descripcion completa de un tipo de equipo, para la pantalla
+public sealed record InstrumentTypeDescription(
+    string AnalyzerType,
+    string DisplayName,
+    InstrumentTypePresentation Presentation,
+    IReadOnlyDictionary<string, FieldMeta> Fields);
 
 // interpreta un mensaje que el equipo mando por red (el JSON de LIMS Ethernet).
 // Se lo elige por el tipo de equipo que declara el mensaje.

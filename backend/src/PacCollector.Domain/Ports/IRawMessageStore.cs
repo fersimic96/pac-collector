@@ -1,7 +1,7 @@
 namespace PacCollector.Domain.Ports;
 
 // por donde llego un mensaje
-public enum RawMessageChannel { Lims, Print }
+public enum RawMessageChannel { Lims, Print, Poll }
 
 // que paso con un mensaje despues de guardarlo
 public enum RawMessageStatus

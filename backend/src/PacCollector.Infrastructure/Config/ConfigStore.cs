@@ -45,7 +45,26 @@ public sealed class ConfigStore : IConfigStore
         lock (_lock) return _config.Clone();
     }
 
+    // candado de escritura: una sola modificacion a la vez
+    private readonly Lock _writeGate = new();
+
     public void Replace(AppConfig newConfig)
+    {
+        lock (_writeGate) ReplaceCore(newConfig);
+    }
+
+    public AppConfig Update(Action<AppConfig> change)
+    {
+        lock (_writeGate)
+        {
+            var current = Snapshot();
+            change(current);
+            ReplaceCore(current);
+            return current.Clone();
+        }
+    }
+
+    private void ReplaceCore(AppConfig newConfig)
     {
         var parent = Path.GetDirectoryName(_path);
         if (!string.IsNullOrEmpty(parent))

@@ -10,7 +10,7 @@ namespace PacCollector.Infrastructure.Persistence.Sqlite;
 public sealed class SqliteDatabase
 {
     // numero de version del esquema. Al cambiar las tablas, sumar un paso en Migrate.
-    private const int SchemaVersion = 1;
+    private const int SchemaVersion = 2;
 
     private readonly string _connectionString;
 
@@ -118,6 +118,19 @@ public sealed class SqliteDatabase
                 CREATE INDEX ix_instruments_ip ON instruments (last_ip);
                 """, tx);
             Execute(conn, "PRAGMA user_version = 1;", tx);
+            tx.Commit();
+        }
+
+        // version 2: datos de la conexion por consulta en el catalogo
+        if (current < 2)
+        {
+            using var tx = conn.BeginTransaction();
+            Execute(conn, """
+                ALTER TABLE instruments ADD COLUMN poll_port          INTEGER NOT NULL DEFAULT 8825;
+                ALTER TABLE instruments ADD COLUMN poll_interval_ms   INTEGER NOT NULL DEFAULT 1000;
+                ALTER TABLE instruments ADD COLUMN poll_read_results  INTEGER NOT NULL DEFAULT 0;
+                """, tx);
+            Execute(conn, "PRAGMA user_version = 2;", tx);
             tx.Commit();
         }
     }

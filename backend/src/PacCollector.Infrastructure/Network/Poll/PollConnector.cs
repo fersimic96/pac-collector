@@ -1,0 +1,263 @@
+using System.Text;
+using PacCollector.Application.UseCases;
+using PacCollector.Domain.Entities;
+using PacCollector.Domain.Ports;
+
+namespace PacCollector.Infrastructure.Network.Poll;
+
+// Conector POR CONSULTA: aca el programa es el que llama. Abre una conexion con
+// cada equipo del catalogo que tenga esa forma de conexion, le pregunta el estado
+// cada tanto y, si el equipo dice que tiene un resultado nuevo, se lo pide.
+//
+// Hoy sabe hablar con un solo tipo de equipo: el OptiDist (TCP 8825, XML).
+//
+// LO UNICO QUE SE LE MANDA AL EQUIPO son dos pedidos de lectura:
+//   "Get PollStatus"  y  "Get Result"
+// No hay ningun otro texto de pedido en este conector ni en OptiDistProtocol.
+//
+// Pedir el resultado tiene un efecto en el equipo: lo da por entregado. Si otro
+// programa (el LIMS del fabricante) tambien lo esta esperando, no lo va a
+// recibir. Por eso cada equipo tiene la opcion "leer resultados", apagada de
+// fabrica: con ella apagada solo se mira el estado.
+public sealed class PollConnector : ConnectorBase
+{
+    // tipos de equipo para los que hay protocolo de consulta
+    public static readonly IReadOnlySet<string> SupportedTypes =
+        new HashSet<string>(StringComparer.OrdinalIgnoreCase) { OptiDistProtocol.AnalyzerType };
+
+    private readonly IConfigStore _config;
+    private readonly IInstrumentRepository _instruments;
+    private readonly ReceivePollResultUseCase _receive;
+    private readonly Lock _statesGate = new();
+    private Dictionary<string, PollDeviceState> _states = new(StringComparer.OrdinalIgnoreCase);
+
+    public PollConnector(
+        IConfigStore config,
+        IInstrumentRepository instruments,
+        ReceivePollResultUseCase receive,
+        Action<string>? log = null) : base(log)
+    {
+        _config = config;
+        _instruments = instruments;
+        _receive = receive;
+    }
+
+    public override InstrumentConnection Kind => InstrumentConnection.Poll;
+
+    // estado de cada equipo que se esta consultando
+    public IReadOnlyList<PollDeviceStatus> Devices
+    {
+        get
+        {
+            lock (_statesGate)
+                return _states.Values.Select(s => s.Snapshot()).OrderBy(s => s.Serial, StringComparer.Ordinal).ToList();
+        }
+    }
+
+    protected override Task[] Open(CancellationToken ct)
+    {
+        var general = _config.Snapshot().General;
+        var all = _instruments.ListAllAsync(ct).GetAwaiter().GetResult();
+
+        var states = new Dictionary<string, PollDeviceState>(StringComparer.OrdinalIgnoreCase);
+        var tasks = new List<Task>();
+        foreach (var instrument in all)
+        {
+            if (instrument.Connection != InstrumentConnection.Poll || !instrument.Enabled) continue;
+
+            var state = new PollDeviceState(instrument.Serial.AsString, instrument.LastIp, instrument.Alias);
+            states[state.Serial] = state;
+
+            if (string.IsNullOrWhiteSpace(instrument.LastIp))
+            {
+                state.SetError("el equipo no tiene direccion cargada en el catalogo");
+                continue;
+            }
+            if (!SupportedTypes.Contains(instrument.AnalyzerType))
+            {
+                state.SetError($"no hay protocolo de consulta para el tipo {instrument.AnalyzerType}");
+                continue;
+            }
+
+            var device = new PollDevice(
+                Serial: instrument.Serial.AsString,
+                Ip: instrument.LastIp.Trim(),
+                Port: instrument.PollPort,
+                ReadResults: instrument.PollReadResults,
+                IntervalMs: instrument.PollIntervalMs);
+            var poller = new OptiDistPoller(device, general.PollConnectTimeoutMs, general.PollReceiveTimeoutMs,
+                general.PollReconnectDelayMs, OnResultAsync, state, Log);
+            tasks.Add(Task.Run(() => poller.RunAsync(ct), ct));
+        }
+
+        lock (_statesGate) _states = states;
+        Log?.Invoke($"[poll] {tasks.Count} equipo(s) en consulta, {states.Count - tasks.Count} sin poder consultarse");
+        return tasks.ToArray();
+    }
+
+    private Task<bool> OnResultAsync(string resultXml, string ip, CancellationToken ct)
+        => _receive.ExecuteAsync(Encoding.UTF8.GetBytes(resultXml), OptiDistProtocol.AnalyzerType, ip, ct);
+}
+
+public sealed record PollDevice(string Serial, string Ip, int Port, bool ReadResults, int IntervalMs);
+
+// lo que se sabe en este momento de un equipo en consulta
+public sealed class PollDeviceState
+{
+    private readonly Lock _lock = new();
+    private bool _connected;
+    private string? _lastError;
+    private DateTimeOffset? _lastSeenAt;
+    private string? _statusText;
+    private bool _pendingResult;
+    private string? _lastSampleId;
+    private DateTimeOffset? _lastResultAt;
+
+    public PollDeviceState(string serial, string? ip, string? alias)
+    {
+        Serial = serial;
+        Ip = ip;
+        Alias = alias;
+    }
+
+    public string Serial { get; }
+    public string? Ip { get; }
+    public string? Alias { get; }
+    public string DisplayName => string.IsNullOrWhiteSpace(Alias) ? Serial : Alias;
+
+    public void SetConnecting() { lock (_lock) { _connected = false; _lastError = null; } }
+
+    public void SetStatus(string statusText, bool pendingResult)
+    {
+        lock (_lock)
+        {
+            _connected = true;
+            _lastError = null;
+            _statusText = statusText;
+            _pendingResult = pendingResult;
+            _lastSeenAt = DateTimeOffset.UtcNow;
+        }
+    }
+
+    public void SetError(string error) { lock (_lock) { _connected = false; _lastError = error; } }
+
+    public void SetStopped() { lock (_lock) _connected = false; }
+
+    public void SetLastResult(string sampleId)
+    {
+        lock (_lock) { _lastSampleId = sampleId; _lastResultAt = DateTimeOffset.UtcNow; }
+    }
+
+    public PollDeviceStatus Snapshot()
+    {
+        lock (_lock)
+            return new PollDeviceStatus(Serial, Ip, _connected, _lastError, _lastSeenAt, _statusText,
+                _pendingResult, _lastSampleId, _lastResultAt);
+    }
+}
+
+// consulta a UN OptiDist: conecta, pregunta el estado cada tanto y pide el
+// resultado solo si el equipo avisa que hay uno nuevo y la lectura esta permitida
+public sealed class OptiDistPoller
+{
+    private readonly PollDevice _device;
+    private readonly TimeSpan _connectTimeout;
+    private readonly TimeSpan _receiveTimeout;
+    private readonly TimeSpan _reconnectDelay;
+    private readonly Func<string, string, CancellationToken, Task<bool>> _onResult;
+    private readonly PollDeviceState _state;
+    private readonly Action<string>? _log;
+
+    public OptiDistPoller(
+        PollDevice device,
+        int connectTimeoutMs,
+        int receiveTimeoutMs,
+        int reconnectDelayMs,
+        Func<string, string, CancellationToken, Task<bool>> onResult,
+        PollDeviceState state,
+        Action<string>? log = null)
+    {
+        _device = device;
+        _connectTimeout = TimeSpan.FromMilliseconds(Math.Clamp(connectTimeoutMs, 500, 60_000));
+        _receiveTimeout = TimeSpan.FromMilliseconds(Math.Clamp(receiveTimeoutMs, 500, 120_000));
+        _reconnectDelay = TimeSpan.FromMilliseconds(Math.Clamp(reconnectDelayMs, 200, 300_000));
+        _onResult = onResult;
+        _state = state;
+        _log = log;
+    }
+
+    public async Task RunAsync(CancellationToken ct)
+    {
+        var pollInterval = Math.Clamp(_device.IntervalMs, 200, 60_000);
+        var name = _state.DisplayName;
+
+        while (!ct.IsCancellationRequested)
+        {
+            try
+            {
+                _state.SetConnecting();
+                _log?.Invoke($"[poll] {name}: conectando a {_device.Ip}:{_device.Port}");
+                await using var client = await OptiDistClient.ConnectAsync(_device.Ip, _device.Port, _connectTimeout, ct);
+                _log?.Invoke($"[poll] {name}: conectado");
+
+                var pendingLogged = false;
+                while (!ct.IsCancellationRequested)
+                {
+                    var statusXml = await client.SendReceiveAsync(OptiDistProtocol.PollStatusRequest, _receiveTimeout, ct);
+                    var status = OptiDistProtocol.ParseStatus(statusXml);
+
+                    // si en esa direccion contesta otro equipo, no se le pide nada mas
+                    if (!string.Equals(status.SerialNumber, _device.Serial, StringComparison.OrdinalIgnoreCase))
+                        throw new InvalidDataException(
+                            $"en {_device.Ip} contesto el equipo '{status.SerialNumber}', no '{_device.Serial}'");
+
+                    _state.SetStatus(status.DistillationStatusText, status.HasNewResult);
+
+                    if (!status.HasNewResult)
+                    {
+                        pendingLogged = false;
+                    }
+                    else if (!_device.ReadResults)
+                    {
+                        if (!pendingLogged)
+                        {
+                            _log?.Invoke($"[poll] {name}: hay un resultado nuevo, pero la lectura de resultados esta apagada para este equipo");
+                            pendingLogged = true;
+                        }
+                    }
+                    else
+                    {
+                        var resultXml = await client.SendReceiveAsync(OptiDistProtocol.ResultRequest, _receiveTimeout, ct);
+                        try
+                        {
+                            var stored = await _onResult(resultXml, _device.Ip, ct);
+                            _state.SetLastResult(OptiDistProtocol.ParseResult(resultXml).SampleNo);
+                            _log?.Invoke($"[poll] {name}: resultado {(stored ? "guardado" : "ya estaba o no se guardo")}");
+                            continue;   // volver a preguntar el estado enseguida
+                        }
+                        catch (OperationCanceledException) when (ct.IsCancellationRequested) { throw; }
+                        catch (Exception ex) when (ex is not OutOfMemoryException)
+                        {
+                            // el XML ya quedo guardado como mensaje original, con el motivo
+                            _log?.Invoke($"[poll] {name}: no se pudo procesar el resultado: {ex.Message}");
+                        }
+                    }
+
+                    await Task.Delay(pollInterval, ct);
+                }
+            }
+            catch (OperationCanceledException) when (ct.IsCancellationRequested)
+            {
+                break;
+            }
+            catch (Exception ex) when (ex is not OutOfMemoryException)
+            {
+                _state.SetError(ex.Message);
+                _log?.Invoke($"[poll] {name}: {ex.Message}; reintento en {_reconnectDelay.TotalSeconds:0.#}s");
+                try { await Task.Delay(_reconnectDelay, ct); }
+                catch (OperationCanceledException) { break; }
+            }
+        }
+        _state.SetStopped();
+    }
+}

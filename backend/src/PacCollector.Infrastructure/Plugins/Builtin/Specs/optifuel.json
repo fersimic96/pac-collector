@@ -2,6 +2,10 @@
   "pluginId": "optifuel-builtin",
   "displayName": "PAC OptiFuel",
   "analyzerType": "OptiFuel",
+  "visualization": "composition",
+  "primaryKeys": ["RON"],
+  "primaryLabel": "RON",
+  "primaryUnit": "",
   "vendor": "PAC Collector",
   "version": "0.2.0",
   "message": {

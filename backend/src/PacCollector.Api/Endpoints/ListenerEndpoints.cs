@@ -24,6 +24,15 @@ public static class ListenerEndpoints
             uc.Execute(ReceptionKind.Print);
             return Results.NoContent();
         });
+
+        // consulta a los equipos del catalogo que usan la conexion por consulta
+        app.MapPost("/api/poll-listener/start", (StartReceptionUseCase uc) => Started(uc.Execute(ReceptionKind.Poll)));
+
+        app.MapPost("/api/poll-listener/stop", (StopReceptionUseCase uc) =>
+        {
+            uc.Execute(ReceptionKind.Poll);
+            return Results.NoContent();
+        });
     }
 
     // 204 si quedo corriendo; 409 con el motivo si no pudo arrancar (por ejemplo, puerto ocupado)

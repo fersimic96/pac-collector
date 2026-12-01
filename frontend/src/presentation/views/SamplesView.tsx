@@ -6,6 +6,9 @@ import { useViewState } from "@/adapters/ui/viewState";
 import type { SamplePage } from "@/application/ports/ISampleRepository";
 import type { SampleFiltersInputDTO as SampleFilters } from "@/application/inputDTO/SampleFiltersInputDTO";
 import type { SampleOutputDTO } from "@/domain/outputDTO/SampleOutputDTO";
+import type { InstrumentTypeOutputDTO } from "@/domain/outputDTO/InstrumentTypeOutputDTO";
+import { primaryResultText, resultKeys, resultRows } from "@/domain/entities/SampleResult";
+import { useInstrumentTypes } from "@/adapters/ui/instrumentTypes";
 
 const PAGE_SIZE = 50;
 
@@ -173,6 +176,7 @@ function SampleTable({
   selectedUuid: string | null;
   onSelect: (uuid: string | null) => void;
 }) {
+  const types = useInstrumentTypes();
   return (
     <div style={{ overflow: "auto", flex: 1 }}>
       <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 12 }}>
@@ -222,7 +226,7 @@ function SampleTable({
                 <Td>{s.sampleIdentifier}</Td>
                 <Td>{s.operator ?? "—"}</Td>
                 <Td>{s.program ?? "—"}</Td>
-                <Td mono>{resolvePrimaryResult(s)}</Td>
+                <Td mono>{primaryResultText(s, types[s.analyzerType])}</Td>
               </tr>
             );
           })}
@@ -230,36 +234,6 @@ function SampleTable({
       </table>
     </div>
   );
-}
-
-function resolvePrimaryResult(s: SampleOutputDTO): string {
-  const e = s.extra ?? {};
-  switch (s.analyzerType) {
-    case "OptiPMD": {
-      const ibp = s.ibp?.toFixed(1);
-      const fbp = s.fbp?.toFixed(1);
-      if (ibp && fbp) return `IBP ${ibp} / FBP ${fbp} °C`;
-      if (ibp) return `IBP ${ibp} °C`;
-      if (fbp) return `FBP ${fbp} °C`;
-      return "—";
-    }
-    case "OptiCPP": {
-      const cp = e["CloudPoint"] ?? e["Cloud_Result"];
-      return cp ? `Cloud ${cp} °C` : "—";
-    }
-    case "OptiFZP": {
-      const fp = e["FreezePoint"];
-      return fp ? `Freeze ${fp} °C` : "—";
-    }
-    case "OptiFPP": {
-      const fp = e["FilterPluggingPoint"] ?? e["CFPP"];
-      return fp ? `CFPP ${fp} °C` : "—";
-    }
-    default: {
-      const headline = e["Result"] ?? e["Value"] ?? e["Measured"];
-      return headline ?? "—";
-    }
-  }
 }
 
 function Td({ children, mono }: { children: React.ReactNode; mono?: boolean }) {
@@ -345,6 +319,7 @@ function SampleDetailPanel({
   sample: SampleOutputDTO | null;
   onClose: () => void;
 }) {
+  const types = useInstrumentTypes();
   if (!sample) {
     return (
       <div
@@ -395,7 +370,7 @@ function SampleDetailPanel({
           <KV label="Fin" value={sample.endAt ? new Date(sample.endAt).toLocaleString("es-AR") : "—"} />
         </Section>
         <Section title="Resultados">
-          <ResultsByType sample={sample} />
+          <ResultsByType sample={sample} type={types[sample.analyzerType]} />
         </Section>
         {sample.curve.length > 0 && (
           <Section title={`Curva (${sample.curve.length} puntos)`}>
@@ -404,7 +379,7 @@ function SampleDetailPanel({
         )}
         {sample.extra && Object.keys(sample.extra).length > 0 && (
           <Section title="Datos adicionales">
-            <ExtraFields extra={sample.extra} />
+            <ExtraFields extra={sample.extra} skip={resultKeys(sample, types[sample.analyzerType])} />
           </Section>
         )}
       </div>
@@ -441,54 +416,16 @@ function KV({ label, value }: { label: string; value: string }) {
   );
 }
 
-function ResultsByType({ sample }: { sample: SampleOutputDTO }) {
-  const t = sample.analyzerType;
-  const e = sample.extra ?? {};
-
-  const DISTILLATION = ["OptiPMD"];
-  if (DISTILLATION.includes(t)) {
-    const rows: Array<[string, string | null]> = [
-      ["IBP", sample.ibp != null ? `${sample.ibp.toFixed(1)} °C` : null],
-      ["FBP", sample.fbp != null ? `${sample.fbp.toFixed(1)} °C` : null],
-      ["Residuo", sample.residue != null ? `${sample.residue.toFixed(1)} %` : null],
-      ["Recovery", sample.recovery != null ? `${sample.recovery.toFixed(1)} %` : null],
-      ["Volumen FBP", sample.fbpVolume != null ? `${sample.fbpVolume.toFixed(1)} %` : null],
-    ];
-    return <KVList rows={rows} />;
+function ResultsByType({ sample, type }: { sample: SampleOutputDTO; type: InstrumentTypeOutputDTO | undefined }) {
+  // qué mostrar lo dice la descripción del tipo de equipo que entrega el backend
+  if (!type) {
+    return (
+      <div style={{ color: "var(--fg-dim)", fontSize: 12 }}>
+        No hay un plugin que describa el tipo <code>{sample.analyzerType}</code>. Los datos están abajo, en "Datos adicionales".
+      </div>
+    );
   }
-
-  
-  if (t === "OptiFZP") {
-    const rows: Array<[string, string | null]> = [
-      ["Freeze Point", e.FreezePoint ? `${e.FreezePoint} °C` : null],
-      ["Cd", e.Cd ? `${e.Cd} °C` : null],
-      ["Co", e.Co ? `${e.Co} °C` : null],
-      ["Do", e.Do ? `${e.Do} °C` : null],
-      ["Estado final", e.Ending ?? null],
-    ];
-    return <KVList rows={rows} />;
-  }
-
-  
-  if (t === "OptiCPP") {
-    const rows: Array<[string, string | null]> = [
-      ["Cloud Point", e.CloudPoint ? `${e.CloudPoint} °C` : null],
-      ["Tipo de análisis", e.TypeOfAnalysis ?? null],
-      ["Perfil de enfriamiento", e.CoolingProfile ?? null],
-      ["Modo de test", e.TestMode ?? null],
-      ["Pre-calentamiento", e.Preheating ?? null],
-      ["Detección CP", e.DetectionLevelCP ?? null],
-      ["Estado final", e.Ending ?? null],
-    ];
-    return <KVList rows={rows} />;
-  }
-
-  
-  return (
-    <div style={{ color: "var(--fg-dim)", fontSize: 12 }}>
-      Tipo de equipo no reconocido: <code>{t}</code>. Mirá los datos abajo en "Datos adicionales".
-    </div>
-  );
+  return <KVList rows={resultRows(sample, type)} />;
 }
 
 function KVList({ rows }: { rows: Array<[string, string | null]> }) {
@@ -505,15 +442,9 @@ function KVList({ rows }: { rows: Array<[string, string | null]> }) {
   );
 }
 
-function ExtraFields({ extra }: { extra: Record<string, string> }) {
-  const SKIP = new Set([
-    
-    "FreezePoint", "Cd", "Co", "Do",
-    "CloudPoint", "TypeOfAnalysis", "CoolingProfile",
-    "TestMode", "Preheating", "DetectionLevelCP", "Ending",
-    
-    "hpgl_curve",
-  ]);
+function ExtraFields({ extra, skip }: { extra: Record<string, string>; skip: Set<string> }) {
+  // no se repiten los campos que ya se mostraron como resultado, ni la curva en crudo
+  const SKIP = new Set([...skip, "hpgl_curve"]);
   const visible = Object.entries(extra).filter(([k, v]) => !SKIP.has(k) && v !== "");
   if (visible.length === 0) {
     return null;

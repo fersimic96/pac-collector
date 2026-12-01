@@ -32,6 +32,12 @@ export default defineConfig({
       "/api": {
         target: apiUrl,
         changeOrigin: true,
+        // el backend rechaza los pedidos que vienen de otra página (encabezado
+        // Origin distinto del suyo). En desarrollo la pantalla sale de otro puerto,
+        // así que el proxy quita ese encabezado: para el backend es un pedido propio.
+        configure: (proxy) => {
+          proxy.on("proxyReq", (proxyReq) => proxyReq.removeHeader("origin"));
+        },
       },
     },
   },

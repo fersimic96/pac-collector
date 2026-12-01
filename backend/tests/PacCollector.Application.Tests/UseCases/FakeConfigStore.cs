@@ -16,6 +16,14 @@ internal sealed class FakeConfigStore : IConfigStore
 
     public AppConfig Snapshot() => _config.Clone();
 
+    public AppConfig Update(Action<AppConfig> change)
+    {
+        var current = Snapshot();
+        change(current);
+        Replace(current);
+        return Snapshot();
+    }
+
     public void Replace(AppConfig newConfig)
     {
         _config = newConfig.Clone();

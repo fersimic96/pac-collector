@@ -14,6 +14,9 @@ const base: InstrumentOutputDTO = {
   enabled: true,
   connection: "lims_ethernet",
   notes: null,
+  pollPort: 8825,
+  pollIntervalMs: 1000,
+  pollReadResults: false,
   online: false,
 };
 

@@ -49,6 +49,8 @@ public sealed class PluginRegistryImpl : IPluginRegistry
             yield return new PacFamilyPlugin(spec);
         foreach (var spec in PrintPluginSpecLoader.LoadAll(printDir))
             yield return new ConfigurablePrintPlugin(spec);
+        // el resultado que entrega un OptiDist cuando se le pregunta (conector por consulta)
+        yield return new PacCollector.Infrastructure.Network.Poll.OptiDistResultInterpreter();
     }
 
     // releere los specs desde los override dirs configurados y reemplaza el set
@@ -142,6 +144,33 @@ public sealed class PluginRegistryImpl : IPluginRegistry
                 Source: new PluginSource.Builtin(),
                 Enabled: r.Enabled))
             .ToList();
+    }
+
+    // un registro por tipo de equipo. Si un tipo tiene plugin de red y de impresion,
+    // manda el de red y se le suman los campos que solo conoce el de impresion.
+    public IReadOnlyList<InstrumentTypeDescription> DescribeTypes()
+    {
+        List<RegisteredPlugin> snapshot;
+        lock (_gate) snapshot = _plugins;
+
+        var byType = new Dictionary<string, InstrumentTypeDescription>(StringComparer.Ordinal);
+        foreach (var plugin in snapshot.Select(r => r.Plugin).OrderBy(p => p is IMessageInterpreter ? 0 : 1))
+        {
+            foreach (var type in plugin.SupportedTypes)
+            {
+                if (!byType.TryGetValue(type, out var existing))
+                {
+                    byType[type] = new InstrumentTypeDescription(type, plugin.DisplayName, plugin.Presentation,
+                        new Dictionary<string, PacCollector.Domain.ValueObjects.FieldMeta>(plugin.FieldDescriptions, StringComparer.Ordinal));
+                    continue;
+                }
+                var fields = new Dictionary<string, PacCollector.Domain.ValueObjects.FieldMeta>(existing.Fields, StringComparer.Ordinal);
+                foreach (var (key, meta) in plugin.FieldDescriptions) fields.TryAdd(key, meta);
+                var presentation = existing.Presentation.Visualization == "none" ? plugin.Presentation : existing.Presentation;
+                byType[type] = existing with { Fields = fields, Presentation = presentation };
+            }
+        }
+        return byType.Values.OrderBy(t => t.AnalyzerType, StringComparer.Ordinal).ToList();
     }
 
     public void SetEnabled(string id, bool enabled)

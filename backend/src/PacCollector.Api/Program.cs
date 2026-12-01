@@ -25,6 +25,7 @@ using Serilog;                                    // [SERILOG] Log.Xxx() y Logge
 using Serilog.Events;                             // [SERILOG] LogEventLevel
 using System.Text.Json;                          // [.NET]    serialización JSON
 using System.Text.Json.Serialization;            // [.NET]    opciones de serialización (enums, nulls)
+using PacCollector.Api;                          // [NUESTRO] OriginGuard
 using PacCollector.Api.Endpoints;                // [NUESTRO] los MapXxxEndpoints (las rutas HTTP)
 using PacCollector.Application.Services;         // [NUESTRO] SampleProcessingService (el pipeline)
 using PacCollector.Application.UseCases;         // [NUESTRO] los casos de uso
@@ -193,7 +194,8 @@ try
     // └─ HotfolderTemplateLoader [NUESTRO]  .  LoadAll() [NUESTRO]  .  ToDictionary() [.NET] (arma un diccionario nombre→plantilla)
 
     builder.Services.AddSingleton<IFileWriter>(sp =>
-        new FileWriterImpl(dbDir, recentDir, sp.GetRequiredService<IConfigStore>(), hotfolderTemplates));
+        new FileWriterImpl(dbDir, recentDir, sp.GetRequiredService<IConfigStore>(), hotfolderTemplates,
+            sp.GetRequiredService<IInstrumentRepository>()));
     // └─ otra fábrica: "sp" = el service provider (la moza misma).
     //    sp.GetRequiredService<IConfigStore>() [.NET] = "traeme la configuración que ya registré arriba".
 
@@ -211,6 +213,7 @@ try
     builder.Services.AddSingleton<HandleBeaconUseCase>();         // procesa el beacon UDP
     builder.Services.AddSingleton<ReceiveSampleUseCase>();        // recibe muestra LIMS
     builder.Services.AddSingleton<ReceivePrintUseCase>();         // recibe muestra por impresión
+    builder.Services.AddSingleton<ReceivePollResultUseCase>();    // recibe un resultado pedido a un equipo
     builder.Services.AddSingleton<ListInstrumentsUseCase>();      // lista equipos
     builder.Services.AddSingleton<ListSamplesUseCase>();          // lista muestras
     builder.Services.AddSingleton<UpdateInstrumentAliasUseCase>();// renombra un equipo
@@ -228,7 +231,9 @@ try
     builder.Services.AddSingleton<AutoStartReceptionUseCase>();   // lo que arranca solo al iniciar
     builder.Services.AddSingleton<PluginChangeGate>();            // candado compartido por los tres de abajo
     builder.Services.AddSingleton<ListPluginsUseCase>();          // lista plugins
+    builder.Services.AddSingleton<ListInstrumentTypesUseCase>();  // cómo se muestra cada tipo de equipo
     builder.Services.AddSingleton<SetPluginEnabledUseCase>();     // habilita o deshabilita un plugin
+    builder.Services.AddSingleton<RestorePluginStateUseCase>();   // al iniciar: vuelve a deshabilitar los que estaban deshabilitados
     builder.Services.AddSingleton<UploadPluginUseCase>();         // sube un plugin
     builder.Services.AddSingleton<DeletePluginUseCase>();         // borra un plugin del usuario
     builder.Services.AddSingleton<ReloadPluginsUseCase>();        // recarga los plugins
@@ -242,6 +247,8 @@ try
         sp.GetRequiredService<HandleBeaconUseCase>(),    // qué hacer con el beacon
         sp.GetRequiredService<ReceiveSampleUseCase>(),   // qué hacer con una muestra LIMS
         sp.GetRequiredService<ReceivePrintUseCase>(),    // qué hacer con una impresión
+        sp.GetRequiredService<ReceivePollResultUseCase>(),   // qué hacer con un resultado pedido al equipo
+        sp.GetRequiredService<IInstrumentRepository>(),  // el catálogo: de ahí salen los equipos a consultar
         log: msg => Log.Information("[net] {Message}", msg)));   // [SERILOG] a dónde loguear la red
 
     // ─── configuración de cómo se serializa el JSON hacia el frontend ────────
@@ -254,10 +261,8 @@ try
         opt.SerializerOptions.Converters.Add(new JsonStringEnumConverter(JsonNamingPolicy.SnakeCaseLower)); // [.NET] enums como texto snake_case
     });
 
-    // ─── CORS: quién puede llamar a la Api desde un browser ──────────────────
-    // permisivo (cualquier origen) — es aceptable porque la Api SOLO escucha en 127.0.0.1 (no expuesta a la red)
-    builder.Services.AddCors(opt => opt.AddDefaultPolicy(p =>          // AddCors [.NET]
-        p.AllowAnyOrigin().AllowAnyMethod().AllowAnyHeader()));        // [.NET] permite todo (loopback, sin riesgo)
+    // No se habilita CORS: la pantalla la sirve este mismo programa, así que sus
+    // pedidos son del mismo origen. Antes se aceptaba cualquier origen.
 
     // ─── PASO 7: CONSTRUIR LA APP ────────────────────────────────────────────
     var app = builder.Build();
@@ -286,7 +291,20 @@ try
     }));
 
     app.UseSerilogRequestLogging();  // [SERILOG] loguea cada request HTTP (método, ruta, status, tiempo)
-    app.UseCors();          // app.UseCors() [.NET] — activa la política CORS de arriba
+    // Solo se aceptan pedidos que vienen de la propia pantalla. Un navegador manda
+    // el encabezado Origin cuando el pedido sale de OTRA página: si ese origen no
+    // es el mismo sitio que sirve la API, se rechaza. Así una página cualquiera
+    // abierta en esta PC no puede leer ni cambiar nada de PAC Collector.
+    app.Use(async (ctx, next) =>
+    {
+        if (ctx.Request.Path.StartsWithSegments("/api") && !OriginGuard.IsAllowed(ctx.Request))
+        {
+            ctx.Response.StatusCode = StatusCodes.Status403Forbidden;
+            await ctx.Response.WriteAsJsonAsync(new { errors = new[] { "pedido desde otro origen: no permitido" } });
+            return;
+        }
+        await next();
+    });
     app.UseWebSockets();    // app.UseWebSockets() [.NET] — habilita conexiones WebSocket (eventos en vivo)
 
     // ─── SERVIR EL FRONTEND REACT (los archivos de wwwroot/) ─────────────────
@@ -318,6 +336,7 @@ try
         Log.Information("Exportaciones pendientes: {Tried} intentadas, {Exported} hechas, {Failing} siguen fallando",
             retried.Tried, retried.Exported, retried.StillFailing);
 
+    app.Services.GetRequiredService<RestorePluginStateUseCase>().Execute();   // plugins que estaban deshabilitados
     app.Services.GetRequiredService<AutoStartReceptionUseCase>().Execute();   // arranca red e impresión según la config
 
     // ─── PASO 8 (parte a): REGISTRAR LAS RUTAS HTTP ──────────────────────────

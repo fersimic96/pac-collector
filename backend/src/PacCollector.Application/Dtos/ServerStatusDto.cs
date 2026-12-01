@@ -12,4 +12,8 @@ public sealed record ServerStatusDto(
     ushort PrintPort,
     // por que no arranco la recepcion la ultima vez (puerto ocupado, etc.); null si esta bien
     string? ListenerError,
-    string? PrintListenerError);
+    string? PrintListenerError,
+    // conexion por consulta
+    bool PollRunning,
+    string? PollError,
+    IReadOnlyList<PacCollector.Domain.Ports.PollDeviceStatus> PollDevices);

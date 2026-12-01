@@ -43,6 +43,11 @@ public sealed class PacFamilyPlugin : IMessageInterpreter
     public string Vendor => _spec.Vendor;
     public IReadOnlyList<string> SupportedTypes => new[] { _spec.AnalyzerType };
     public IReadOnlyDictionary<string, FieldMeta> FieldDescriptions => _fields;
+    public InstrumentTypePresentation Presentation => _spec.Distillation
+        ? InstrumentTypePresentation.Distillation
+        : new InstrumentTypePresentation(
+            string.IsNullOrWhiteSpace(_spec.Visualization) ? "none" : _spec.Visualization,
+            _spec.PrimaryKeys ?? new List<string>(), _spec.PrimaryLabel ?? "", _spec.PrimaryUnit ?? "");
 
     public Sample ParseMessage(ReadOnlyMemory<byte> raw, string? sourceIp, DateTimeOffset receivedAt)
     {
@@ -225,7 +230,7 @@ public sealed class PacFamilyPlugin : IMessageInterpreter
         {
             DateTimeKind.Utc => new DateTimeOffset(dt, TimeSpan.Zero),
             DateTimeKind.Local => new DateTimeOffset(dt),
-            _ => new DateTimeOffset(dt, TimeZoneInfo.Local.GetUtcOffset(dt)),
+            _ => InstrumentClock.ToInstant(dt),
         };
     }
 
@@ -292,9 +297,9 @@ public sealed class PacFamilyPlugin : IMessageInterpreter
                 combined,
                 ["d MMM yyyy H:mm", "d MMM yyyy HH:mm"],
                 Inv,
-                DateTimeStyles.AllowInnerWhite | DateTimeStyles.AssumeUniversal | DateTimeStyles.AdjustToUniversal,
+                DateTimeStyles.AllowInnerWhite,
                 out var dt))
-            return new DateTimeOffset(dt, TimeSpan.Zero);
+            return InstrumentClock.ToInstant(dt);   // hora del reloj del equipo, no UTC
         return null;
     }
 }

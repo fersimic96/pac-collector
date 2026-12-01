@@ -2,6 +2,10 @@
   "pluginId": "optifzp-builtin",
   "displayName": "PAC OptiFZP",
   "analyzerType": "OptiFZP",
+  "visualization": "scalar",
+  "primaryKeys": ["Freeze", "FreezePoint"],
+  "primaryLabel": "Freeze Point",
+  "primaryUnit": "°C",
   "vendor": "PAC Collector",
   "version": "0.1.0",
   "fieldSpecs": [

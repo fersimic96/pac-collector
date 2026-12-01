@@ -2,6 +2,10 @@
   "pluginId": "opticpp-builtin",
   "displayName": "PAC OptiCPP",
   "analyzerType": "OptiCPP",
+  "visualization": "scalar",
+  "primaryKeys": ["CloudpointResult", "Cloud_Result", "CloudPoint"],
+  "primaryLabel": "Cloud Point",
+  "primaryUnit": "°C",
   "vendor": "PAC Collector",
   "version": "0.1.0",
   "fieldSpecs": [

@@ -2,6 +2,10 @@
   "pluginId": "optimpp-builtin",
   "displayName": "PAC OptiMPP",
   "analyzerType": "OptiMPP",
+  "visualization": "scalar",
+  "primaryKeys": ["PourpointResult", "Pour_Result"],
+  "primaryLabel": "Pour Point",
+  "primaryUnit": "°C",
   "vendor": "PAC Collector",
   "version": "0.1.0",
   "fieldSpecs": [

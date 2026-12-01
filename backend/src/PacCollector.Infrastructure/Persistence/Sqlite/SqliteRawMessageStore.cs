@@ -69,7 +69,7 @@ public sealed class SqliteRawMessageStore : IRawMessageStore
             list.Add(new RawMessage(
                 Id: reader.GetInt64(0),
                 ReceivedAt: SqliteDatabase.FromMs(reader.GetInt64(1)),
-                Channel: reader.GetString(2) == "print" ? RawMessageChannel.Print : RawMessageChannel.Lims,
+                Channel: reader.GetString(2) switch { "print" => RawMessageChannel.Print, "poll" => RawMessageChannel.Poll, _ => RawMessageChannel.Lims },
                 SourceIp: reader.IsDBNull(3) ? null : reader.GetString(3),
                 Status: ParseStatus(reader.GetString(4)),
                 Reason: reader.IsDBNull(5) ? null : reader.GetString(5),
@@ -89,7 +89,12 @@ public sealed class SqliteRawMessageStore : IRawMessageStore
         return new ReadOnlyMemory<byte>(bytes);
     }
 
-    private static string ChannelText(RawMessageChannel c) => c == RawMessageChannel.Print ? "print" : "lims";
+    private static string ChannelText(RawMessageChannel c) => c switch
+    {
+        RawMessageChannel.Print => "print",
+        RawMessageChannel.Poll => "poll",
+        _ => "lims",
+    };
 
     private static string StatusText(RawMessageStatus s) => s switch
     {

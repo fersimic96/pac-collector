@@ -32,6 +32,9 @@ export class InstrumentRepositoryImpl implements IInstrumentRepository {
       ...raw,
       connection: raw.connection ?? "lims_ethernet",
       notes: raw.notes ?? null,
+      pollPort: raw.pollPort ?? 8825,
+      pollIntervalMs: raw.pollIntervalMs ?? 1000,
+      pollReadResults: raw.pollReadResults === true,
       online: raw.online === true,
     };
   }
