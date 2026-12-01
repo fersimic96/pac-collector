@@ -53,6 +53,8 @@ public sealed class AppConfig
             errs.Add("general.print_idle_gap_ms debe estar entre 50 y 60000");
         if (General.LimsReadTimeoutMs is < 200 or > 120_000)
             errs.Add("general.lims_read_timeout_ms debe estar entre 200 y 120000");
+        if (General.ShutdownGraceMs is < 0 or > 120_000)
+            errs.Add("general.shutdown_grace_ms debe estar entre 0 y 120000");
         if (General.MaxMessageBytes is < 1024 or > 64 * 1024 * 1024)
             errs.Add("general.max_message_bytes debe estar entre 1024 y 67108864");
 

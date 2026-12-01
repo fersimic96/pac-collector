@@ -71,9 +71,15 @@ public sealed class UdpServer
             if (IsBeacon(data))                              // ¿es el beacon [0x01 0x02 0x03]?
             {
                 // averiguar qué IP anunciarle al equipo
-                var localIp = _configuredIp                              // 1° la IP configurada a mano, si hay
-                    ?? LocalIpForRemote(remote)?.ToString()              // 2° o la IP local que "ve" el equipo
-                    ?? "127.0.0.1";                                      // 3° o loopback como último recurso
+                // que direccion decirle al equipo: 1° la configurada a mano; 2° la de esta
+                // maquina por la que se llega al equipo. Si no hay ninguna que le sirva, NO se
+                // le contesta: antes se anunciaba 127.0.0.1, que para el equipo es el mismo.
+                var localIp = AnnouncedAddressCheck.Choose(_configuredIp, LocalIpForRemote(remote), remote.Address);
+                if (localIp is null)
+                {
+                    _log?.Invoke($"UDP: no hay una dirección de esta máquina para anunciarle a {remote.Address}; no se responde el aviso");
+                    continue;
+                }
                 var ack = Protocol.BuildAck(localIp, _tcpPort);          // Protocol.BuildAck [NUESTRO] = arma "ACK <ip> <port>"
                 try
                 {

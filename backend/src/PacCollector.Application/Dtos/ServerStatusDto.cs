@@ -13,6 +13,8 @@ public sealed record ServerStatusDto(
     // por que no arranco la recepcion la ultima vez (puerto ocupado, etc.); null si esta bien
     string? ListenerError,
     string? PrintListenerError,
+    // algo a revisar aunque la recepcion este andando (direccion anunciada dudosa); null si no hay
+    string? ListenerWarning,
     // conexion por consulta
     bool PollRunning,
     string? PollError,

@@ -11,6 +11,8 @@ export interface ServerStatusDTO {
   // por qué no arrancó la recepción la última vez (por ejemplo, puerto ocupado)
   listenerError: string | null;
   printListenerError: string | null;
+  // algo a revisar aunque la recepción ande: la dirección que se anuncia a los equipos no es de esta máquina
+  listenerWarning: string | null;
   // conexión por consulta: el programa llama a los equipos
   pollRunning: boolean;
   pollError: string | null;

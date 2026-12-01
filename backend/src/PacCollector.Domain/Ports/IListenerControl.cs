@@ -24,6 +24,10 @@ public interface IListenerControl
 
     // por que no arranco la ultima vez (por ejemplo, puerto ocupado); null si arranco bien
     string? LimsError { get; }
+
+    // algo que conviene revisar aunque la recepcion este andando (por ejemplo, la
+    // direccion que se anuncia a los equipos no es de esta maquina); null si no hay nada
+    string? LimsWarning { get; }
     string? PrintError { get; }
 
     // los puertos realmente abiertos
@@ -46,4 +50,7 @@ public interface IListenerControl
     void StopPoll();
     // vuelve a leer el catalogo, si la consulta esta corriendo (se llama al cambiar un equipo)
     void RefreshPoll();
+
+    // detiene todo, esperando a que terminen las conexiones en curso. Se llama al cerrar el programa.
+    void StopAll();
 }

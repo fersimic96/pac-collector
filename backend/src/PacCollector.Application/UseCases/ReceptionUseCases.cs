@@ -118,6 +118,7 @@ public sealed class GetServerStatusUseCase
             PrintPort: _listeners.PrintRunning ? _listeners.PrintPort : general.PrintPort,
             ListenerError: _listeners.LimsError,
             PrintListenerError: _listeners.PrintError,
+            ListenerWarning: _listeners.LimsWarning,
             PollRunning: _listeners.PollRunning,
             PollError: _listeners.PollError,
             PollDevices: _listeners.PollDevices);
