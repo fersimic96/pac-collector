@@ -54,7 +54,11 @@ public class ConnectionTrackerTests
     {
         var tracker = new ConnectionTracker();
         tracker.Run(_ => Task.CompletedTask);
-        await Task.Delay(100);
+
+        // la conexion se olvida en segundo plano: con la maquina cargada (otros tests en
+        // paralelo) puede tardar mas de 100 ms, que era la espera fija de antes
+        var limite = DateTime.UtcNow.AddSeconds(5);
+        while (tracker.ActiveCount > 0 && DateTime.UtcNow < limite) await Task.Delay(20);
 
         tracker.ActiveCount.Should().Be(0);
     }

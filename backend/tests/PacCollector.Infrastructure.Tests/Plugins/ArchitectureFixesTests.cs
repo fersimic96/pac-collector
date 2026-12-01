@@ -392,6 +392,23 @@ public class StorageMaintenanceTests
     }
 
     [Fact]
+    public async Task AWriteThatStartsWhileAnotherRemovesTheTempFolder_StillFinishes()
+    {
+        // Cada escritura borra la subcarpeta de temporales al terminar, si quedo vacia. Una
+        // escritura que la crea en ese mismo instante fallaba en Linux con "ya existe" (lo
+        // mostro el CI de GitHub, al azar). Se repite varias veces para buscar ese cruce; la
+        // falla de fondo (Directory.CreateDirectory contra un borrado) se reprodujo aparte:
+        // 350 fallas en 200.000 intentos sin el reintento, ninguna con el reintento.
+        for (var round = 0; round < 10; round++)
+        {
+            using var td = new TempDir();
+            await Task.WhenAll(Enumerable.Range(0, 40).Select(i =>
+                Task.Run(() => AtomicWriter.WriteAllTextAsync(td.File($"r{i}.txt"), $"contenido {i}"))));
+            Directory.GetFiles(td.Path).Should().HaveCount(40);
+        }
+    }
+
+    [Fact]
     public void OrphanTemporaries_AreSweptAtStartup_ButNotFilesOfOthers()
     {
         using var td = new TempDir();
