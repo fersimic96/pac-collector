@@ -169,7 +169,8 @@ public class PollConnectorTests
     {
         var connector = NewConnector(
             Device(1, readResults: true, serial: "A", ip: null),
-            Device(1, readResults: true, serial: "B", type: "OptiFlash"),
+            // un tipo de equipo que no se consulta: manda sus resultados por red
+            Device(1, readResults: true, serial: "B", type: "OptiPMD"),
             Device(1, readResults: true, serial: "C", enabled: false));
 
         connector.Start();
@@ -179,7 +180,7 @@ public class PollConnectorTests
             var devices = connector.Devices;
             devices.Select(d => d.Serial).Should().Equal("A", "B");   // el deshabilitado ni figura
             devices[0].LastError.Should().Contain("direccion");
-            devices[1].LastError.Should().Contain("OptiFlash");
+            devices[1].LastError.Should().Contain("OptiPMD");
         }
         finally { connector.Stop(); }
     }

@@ -22,8 +22,10 @@ public sealed record PollStatusReading(
 //   - donde viene el numero de serie y como avisa que hay un resultado nuevo
 //   - como se convierte el resultado en una muestra
 //
-// Para sumar un equipo nuevo por consulta se escribe una clase como
-// OptiDistPollProtocol y se la agrega a PollProtocols.Builtin. El conector no se toca.
+// Para sumar un equipo nuevo por consulta alcanza con escribir su ficha en JSON
+// (ver PollSpec y Network/Poll/Specs/optiflash.json). Solo si el equipo manda algo
+// que una ficha no puede describir, como las curvas del OptiDist, se escribe una
+// clase como OptiDistPollProtocol. El conector no se toca en ningun caso.
 public interface IPollProtocol
 {
     // el tipo de equipo del catalogo al que sirve: "OptiDist"
@@ -51,10 +53,11 @@ public interface IPollProtocol
 // los protocolos de consulta que trae el programa
 public static class PollProtocols
 {
-    public static IReadOnlyList<IPollProtocol> Builtin { get; } = new IPollProtocol[]
-    {
-        new OptiDistPollProtocol(),
-    };
+    // El OptiDist esta escrito en codigo (sus curvas vienen en un formato propio). Los
+    // demas salen de una ficha en JSON (Network/Poll/Specs): hoy, el OptiFlash.
+    public static IReadOnlyList<IPollProtocol> Builtin { get; } = new IPollProtocol[] { new OptiDistPollProtocol() }
+        .Concat(PollSpecLoader.LoadBuiltin().Select(spec => (IPollProtocol)new ConfigurablePollProtocol(spec)))
+        .ToArray();
 
     // A un equipo solo se le pregunta: "Get PollStatus" y "Get Result". Cualquier
     // otro pedido (un "Set", otro argumento) podria cambiar algo en el equipo, asi

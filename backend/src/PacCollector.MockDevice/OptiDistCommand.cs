@@ -192,7 +192,9 @@ internal static class OptiDistCommand
 
             text.Append(Encoding.UTF8.GetString(buffer, 0, read));
             var current = text.ToString();
-            if (current.Contains("</OptiDist>", StringComparison.Ordinal))
+            // el pedido termina con </Request> y el cierre de la etiqueta del equipo, sea
+            // cual sea: asi el mismo simulador sirve para un OptiDist o un OptiFlash
+            if (Regex.IsMatch(current, @"</Request>\s*</[A-Za-z0-9_]+>"))
                 return current;
         }
     }

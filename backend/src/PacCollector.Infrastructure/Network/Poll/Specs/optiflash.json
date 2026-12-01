@@ -1,0 +1,80 @@
+{
+  // FICHA DEL OPTIFLASH, por consulta.
+  //
+  // Armada con los dos mensajes reales que entregó un OptiFlash PM arm el 20/11/2026
+  // (serie 100164, firmware 5.26): resultados obtenidos\OptiFlash\pollstatus.xml y result.xml.
+  //
+  // DOS COSAS QUE TODAVÍA NO ESTÁN COMPROBADAS CON EL EQUIPO (se ajustan acá, sin programar):
+  //   - newResultBit: qué bit de ulNewData avisa "hay un resultado sin leer". Se puso el
+  //     primero, como en el OptiDist. En el mensaje real ulNewData vale 483.
+  //   - primaryKeys: cuál de los dos puntos de inflamación es el que se informa. Se puso
+  //     primero el corregido por presión, que es el que piden las normas.
+  // Por eso "leer los resultados" viene apagado en cada equipo: con la lectura apagada
+  // el programa solo mira el estado.
+  "pluginId": "optiflash-poll-builtin",
+  "displayName": "PAC OptiFlash (por consulta)",
+  "analyzerType": "OptiFlash",
+  "vendor": "PAC Collector",
+  "version": "0.1.0",
+
+  "visualization": "scalar",
+  "primaryKeys": ["CorrectedFlashPoint", "FlashPoint"],
+  "primaryLabel": "Punto de inflamación",
+  "primaryUnit": "°C",
+
+  "poll": {
+    "rootTag": "OptiFlash",
+    "status": {
+      "element": "PollStatus",
+      "serialField": "achInstrumentSN",
+      "statusTextField": "ProgressBar/description",
+      "newDataField": "ulNewData",
+      "newResultBit": 0
+    },
+    "result": {
+      "element": "Result",
+      "serialField": "m_achInstrumentSN",
+      "sampleIdField": "achSampleID",
+      "operatorField": "achOperator",
+      "programField": "Product/achStandardName",
+      "startTimeField": "tTimeAtStart",
+      "endTimeField": "tTimeAtEnd",
+      "noDataValues": ["-2147483648"],
+      "values": [
+        // las temperaturas llegan en milésimas de grado: 57000 es 57,0
+        { "key": "FlashPoint", "field": "lFlashPoint", "divideBy": 1000, "decimals": 1 },
+        { "key": "CorrectedFlashPoint", "field": "lCorrectedFlashPoint", "divideBy": 1000, "decimals": 1 },
+        // el punto de fuego solo se mide en algunos ensayos: un 0 es "no se midió"
+        { "key": "FirePoint", "field": "lFirePoint", "divideBy": 1000, "decimals": 1, "omitIfZero": true },
+        { "key": "CorrectedFirePoint", "field": "lCorrectedFirePoint", "divideBy": 1000, "decimals": 1, "omitIfZero": true },
+        { "key": "ExpectedFlashPoint", "field": "lExpectedFP", "divideBy": 1000, "decimals": 1 },
+        { "key": "MaxSampleTemperature", "field": "lMaxSampleTmp", "divideBy": 1000, "decimals": 1 },
+        { "key": "AtmPressure", "field": "achAtmPressure" },
+        { "key": "Product", "field": "achProductName" },
+        { "key": "Standard", "field": "Product/achStandardName" },
+        { "key": "InstrumentName", "field": "achInstrumentName" },
+        { "key": "ResultFile", "field": "achFile" },
+        { "key": "Alarms", "field": "achAlarms" },
+        { "key": "SampleDescription", "field": "achSampleDescr" },
+        { "key": "Note", "field": "achNote" }
+      ]
+    }
+  },
+
+  "fieldSpecs": [
+    { "key": "CorrectedFlashPoint", "label": "Punto de inflamación corregido", "unit": "°C", "group": "Resultado" },
+    { "key": "FlashPoint", "label": "Punto de inflamación medido", "unit": "°C", "group": "Resultado" },
+    { "key": "CorrectedFirePoint", "label": "Punto de fuego corregido", "unit": "°C", "group": "Resultado" },
+    { "key": "FirePoint", "label": "Punto de fuego medido", "unit": "°C", "group": "Resultado" },
+    { "key": "ExpectedFlashPoint", "label": "Punto de inflamación esperado", "unit": "°C", "group": "Ensayo" },
+    { "key": "MaxSampleTemperature", "label": "Temperatura máxima de la muestra", "unit": "°C", "group": "Ensayo" },
+    { "key": "AtmPressure", "label": "Presión atmosférica", "unit": "", "group": "Ensayo" },
+    { "key": "Standard", "label": "Norma", "unit": "", "group": "Ensayo" },
+    { "key": "Product", "label": "Producto", "unit": "", "group": "Ensayo" },
+    { "key": "Alarms", "label": "Alarmas", "unit": "", "group": "Ensayo" },
+    { "key": "SampleDescription", "label": "Descripción de la muestra", "unit": "", "group": "Identificación" },
+    { "key": "Note", "label": "Nota", "unit": "", "group": "Identificación" },
+    { "key": "InstrumentName", "label": "Nombre del equipo", "unit": "", "group": "Identificación" },
+    { "key": "ResultFile", "label": "Archivo en el equipo", "unit": "", "group": "Identificación" }
+  ]
+}

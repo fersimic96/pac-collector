@@ -27,6 +27,8 @@ Si querés entender un área concreta, andá directo al archivo correspondiente.
 
 - [application-use-cases.md](./application-use-cases.md) — los 6 use cases:
   recibir sample/print, listar samples/instruments, beacon, update alias.
+- [consulta-por-ficha.md](./consulta-por-ficha.md) — los equipos a los que hay
+  que preguntarles (OptiDist, OptiFlash) y cómo se suma uno con un archivo JSON.
 - [correccion-de-valores.md](./correccion-de-valores.md) — corregir los
   valores de un equipo según el analito y el punto de muestreo: reglas,
   muestras retenidas, qué sale en cada archivo.

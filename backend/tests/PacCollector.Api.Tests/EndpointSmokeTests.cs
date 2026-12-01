@@ -58,11 +58,11 @@ public class EndpointSmokeTests : IClassFixture<ApiFixture>
         var resp = await Client.GetAsync("/api/plugins");
         resp.StatusCode.Should().Be(HttpStatusCode.OK);
         var body = await resp.Content.ReadFromJsonAsync<JsonElement>();
-        body.GetArrayLength().Should().Be(12);   // 7 de red + 4 de impresion + el del OptiDist por consulta
+        body.GetArrayLength().Should().Be(13);   // 7 de red + 4 de impresion + 2 por consulta (OptiDist y OptiFlash)
         var kinds = body.EnumerateArray().Select(p => p.GetProperty("kind").GetString()).ToList();
         kinds.Count(k => k == "lims").Should().Be(7);
         kinds.Count(k => k == "print").Should().Be(4);
-        kinds.Count(k => k == "poll").Should().Be(1);
+        kinds.Count(k => k == "poll").Should().Be(2);
         body.EnumerateArray().Should().OnlyContain(p => p.GetProperty("source").GetProperty("kind").GetString() == "builtin");
     }
 
