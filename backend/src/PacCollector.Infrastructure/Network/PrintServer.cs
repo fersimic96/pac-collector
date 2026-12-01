@@ -149,9 +149,9 @@ public sealed class PrintServer
             if (n == 0) break;
 
             // scan_start: arrancar un poco antes para no perder UEL que cae sobre el limite
-            var scanStart = Math.Max(0, buf.Count - Uel.Length);
+            var before = buf.Count;
             buf.AddRange(chunk[..n]);
-            uelCount += CountSubseq(buf.GetRange(scanStart, buf.Count - scanStart), Uel);
+            uelCount += CountNewMarkers(buf, before, Uel);
             if (uelCount >= 2) break;
         }
 
@@ -160,11 +160,10 @@ public sealed class PrintServer
         if (buf.Count > 0)
         {
             _log?.Invoke($"Print raw {remoteIp}: end-of-job ({buf.Count} bytes, uelCount={uelCount})");
-            try { await _receivePrint.ExecuteAsync(buf.ToArray(), remoteIp, ct).ConfigureAwait(false); }
-            catch (Exception e) when (e is not OutOfMemoryException and not OperationCanceledException)
-            {
-                _log?.Invoke($"Print raw {remoteIp}: process error: {e.Message}");
-            }
+            // este modo de impresion no tiene respuesta: no hay forma de pedirle al equipo que reenvie
+            var outcome = await _receivePrint.ExecuteAsync(buf.ToArray(), remoteIp, ct).ConfigureAwait(false);
+            if (outcome == PrintReceiveOutcome.NotStored)
+                _log?.Invoke($"Print raw {remoteIp}: EL INFORME NO SE PUDO GUARDAR ({buf.Count} bytes)");
         }
     }
 
@@ -208,37 +207,31 @@ public sealed class PrintServer
         }
 
         // request_id IPP: bytes 4..7 del cuerpo IPP
-        ReadOnlySpan<byte> requestId;
-        if (buf.Count >= headersEnd + 8)
-        {
-            requestId = new[] { buf[headersEnd + 4], buf[headersEnd + 5], buf[headersEnd + 6], buf[headersEnd + 7] };
-        }
-        else
-        {
-            requestId = new byte[] { 0, 0, 0, 1 };
-        }
+        // el numero de pedido que hay que repetir en la respuesta
+        var requestIdBytes = buf.Count >= headersEnd + 8
+            ? new[] { buf[headersEnd + 4], buf[headersEnd + 5], buf[headersEnd + 6], buf[headersEnd + 7] }
+            : new byte[] { 0, 0, 0, 1 };
 
-        var response = IppResponseBuilder.BuildOk(requestId);
+        // PRIMERO se guarda el informe y DESPUES se le contesta al equipo. Antes era al
+        // reves: el equipo recibia "recibido", no reintentaba, y si el guardado fallaba
+        // el informe se perdia.
+        var outcome = PrintReceiveOutcome.Kept;
+        var body = buf.Count > headersEnd ? buf.GetRange(headersEnd, buf.Count - headersEnd).ToArray() : Array.Empty<byte>();
+        if (body.Length > 0)
+            outcome = await _receivePrint.ExecuteAsync(body, remoteIp, ct).ConfigureAwait(false);
+
+        var response = outcome == PrintReceiveOutcome.NotStored
+            ? IppResponseBuilder.BuildError(requestIdBytes)
+            : IppResponseBuilder.BuildOk(requestIdBytes);
+        if (outcome == PrintReceiveOutcome.NotStored)
+            _log?.Invoke($"Print {remoteIp}: el informe no se pudo guardar; se le responde error al equipo");
+
         try { await stream.WriteAsync(response, ct).ConfigureAwait(false); }
         catch (Exception e) when (e is not OutOfMemoryException)
         {
             _log?.Invoke($"Print {remoteIp}: write response: {e.Message}");
         }
         try { stream.Socket.Shutdown(SocketShutdown.Both); } catch { /* best-effort */ }
-
-        // procesar el cuerpo IPP (despues de los headers HTTP) como print payload
-        if (buf.Count > headersEnd)
-        {
-            var body = buf.GetRange(headersEnd, buf.Count - headersEnd).ToArray();
-            if (body.Length > 0)
-            {
-                try { await _receivePrint.ExecuteAsync(body, remoteIp, ct).ConfigureAwait(false); }
-                catch (Exception e) when (e is not OutOfMemoryException and not OperationCanceledException)
-                {
-                    _log?.Invoke($"Print {remoteIp}: process error: {e.Message}");
-                }
-            }
-        }
     }
 
     private static async Task<int> ReadWithTimeoutAsync(NetworkStream stream, Memory<byte> buf, int timeoutMs, CancellationToken ct)
@@ -276,6 +269,17 @@ public sealed class PrintServer
             if (match) return i;
         }
         return -1;
+    }
+
+    // cuantas marcas nuevas aparecieron al agregar bytes a partir de "oldLength".
+    // Una marca puede quedar partida entre lo viejo y lo nuevo, asi que se mira desde
+    // (largo de la marca - 1) bytes antes. No un byte mas: con uno mas, una marca que
+    // estaba completa justo al final de lo viejo se contaba dos veces y el informe se
+    // daba por terminado antes de tiempo.
+    internal static int CountNewMarkers(List<byte> buffer, int oldLength, byte[] marker)
+    {
+        var scanStart = Math.Max(0, oldLength - (marker.Length - 1));
+        return CountSubseq(buffer.GetRange(scanStart, buffer.Count - scanStart), marker);
     }
 
     internal static int CountSubseq(List<byte> haystack, byte[] needle)

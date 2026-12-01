@@ -83,11 +83,14 @@ public sealed class PacFamilyPlugin : IMessageInterpreter
             var startAt = ParsePacDateTime(DdString(dd, "StartRunDate"), DdString(dd, "StartRunTime"));
             var endAt = ParsePacDateTime(DdString(dd, "EndRunDate"), DdString(dd, "EndRunTime"));
 
-            var ibp = DdDouble(dd, "IBP");
-            var fbp = DdDouble(dd, "FBP");
-            var residue = DdDouble(dd, "Residue");
-            var recovery = DdDouble(dd, "Recovery");
-            var fbpVolume = DdDouble(dd, "FBPvolume");
+            // lo que no se pueda leer no se pierde: queda el texto original y un aviso
+            var warnings = new List<string>();
+            var unreadable = new Dictionary<string, string>(StringComparer.Ordinal);
+            var ibp = DdNumber(dd, "IBP", warnings, unreadable);
+            var fbp = DdNumber(dd, "FBP", warnings, unreadable);
+            var residue = DdNumber(dd, "Residue", warnings, unreadable);
+            var recovery = DdNumber(dd, "Recovery", warnings, unreadable);
+            var fbpVolume = DdNumber(dd, "FBPvolume", warnings, unreadable);
 
             var endOfTestStr = DdString(dd, "EndOfTest");
             bool? endOfTest = endOfTestStr is null
@@ -104,15 +107,20 @@ public sealed class PacFamilyPlugin : IMessageInterpreter
             {
                 if (!key.StartsWith("Recovered_", StringComparison.Ordinal)) continue;
                 var rest = key["Recovered_".Length..];
-                if (!double.TryParse(rest, NumberStyles.Float, Inv, out var pct)) continue;
-                if (val is not string vs) continue;
-                if (!ParsePacNumber(vs, out var temp)) continue;
+                if (!PacNumber.TryParse(rest, out var pct)) continue;
+                if (val is not string vs || vs.Trim().Length == 0) continue;
+                if (!ParsePacNumber(vs, out var temp))
+                {
+                    warnings.Add($"{key}: el valor '{vs.Trim()}' no es un número; ese punto no entró en la curva");
+                    unreadable[key] = vs.Trim();
+                    continue;
+                }
                 points.Add(new CurvePoint(pct, temp));
             }
             points.Sort((x, y) => x.PctRecovered.CompareTo(y.PctRecovered));
-            DistillationCurve curve;
-            try { curve = DistillationCurve.Create(points); }
-            catch (InvalidCurvePointException) { curve = DistillationCurve.Empty(); }
+            var curve = DistillationCurve.CreateSkippingInvalid(points, out var skippedPoints);
+            if (skippedPoints > 0)
+                warnings.Add($"{skippedPoints} punto(s) de la curva estaban fuera de rango y se descartaron");
 
             var extra = new SortedDictionary<string, string>(StringComparer.Ordinal);
             foreach (var (key, val) in dd)
@@ -125,6 +133,8 @@ public sealed class PacFamilyPlugin : IMessageInterpreter
                     _ => val?.ToString() ?? "",
                 };
             }
+
+            foreach (var (key, text) in unreadable) extra[key] = text;
 
             return new Sample
             {
@@ -149,6 +159,7 @@ public sealed class PacFamilyPlugin : IMessageInterpreter
                 ReceivedAt = receivedAt,
                 RawJson = rawText,
                 IsDistillation = _spec.Distillation,
+                Warnings = warnings,
             };
         }
     }
@@ -285,8 +296,20 @@ public sealed class PacFamilyPlugin : IMessageInterpreter
         return ParsePacNumber(s, out var d) ? d : null;
     }
 
+    // lee un valor que tiene que ser un numero. Si tiene algo escrito que no es un
+    // numero ("---", "N/D"), deja el texto original y un aviso en vez de perderlo.
+    private static double? DdNumber(
+        Dictionary<string, object?> dd, string key, List<string> warnings, Dictionary<string, string> unreadable)
+    {
+        if (!dd.TryGetValue(key, out var v) || v is not string s || s.Trim().Length == 0) return null;
+        if (ParsePacNumber(s, out var d)) return d;
+        warnings.Add($"{key}: el valor '{s.Trim()}' no es un número; se guardó como texto");
+        unreadable[key] = s.Trim();
+        return null;
+    }
+
     private static bool ParsePacNumber(string raw, out double value)
-        => double.TryParse(raw.Trim(), NumberStyles.Float, Inv, out value);
+        => PacNumber.TryParse(raw, out value);
 
     // formato PAC: "25 Apr 2026" + "14:45" → "25 Apr 2026 14:45" parseado en cultura invariante
     private static DateTimeOffset? ParsePacDateTime(string? date, string? time)

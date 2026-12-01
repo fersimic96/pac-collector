@@ -23,7 +23,9 @@ public sealed record SampleOutputDto(
     IReadOnlyList<CurvePointDto> Curve,
     IReadOnlyDictionary<string, string> Extra,
     string? SourceIp,
-    DateTimeOffset ReceivedAt)
+    DateTimeOffset ReceivedAt,
+    // cosas del mensaje que no se pudieron leer bien
+    IReadOnlyList<string> Warnings)
 {
     public static SampleOutputDto FromEntity(Sample s) => new(
         Uuid: s.Uuid,
@@ -44,5 +46,6 @@ public sealed record SampleOutputDto(
         Curve: s.Curve.Points.Select(p => new CurvePointDto(p.PctRecovered, p.TemperatureC)).ToList(),
         Extra: new Dictionary<string, string>(s.Extra),
         SourceIp: s.SourceIp,
-        ReceivedAt: s.ReceivedAt);
+        ReceivedAt: s.ReceivedAt,
+        Warnings: s.Warnings.ToList());
 }

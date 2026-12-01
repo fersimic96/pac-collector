@@ -25,4 +25,6 @@ export interface SampleOutputDTO {
   extra: Record<string, string>;
   sourceIp: string | null;
   receivedAt: string; 
+  // cosas del mensaje que el backend no pudo leer bien (un valor que no es número, un punto de la curva descartado)
+  warnings: string[];
 }

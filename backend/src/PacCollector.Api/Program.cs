@@ -150,6 +150,8 @@ try
     // Estos 4 objetos se crean UNA sola vez acá porque necesitan los paths de arriba.
     // "singleton" = existe UNA sola instancia en toda la app, compartida por todos.
     var configStore = ConfigStore.Load(configPath);
+    if (configStore.LoadProblem is not null)
+        Log.Warning("Configuración: {Problem}", configStore.LoadProblem);
     // └─ configStore [NUESTRO] var  .  ConfigStore [NUESTRO] clase  .  Load() [NUESTRO] método — lee settings.json a memoria
     // la base de datos: mensajes originales, muestras y catálogo de equipos
     var database = SqliteDatabase.Open(Path.Combine(dataDir, "paccollector.db"));

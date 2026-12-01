@@ -19,24 +19,49 @@ public sealed class ConfigStore : IConfigStore
         _config = config;
     }
 
-    public static ConfigStore Load(string path)
+    // si al cargar el archivo estaba dañado, que paso; null si cargo bien
+    public string? LoadProblem { get; private set; }
+
+    // Carga la configuracion. Tres casos distintos:
+    //   - el archivo no existe: primera vez, valores de fabrica.
+    //   - no se puede LEER (lo tiene abierto otro programa, sin permiso): se reintenta
+    //     unas veces y, si sigue igual, se lanza ConfigUnreadableException. El programa
+    //     no arranca con valores de fabrica, porque el archivo puede estar bien.
+    //   - se lee pero el contenido esta dañado: se guarda una copia con otro nombre,
+    //     se arranca con valores de fabrica y se deja anotado en LoadProblem.
+    public static ConfigStore Load(string path, int readAttempts = 5, int retryDelayMs = 200)
     {
         if (!File.Exists(path))
             return new ConfigStore(path, new AppConfig());
 
         string raw;
-        try { raw = File.ReadAllText(path); }
-        catch { return new ConfigStore(path, new AppConfig()); }
+        for (var attempt = 1; ; attempt++)
+        {
+            try
+            {
+                raw = File.ReadAllText(path);
+                break;
+            }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+            {
+                if (attempt >= readAttempts) throw new ConfigUnreadableException(path, e);
+                Thread.Sleep(retryDelayMs);
+            }
+        }
 
         try
         {
             var cfg = ParseWithMigration(raw);
             return new ConfigStore(path, cfg);
         }
-        catch
+        catch (Exception e) when (e is not OutOfMemoryException)
         {
-            TryBackupCorrupt(path);
-            return new ConfigStore(path, new AppConfig());
+            var backup = TryBackupCorrupt(path);
+            return new ConfigStore(path, new AppConfig())
+            {
+                LoadProblem = $"la configuración estaba dañada ({e.Message}); se arrancó con valores de fábrica" +
+                              (backup is null ? "" : $" y el archivo dañado quedó guardado como {backup}"),
+            };
         }
     }
 
@@ -126,7 +151,8 @@ public sealed class ConfigStore : IConfigStore
                ?? new AppConfig();
     }
 
-    private static void TryBackupCorrupt(string path)
+    // guarda el archivo dañado con otro nombre; devuelve el nombre, o null si no pudo
+    private static string? TryBackupCorrupt(string path)
     {
         try
         {
@@ -134,7 +160,11 @@ public sealed class ConfigStore : IConfigStore
             var name = Path.GetFileName(path);
             var backup = Path.Combine(Path.GetDirectoryName(path) ?? "", $"{name}.broken-{ts}");
             File.Move(path, backup, overwrite: false);
+            return backup;
         }
-        catch { /* logged elsewhere */ }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            return null;
+        }
     }
 }

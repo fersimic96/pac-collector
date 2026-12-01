@@ -199,14 +199,15 @@ public sealed class SqliteSampleRepository : ISampleRepository
         string RawJson,
         string ContentHash,
         bool IsDistillation = false,
-        string RawFormat = "json")
+        string RawFormat = "json",
+        List<string>? Warnings = null)
     {
         public static SampleRecord FromEntity(Sample s) => new(
             s.Uuid, s.Serial.AsString, s.AnalyzerType, s.SampleIdentifier, s.Operator, s.Program,
             s.StartAt, s.EndAt, s.Ibp, s.Fbp, s.Residue, s.Recovery, s.FbpVolume, s.EndOfTest, s.AlarmBitmask,
             s.Curve.Points.Select(p => new[] { p.PctRecovered, p.TemperatureC }).ToList(),
             new SortedDictionary<string, string>(s.Extra, StringComparer.Ordinal),
-            s.SourceIp, s.ReceivedAt, s.RawJson, s.ContentHash, s.IsDistillation, s.RawFormat);
+            s.SourceIp, s.ReceivedAt, s.RawJson, s.ContentHash, s.IsDistillation, s.RawFormat, s.Warnings);
 
         public Sample ToEntity() => new()
         {
@@ -232,6 +233,7 @@ public sealed class SqliteSampleRepository : ISampleRepository
             RawJson = RawJson ?? string.Empty,
             ContentHash = ContentHash ?? string.Empty,
             IsDistillation = IsDistillation,
+            Warnings = Warnings ?? new List<string>(),
             RawFormat = string.IsNullOrEmpty(RawFormat) ? "json" : RawFormat,
         };
     }

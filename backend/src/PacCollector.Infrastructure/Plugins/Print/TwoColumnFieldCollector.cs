@@ -32,7 +32,9 @@ internal static class TwoColumnFieldCollector
     public static string CleanValue(string raw)
     {
         // sacar replacement chars (U+FFFD) que pueden venir de payloads no-UTF-8
-        var noReplacement = new string(raw.Where(c => c != '�').ToArray());
+        // y el signo de grado: ahora el informe se lee bien y llega como "°" (antes llegaba
+        // dañado). Se quita igual que antes, para que "-5.7°C" siga quedando como "-5.7".
+        var noReplacement = new string(raw.Where(c => c != '�' && c != '°').ToArray());
         var trimmed = noReplacement.Trim();
         var m = PrintRegex.NumericCelsius().Match(trimmed);
         return m.Success ? m.Groups[1].Value : trimmed;

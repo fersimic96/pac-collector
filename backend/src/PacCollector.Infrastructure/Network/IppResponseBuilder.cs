@@ -58,6 +58,31 @@ internal static class IppResponseBuilder
         return result;
     }
 
+    // respuesta de error: "server-error-internal-error" (0x0500). Le dice al equipo que
+    // el trabajo NO quedo recibido, para que lo vuelva a mandar.
+    public static byte[] BuildError(ReadOnlySpan<byte> requestId)
+    {
+        if (requestId.Length != 4)
+            throw new ArgumentException("requestId must be 4 bytes", nameof(requestId));
+
+        var ipp = new List<byte>(96);
+        ipp.AddRange(new byte[] { 0x01, 0x01, 0x05, 0x00 });
+        ipp.AddRange(requestId.ToArray());
+        ipp.Add(0x01);
+        AppendAttr(ipp, 0x47, "attributes-charset"u8, "utf-8"u8);
+        AppendAttr(ipp, 0x48, "attributes-natural-language"u8, "en-us"u8);
+        ipp.Add(0x03);
+
+        var ippBody = ipp.ToArray();
+        var header = Encoding.ASCII.GetBytes(
+            "HTTP/1.1 200 OK\r\nServer: PAC-IRIS-CAPTURE/1.0\r\nContent-Type: application/ipp\r\n" +
+            $"Content-Length: {ippBody.Length}\r\nConnection: close\r\n\r\n");
+        var result = new byte[header.Length + ippBody.Length];
+        Buffer.BlockCopy(header, 0, result, 0, header.Length);
+        Buffer.BlockCopy(ippBody, 0, result, header.Length, ippBody.Length);
+        return result;
+    }
+
     private static void AppendAttr(List<byte> dest, byte tag, ReadOnlySpan<byte> name, ReadOnlySpan<byte> value)
     {
         dest.Add(tag);
