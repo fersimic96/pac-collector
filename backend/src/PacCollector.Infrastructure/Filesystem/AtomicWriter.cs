@@ -89,8 +89,20 @@ public static class AtomicWriter
     {
         var dir = Path.GetDirectoryName(Path.GetFullPath(path)) ?? ".";
         var tmpDir = Path.Combine(dir, TempFolderName);
-        Directory.CreateDirectory(tmpDir);
+        CreateTempFolder(tmpDir);
         return Path.Combine(tmpDir, $"{Path.GetFileName(path)}.{Guid.NewGuid():N}.tmp");
+    }
+
+    // Crea la subcarpeta de temporales. Otra escritura que termina puede estar borrandola en
+    // ese mismo instante (RemoveTempFolderIfEmpty), y en Linux la creacion falla entonces con
+    // "ya existe" aunque la carpeta ya no este. Se reintenta: en el intento siguiente se crea.
+    private static void CreateTempFolder(string tmpDir)
+    {
+        for (var attempt = 0; ; attempt++)
+        {
+            try { Directory.CreateDirectory(tmpDir); return; }
+            catch (IOException) when (attempt < 20) { Thread.Yield(); }
+        }
     }
 
     // abre el temporal. La subcarpeta puede haber sido borrada por otra escritura que
@@ -102,7 +114,7 @@ public static class AtomicWriter
             try { return new FileStream(tmp, FileMode.Create, FileAccess.Write, FileShare.None, BufferSize, options); }
             catch (DirectoryNotFoundException) when (attempt < 5)
             {
-                Directory.CreateDirectory(Path.GetDirectoryName(tmp)!);
+                CreateTempFolder(Path.GetDirectoryName(tmp)!);
             }
         }
     }
