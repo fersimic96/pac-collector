@@ -52,5 +52,13 @@ public interface IRawMessageStore
         RawMessageStatus? status = null,
         CancellationToken ct = default);
 
+    // los mensajes en ese estado con numero mayor que afterId, del mas viejo al mas
+    // nuevo. Sirve para recorrerlos todos por tandas.
+    Task<IReadOnlyList<RawMessage>> ListByStatusAsync(
+        RawMessageStatus status,
+        long afterId,
+        uint limit,
+        CancellationToken ct = default);
+
     Task<ReadOnlyMemory<byte>?> GetBytesAsync(long id, CancellationToken ct = default);
 }

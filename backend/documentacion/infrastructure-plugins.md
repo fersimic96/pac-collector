@@ -166,12 +166,12 @@ Sniff de los primeros 8KB del payload buscando el `HeaderMarker` del spec.
 1. Decodifica los bytes (UTF-8 con replacement char en bytes inválidos).
 2. Aplica `PclStripper.Strip(text)` para sacar las secuencias PCL.
 3. Si `spec.RequiresCrRender`, aplica `CrOverwriteRenderer.Render(cleaned)`
-   para el layout de impresora de dos columnas (OptiDist2).
+   para el layout de impresora de dos columnas (el informe del OptiDist).
 4. Busca el header con el regex del spec, extrae serial y firmware.
 5. Dispatch según `spec.Kind`:
    - `LabelValue` → `ParseLabelValue` (FZP, CPP).
    - `Distillation` → `ParseDistillation` (OptiPMD).
-   - `OptiDist` → `ParseOptiDist` (OptiDist2).
+   - `OptiDist` → `ParseOptiDist` (el informe del OptiDist).
 
 #### Private parsers
 - `ParseLabelValue(cleaned, rawText, serial, firmware, ...)` — busca cada
@@ -179,7 +179,7 @@ Sniff de los primeros 8KB del payload buscando el `HeaderMarker` del spec.
 - `ParseDistillation(...)` — usa `TwoColumnFieldCollector.Collect` para los
   campos de header + `DistillationTableParser.Parse` para la curva.
 - `ParseOptiDist(cleaned, rendered, ...)` — usa regexes específicos del
-  OptiDist2 sobre el texto post-CR-render.
+  OptiDist sobre el texto post-CR-render.
 
 ### PrintPluginSpec.cs
 Schema del print spec.
@@ -230,7 +230,7 @@ reporte legible que el equipo "imprimió".
 #### `Render(text) → string` (static)
 Simula el buffer CR-overwrite del driver Windows printer: cada línea lógica
 (`\n`) se compone de N segmentos `\r`-separados, cada uno escribe desde
-columna 0, último non-space gana. Necesario para OptiDist2 que usa layout
+columna 0, último non-space gana. Necesario para el informe del OptiDist, que usa layout
 de impresora de dos columnas.
 
 ### DistillationTableParser.cs

@@ -18,6 +18,9 @@ internal static class SampleFormatters
         var sb = new StringBuilder();
         void Put(string k, string v)
         {
+            // este formato no admite comillas: el separador y los saltos de linea se sacan del valor
+            k = FieldGuard.Delimited(k, delimiter);
+            v = FieldGuard.Delimited(v, delimiter);
             if (showKey) sb.Append(k).Append(delimiter).Append(v).Append(delimiter).Append(eol);
             else sb.Append(v).Append(delimiter).Append(eol);
         }
@@ -45,11 +48,11 @@ internal static class SampleFormatters
         sb.Append(new string('=', 70));
         sb.Append('\n');
         sb.Append("\n═ IDENTIFICACIÓN ═\n");
-        sb.Append($"  Modelo: {sample.AnalyzerType}\n");
-        sb.Append($"  Serie: {sample.Serial.AsString}\n");
-        sb.Append($"  Muestra: {sample.SampleIdentifier}\n");
-        if (sample.Operator is not null) sb.Append($"  Operador: {sample.Operator}\n");
-        if (sample.Program is not null) sb.Append($"  Programa: {sample.Program}\n");
+        sb.Append($"  Modelo: {FieldGuard.SingleLine(sample.AnalyzerType)}\n");
+        sb.Append($"  Serie: {FieldGuard.SingleLine(sample.Serial.AsString)}\n");
+        sb.Append($"  Muestra: {FieldGuard.SingleLine(sample.SampleIdentifier)}\n");
+        if (sample.Operator is not null) sb.Append($"  Operador: {FieldGuard.SingleLine(sample.Operator)}\n");
+        if (sample.Program is not null) sb.Append($"  Programa: {FieldGuard.SingleLine(sample.Program)}\n");
         sb.Append("\n═ TIEMPOS ═\n");
         if (sample.StartAt is { } st)
             sb.Append($"  Inicio: {st.ToString("yyyy-MM-dd HH:mm:ss 'UTC'", Inv)}\n");
@@ -78,8 +81,8 @@ internal static class SampleFormatters
     internal static string CurveCsv(Sample sample)
     {
         var sb = new StringBuilder();
-        sb.Append($"AnalyzerSN,{sample.Serial.AsString}\n");
-        sb.Append($"SampleID,{sample.SampleIdentifier}\n");
+        sb.Append($"AnalyzerSN,{FieldGuard.Csv(sample.Serial.AsString, ',')}\n");
+        sb.Append($"SampleID,{FieldGuard.Csv(sample.SampleIdentifier, ',')}\n");
         sb.Append("%Recuperado,Temperatura (°C)\n");
         if (sample.Ibp is { } ibp) sb.Append($"0 (IBP),{FormatNumber(ibp)}\n");
         foreach (var p in sample.Curve.Points)
@@ -131,10 +134,12 @@ internal static class SampleFormatters
         static string FmtDt(DateTimeOffset? t)
             => t.HasValue ? t.Value.ToString("yyyy-MM-ddTHH:mm:ss.000", Inv) : nan;
 
-        string Extra(string key) => sample.Extra.TryGetValue(key, out var v) ? v : nan;
+        // un valor del equipo no puede partir la linea
+        static string One(string? v) => FieldGuard.SingleLine(v);
+        string Extra(string key) => sample.Extra.TryGetValue(key, out var v) ? One(v) : nan;
         string ExtraOr(string key1, string key2, string fallback) =>
-            sample.Extra.TryGetValue(key1, out var v1) ? v1
-            : sample.Extra.TryGetValue(key2, out var v2) ? v2
+            sample.Extra.TryGetValue(key1, out var v1) ? One(v1)
+            : sample.Extra.TryGetValue(key2, out var v2) ? One(v2)
             : fallback;
 
         var sb = new StringBuilder();
@@ -142,14 +147,14 @@ internal static class SampleFormatters
         void Blank() => sb.Append("\r\n");
 
         Ln("Status: C");
-        Ln($"Instrument: {alias ?? sample.AnalyzerType}");
-        Ln($"Probe serial number: {sample.Serial.AsString}");
+        Ln($"Instrument: {One(alias ?? sample.AnalyzerType)}");
+        Ln($"Probe serial number: {One(sample.Serial.AsString)}");
         Blank();
-        Ln($"Sample: {sample.SampleIdentifier}");
+        Ln($"Sample: {One(sample.SampleIdentifier)}");
         Ln("Description: ");
         Ln($"Start of distillation: {FmtDt(sample.StartAt)}");
         Ln($"End of distillation: {FmtDt(sample.EndAt)}");
-        Ln($"Standard: {sample.Program ?? nan}");
+        Ln($"Standard: {One(sample.Program ?? nan)}");
         Ln($"Group: {ExtraOr("Group", "group", "1")}");
         Ln("Temp. unit: C");
         Ln($"Product: {ExtraOr("Product", "product", "")}");
@@ -166,7 +171,7 @@ internal static class SampleFormatters
         Ln($"Receiver temp.: {Extra("ReceiverTemp")}");
         Ln($"Ambient temp.: {nan}");
         Blank();
-        Ln($"User(Instrument): {sample.Operator ?? ""}");
+        Ln($"User(Instrument): {One(sample.Operator ?? "")}");
         Ln($"Heating mode: {nan}");
         Ln($"FBP detection mode: {nan}");
         Ln($"Final heating adjustment: {nan}");
@@ -192,13 +197,17 @@ internal static class SampleFormatters
     internal static string MasterRow(Sample sample)
     {
         static string Opt(double? v) => v.HasValue ? FormatNumber(v.Value) : "";
+        // los textos que escribe una persona en el equipo: una coma adentro corria
+        // las columnas ("Apellido, Nombre" dejaba la fila con una columna de mas).
+        // master.csv se abre con una planilla de calculo: tampoco pueden ser formulas.
+        static string Text(string? v) => FieldGuard.Csv(FieldGuard.NoFormula(v), ',');
         return string.Join(',',
             sample.ReceivedAt.ToString("o", Inv),
-            sample.Serial.AsString,
-            sample.AnalyzerType,
-            sample.SampleIdentifier,
-            sample.Operator ?? "",
-            sample.Program ?? "",
+            Text(sample.Serial.AsString),
+            Text(sample.AnalyzerType),
+            Text(sample.SampleIdentifier),
+            Text(sample.Operator),
+            Text(sample.Program),
             sample.StartAt?.ToString("o", Inv) ?? "",
             sample.EndAt?.ToString("o", Inv) ?? "",
             Opt(sample.Ibp),
@@ -208,11 +217,8 @@ internal static class SampleFormatters
             Opt(sample.FbpVolume)) + "\n";
     }
 
-    internal static string CsvEscape(string s)
-    {
-        if (s.IndexOfAny([';', '"', '\n', '\r']) < 0) return s;
-        return $"\"{s.Replace("\"", "\"\"")}\"";
-    }
+    // CSV separado por punto y coma (el de "todos los datos")
+    internal static string CsvEscape(string s) => FieldGuard.Csv(s, ';');
 
     internal static string FormatNumber(double v)
     {

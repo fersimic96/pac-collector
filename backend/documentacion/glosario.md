@@ -15,7 +15,7 @@ Ej: el OptiPMD serial 1216 puede tener alias `"PMD-LAB-DEST-A"`. Se usa
 en el filename y en el hotfolder.
 
 ### AnalyzerType
-Tipo del equipo PAC. Ej: `"OptiPMD"`, `"OptiDist2"`, `"OptiFZP"`,
+Tipo del equipo PAC. Ej: `"OptiPMD"`, `"OptiDist"`, `"OptiFZP"`,
 `"OptiCPP"`. Es la clave de lookup para encontrar el plugin que parsea
 los datos.
 
@@ -38,7 +38,7 @@ Infrastructure y otras capas externas. Ver `arquitectura.md`.
 ### CR-overwrite
 Layout de impresora dot-matrix donde una línea lógica se compone de
 varios segmentos separados por `\r`, cada uno escribiendo desde columna 0,
-y el último carácter no-space gana. Usado por equipos OptiDist2 al
+y el último carácter no-space gana. Usado por el informe impreso del OptiDist al
 imprimir desde Windows.
 
 ### CTS / CancellationToken
@@ -132,10 +132,10 @@ Documentado en `docs/protocols/lims-ethernet.md`.
 Byte `0x00`. En el protocolo LIMS Ethernet, marca el fin del JSON en la
 sesión TCP. El TcpServer lee hasta encontrar este byte.
 
-### OptiPMD, OptiDist2, OptiFZP, OptiCPP, etc.
+### OptiPMD, OptiDist, OptiFZP, OptiCPP, etc.
 Modelos de equipos PAC del laboratorio:
 - `OptiPMD` — Mini-distillation (`ASTM D7345`).
-- `OptiDist2` — Atmospheric distillation (`ASTM D86`).
+- `OptiDist` — Atmospheric distillation (`ASTM D86`).
 - `OptiFZP` — Freeze point (`ASTM D7153`).
 - `OptiCPP` — Cloud / pour point (`ASTM D2500`).
 - `OptiFPP`, `OptiMVD`, `OptiMPP`, `OptiFuel` — otros analizadores PAC.
@@ -179,7 +179,7 @@ Ver `domain.md`.
 
 ### Serial (AnalyzerSerial)
 Número de serie del equipo. Es el identificador único. Ej: `1216`,
-`8076`, `215003`.
+`8076`, `15003`.
 
 ### Spec (plugin spec)
 JSON declarativo que describe cómo parsear los datos de un equipo. Vive

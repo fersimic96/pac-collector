@@ -67,11 +67,10 @@ public class InstrumentTypesEndpointTests : IClassFixture<ApiFixture>
 
         byType.Keys.Should().Contain(new[]
         {
-            "OptiPMD", "OptiCPP", "OptiFPP", "OptiFZP", "OptiMPP", "OptiMVD", "OptiFuel", "OptiDist", "OptiDist2",
+            "OptiPMD", "OptiCPP", "OptiFPP", "OptiFZP", "OptiMPP", "OptiMVD", "OptiFuel", "OptiDist",
         });
         byType["OptiPMD"].GetProperty("visualization").GetString().Should().Be("distillation");
         byType["OptiDist"].GetProperty("visualization").GetString().Should().Be("distillation");
-        byType["OptiDist2"].GetProperty("visualization").GetString().Should().Be("distillation");
 
         var cloud = byType["OptiCPP"];
         cloud.GetProperty("visualization").GetString().Should().Be("scalar");

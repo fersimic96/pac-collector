@@ -1,6 +1,6 @@
 # PAC Collector
 
-Aplicación de captura de datos de instrumentos PAC del laboratorio (OptiPMD, OptiCPP, OptiFZP, OptiFPP, OptiDist, OptiDist2, OptiMVD, etc.).
+Aplicación de captura de datos de instrumentos PAC del laboratorio (OptiPMD, OptiCPP, OptiFZP, OptiFPP, OptiDist, OptiMVD, etc.).
 
 Escucha a los equipos por red (UDP/TCP), parsea sus mensajes, los persiste en archivos legibles para LIMS y expone una interfaz web local para el operador.
 

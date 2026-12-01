@@ -23,6 +23,8 @@ nuevos drop-eando un `.json` en `DataDir/hotfolder-templates/`.
 | `Encoding` | `string` | `"utf-8"` por default. |
 | `LineEnding` | `string` | `"LF"` o `"CRLF"`. |
 | `TrimEmptyLines` | `bool` | Si true, líneas vacías resultantes no emiten EOL. |
+| `ValueEscaping` | `string` | Cómo se protege cada valor del equipo: `"csv"` (entre comillas si trae el separador, comillas o un salto de línea), `"line"` (los saltos de línea pasan a ser un espacio; es el valor por defecto) o `"none"`. No toca el texto fijo de la plantilla. |
+| `CsvDelimiter` | `string` | El separador de columnas cuando `ValueEscaping` es `"csv"`. Un solo carácter; `";"` por defecto. |
 | `Lines` | `List<string>` | Las líneas del archivo. Cada una puede tener tokens. |
 
 ### Sintaxis de los templates
@@ -101,6 +103,22 @@ Tira `ConfigInvalidException` si:
 - `filenameTemplate` vacío.
 - `lines` array vacío.
 - `lineEnding` no es ni `"LF"` ni `"CRLF"`.
+- `valueEscaping` no es `"csv"`, `"line"` ni `"none"`.
+- `valueEscaping` es `"csv"` y `csvDelimiter` no es un solo carácter.
+
+### Valores protegidos
+
+El operador, el identificador de la muestra o el programa los escribe una
+persona en el equipo, y pueden traer una coma, un punto y coma, comillas o un
+salto de línea. Cada valor pasa por `Filesystem\FieldGuard.cs` antes de
+escribirse, en las plantillas y en los formatos escritos en código:
+
+| Archivo | Cómo se protege |
+|---|---|
+| `master.csv` | Entre comillas si trae coma, comillas o salto de línea. Un texto que empieza con `=`, `+`, `-` o `@` lleva un apóstrofo adelante, para que una planilla de cálculo no lo tome como fórmula |
+| CSV de todos los datos (`;`) y curva en CSV (`,`) | Entre comillas si trae el separador, comillas o salto de línea |
+| TXT estilo LIMS Ethernet e informe legible | Los saltos de línea pasan a ser un espacio |
+| TXT clásico de LIMS (`CLAVE;VALOR;`) | No admite comillas: el separador y los saltos de línea dentro del valor pasan a ser un espacio |
 
 ---
 

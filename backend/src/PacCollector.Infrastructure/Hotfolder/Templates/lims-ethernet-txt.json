@@ -3,6 +3,7 @@
   "filenameTemplate": "{Serial}_{SampleIdentifier}_{StartAt:yyyyMMdd_HHmm}.txt",
   "encoding": "utf-8",
   "lineEnding": "CRLF",
+  "valueEscaping": "line",
   "lines": [
     "Status: C",
     "Instrument: {Alias|AnalyzerType}",

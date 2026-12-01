@@ -35,7 +35,7 @@ public class PrintEndToEndTests
             yield return new object[] { "optifzp_print_8076.bin", "OptiFZP", "8076", mode };
             yield return new object[] { "opticpp_print_8035.bin", "OptiCPP", "8035", mode };
             yield return new object[] { "optipmd_print_1216.bin", "OptiPMD", "1216", mode };
-            yield return new object[] { "optidist2_print_215003.bin", "OptiDist2", "215003", mode };
+            yield return new object[] { "optidist2_print_215003.bin", "OptiDist", "15003", mode };
         }
     }
 

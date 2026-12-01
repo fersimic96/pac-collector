@@ -33,6 +33,31 @@ public sealed class InMemorySampleRepository : ISampleRepository
         return Task.FromResult(exists);
     }
 
+    public Task<Sample?> FindForRunAsync(
+        string serial,
+        string sampleIdentifier,
+        DateTimeOffset startAt,
+        string? exceptUuid = null,
+        CancellationToken ct = default)
+    {
+        var found = _byUuid.Values
+            .Where(s => s.Serial.AsString == serial
+                        && s.SampleIdentifier == sampleIdentifier
+                        && s.StartAt == startAt
+                        && s.Uuid != exceptUuid)
+            .OrderBy(s => s.ReceivedAt)
+            .FirstOrDefault();
+        return Task.FromResult<Sample?>(found);
+    }
+
+    public Task ReplaceAsync(Sample sample, CancellationToken ct = default)
+    {
+        if (!_byUuid.ContainsKey(sample.Uuid))
+            throw new InvalidOperationException($"no hay una muestra guardada con la uuid {sample.Uuid}");
+        _byUuid[sample.Uuid] = sample;
+        return Task.CompletedTask;
+    }
+
     public Task<bool> ExistsWithContentAsync(string serial, string contentHash, CancellationToken ct = default)
         => Task.FromResult(_byUuid.Values.Any(s => s.Serial.AsString == serial && s.ContentHash == contentHash));
 

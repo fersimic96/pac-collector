@@ -23,7 +23,7 @@ public class ConfigurablePrintPluginTests
         var specs = PrintPluginSpecLoader.LoadAll();
         specs.Should().HaveCount(4);
         specs.Select(s => s.AnalyzerType).Should()
-            .BeEquivalentTo(new[] { "OptiFZP", "OptiCPP", "OptiPMD", "OptiDist2" });
+            .BeEquivalentTo(new[] { "OptiFZP", "OptiCPP", "OptiPMD", "OptiDist" });
     }
 
     [Fact]

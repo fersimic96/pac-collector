@@ -116,7 +116,7 @@ Lee bytes, decodifica UTF-8, opcionalmente aplica `PclStripper.Strip` y/o
 #### Cuándo usar cada flag
 - `--strip-pcl`: SIEMPRE para inspeccionar print payloads (limpia los
   escapes PCL).
-- `--cr-render`: solo para OptiDist2 (equipos con layout Windows printer
+- `--cr-render`: solo para el informe del OptiDist (equipos con layout Windows printer
   CR-overwrite).
 
 ---

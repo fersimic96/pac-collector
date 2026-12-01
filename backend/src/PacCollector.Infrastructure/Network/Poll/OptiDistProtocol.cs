@@ -37,6 +37,18 @@ public static class OptiDistProtocol
 
     public static bool IsSentinel(double value) => Sentinels.Any(s => value == s);
 
+    // El equipo manda los valores como enteros: milesimas (97219 = 97,219) o centesimas.
+    public const int Thousandths = 1000;
+    public const int Hundredths = 100;
+
+    /// <summary>
+    /// Pasa un valor entero del equipo a su unidad. Se DIVIDE por 1000 en lugar de
+    /// multiplicar por 0,001: 0,001 no se puede escribir exacto en binario y la
+    /// multiplicación dejaba decimales de más (97219 daba 97,21900000000001).
+    /// La división da el número más cercano al valor real, que se escribe 97,219.
+    /// </summary>
+    public static double Scale(double raw, int divisor) => raw / divisor;
+
     public static OptiDistStatus ParseStatus(string xml)
     {
         var doc = ParseXml(xml);
@@ -105,12 +117,12 @@ public static class OptiDistProtocol
             StartAt: UnixDate(common, "tTimeAtStart"),
             EndAt: UnixDate(common, "tTimeAtEnd"),
             EndType: DoubleOrZero(common, "lEndType"),
-            Recovery: ScaledOrNull(common, "lRecovery", 0.001),
-            Residue: ScaledOrNull(common, "lResidu", 0.001),
-            Loss: ScaledOrNull(common, "lLoss", 0.001),
-            FbpVapTemp: ScaledOrNull(common, "lFBPVapTemp", 0.001),
-            FbpVolume: ScaledOrNull(common, "lFBPVolume", 0.001),
-            IbpObserved: ScaledOrNull(dist, "lResultIBPobsv", 0.001),
+            Recovery: ScaledOrNull(common, "lRecovery", Thousandths),
+            Residue: ScaledOrNull(common, "lResidu", Thousandths),
+            Loss: ScaledOrNull(common, "lLoss", Thousandths),
+            FbpVapTemp: ScaledOrNull(common, "lFBPVapTemp", Thousandths),
+            FbpVolume: ScaledOrNull(common, "lFBPVolume", Thousandths),
+            IbpObserved: ScaledOrNull(dist, "lResultIBPobsv", Thousandths),
             TestDurationSeconds: IntOrZero(common, "nTestDuration"),
             StandardName: standardName,
             ProfileName: Text(product, "chProfileName"),
@@ -126,7 +138,7 @@ public static class OptiDistProtocol
     /// </summary>
     private static IReadOnlyList<CurvePoint> BuildCurve(XElement distData)
     {
-        var temperatures = ParseHexArray(distData, "alVapTemp_bin", 0.001);
+        var temperatures = ParseHexArray(distData, "alVapTemp_bin", Thousandths);
         var points = new List<CurvePoint>();
         for (var i = 0; i < temperatures.Count && i <= 100; i++)
         {
@@ -140,7 +152,7 @@ public static class OptiDistProtocol
     /// Convierte una lista de valores hex separados por ';' en doubles,
     /// conservando las posiciones: un valor "sin dato" queda como null.
     /// </summary>
-    private static List<double?> ParseHexArray(XElement parent, string name, double factor)
+    private static List<double?> ParseHexArray(XElement parent, string name, int divisor)
     {
         var values = new List<double?>();
         var raw = Text(parent, name);
@@ -168,7 +180,7 @@ public static class OptiDistProtocol
                 continue;
             }
 
-            values.Add(IsSentinel(numeric) ? null : numeric * factor);
+            values.Add(IsSentinel(numeric) ? null : Scale(numeric, divisor));
         }
 
         return values;
@@ -255,16 +267,23 @@ public static class OptiDistProtocol
         return ulong.TryParse(text, NumberStyles.Integer, Inv, out var value) ? value : 0UL;
     }
 
-    private static double? ScaledOrNull(XElement parent, string name, double factor)
+    private static double? ScaledOrNull(XElement parent, string name, int divisor)
     {
         var text = Text(parent, name);
         if (text.Length == 0)
             return null;
         if (!double.TryParse(text, NumberStyles.Float | NumberStyles.AllowThousands, Inv, out var value))
             return null;
-        return IsSentinel(value) ? null : value * factor;
+        return IsSentinel(value) ? null : Scale(value, divisor);
     }
 
+    /// <summary>
+    /// La hora de un ensayo. El equipo manda los segundos transcurridos desde el
+    /// 1/1/1970 contados en SU reloj, que marca la hora local del laboratorio; no
+    /// es hora UTC. IRIS la lee igual: <c>new DateTime(1970,1,1).AddSeconds(x)</c>,
+    /// sin zona. Antes se la tomaba como UTC y los ensayos quedaban corridos tres
+    /// horas. La zona la pone <see cref="InstrumentClock"/>, como en los demás equipos.
+    /// </summary>
     private static DateTimeOffset? UnixDate(XElement parent, string name)
     {
         var value = DoubleOrZero(parent, name);
@@ -273,7 +292,8 @@ public static class OptiDistProtocol
 
         try
         {
-            return DateTimeOffset.FromUnixTimeSeconds((long)value);
+            var wallClock = new DateTime(1970, 1, 1, 0, 0, 0, DateTimeKind.Unspecified).AddSeconds((long)value);
+            return InstrumentClock.ToInstant(wallClock);
         }
         catch (ArgumentOutOfRangeException)
         {

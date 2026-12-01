@@ -31,6 +31,11 @@ public static class SampleEndpoints
         app.MapPost("/api/samples/retry-exports", async (RetryExportsUseCase uc, CancellationToken ct) =>
             Results.Ok(await uc.ExecuteAsync(ct)));
 
+        // vuelve a interpretar las muestras guardadas desde sus mensajes originales.
+        // Para despues de corregir como se lee un dato. No reexporta ni borra muestras.
+        app.MapPost("/api/samples/reinterpret", async (ReinterpretSamplesUseCase uc, CancellationToken ct) =>
+            Results.Ok(await uc.ExecuteAsync(ct)));
+
         app.MapPost("/api/samples/search", async (SampleSearchRequest req, ListSamplesUseCase uc, CancellationToken ct) =>
         {
             var filters = new SampleFiltersInput(

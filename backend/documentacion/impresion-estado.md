@@ -22,15 +22,15 @@ reconoce por un texto del encabezado (`headerMarker`).
 
 "Probado con informe real" quiere decir que hay un informe sacado de un equipo
 guardado como archivo de ejemplo, y un test que lo manda por una conexión de
-verdad y comprueba que termina guardado como muestra. **Ninguna fila se probó
-con el equipo conectado a este programa.**
+verdad y comprueba que termina guardado como muestra. **Con el equipo conectado
+a este programa se probó solo el OptiDist, el 27/11/2026.**
 
 | Equipo | Forma de leer el informe | En crudo | IPP | Probado con equipo conectado |
 |---|---|---|---|---|
 | OptiFZP | etiqueta y valor | Probado con informe real | Probado con informe real | No |
 | OptiCPP | etiqueta y valor | Probado con informe real | Probado con informe real | No |
 | OptiPMD | tabla de destilación | Probado con informe real | Probado con informe real | No |
-| OptiDist2 | informe del OptiDist | Probado con informe real | Probado con informe real | No |
+| OptiDist | informe del OptiDist | Probado con informe real | Probado con informe real | Sí (27/11/2026). Se lee incompleto: ver abajo |
 | OptiFPP | — | Pendiente: no hay especificación | Pendiente | No |
 | OptiMPP | — | Pendiente: no hay especificación | Pendiente | No |
 | OptiMVD | — | Pendiente: no hay especificación | Pendiente | No |
@@ -38,6 +38,24 @@ con el equipo conectado a este programa.**
 
 Un informe de un equipo sin especificación no se pierde: queda guardado como
 mensaje original, con el motivo "no print plugin matched".
+
+## El informe del OptiDist
+
+- **El encabezado pega modelo, serie y nombre:** `OptiDist 215003LB_706_OPTIDIST`
+  es `OptiDist 2` (el modelo) + `15003` (la serie) + `LB_706_OPTIDIST`. La
+  serie son los cinco dígitos que siguen al `2`; es la misma que informa el
+  equipo cuando se le pregunta. Antes se leía `215003` y el mismo equipo
+  figuraba dos veces. Un encabezado con otra cantidad de dígitos se rechaza:
+  el informe queda guardado como mensaje original.
+- **El tipo de equipo es `OptiDist`**, el mismo que por consulta (antes era
+  `OptiDist2`).
+- **Se lee incompleto:** identificación, IBP, residuo y recuperación. No lee
+  el punto final (FBP) ni la curva. La muestra se guarda con el aviso "el
+  ensayo es de destilación y llegó sin la curva ni el punto final (FBP)".
+- **Si el mismo ensayo llega también por consulta**, no se duplica: si llegó
+  primero el informe, el resultado por consulta completa esa misma muestra;
+  si llegó primero el resultado, el informe se descarta como repetido. Falta
+  comprobarlo con un ensayo real recibido por los dos caminos.
 
 ## Dónde está cada cosa
 

@@ -1,13 +1,14 @@
 {
   "id": "optidist2-print-builtin",
-  "displayName": "PAC OptiDist2 (modo Print/Iris)",
-  "analyzerType": "OptiDist2",
+  "displayName": "PAC OptiDist (modo Print/Iris)",
+  "analyzerType": "OptiDist",
+  "distillation": true,
   "visualization": "distillation",
   "vendor": "PAC Collector",
   "version": "0.1.0",
   "kind": "optiDist",
   "headerMarker": "OptiDist",
-  "headerRegexOverride": "OptiDist\\s+(\\d+)",
+  "headerRegexOverride": "OptiDist\\s+2?(\\d{5})(?!\\d)",
   "requiresCrRender": true,
   "headlineLabel": "IBP",
   "extraFieldKeys": [

@@ -30,7 +30,7 @@ samples.
 |---|---|---|
 | `Uuid` | `string` | Identificador único interno generado al recibir el sample (Guid). |
 | `Serial` | `AnalyzerSerial` | Serie del equipo que generó la muestra. |
-| `AnalyzerType` | `string` | Tipo de equipo (`OptiPMD`, `OptiDist2`, `OptiFZP`, etc.). |
+| `AnalyzerType` | `string` | Tipo de equipo (`OptiPMD`, `OptiDist`, `OptiFZP`, etc.). |
 | `SampleIdentifier` | `string` | ID humano de la muestra (lo carga el operador en el equipo). |
 | `Operator` | `string?` | Nombre del operador del lab. |
 | `Program` | `string?` | Norma ASTM aplicada (`ASTM D7345`, `ASTM D86`, etc.). |
