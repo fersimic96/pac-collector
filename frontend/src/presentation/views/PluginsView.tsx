@@ -1,7 +1,7 @@
 
 
 import { useEffect, useState } from "react";
-import { ipcInvoke } from "@/infrastructure/ipc/tauriClient";
+import { plugins as pluginRepo } from "@/adapters/ui/services";
 import type { PluginOutputDTO } from "@/domain/outputDTO/PluginOutputDTO";
 
 export function PluginsView() {
@@ -10,7 +10,7 @@ export function PluginsView() {
   const [busy, setBusy] = useState<string | null>(null);
 
   const refresh = async () => {
-    const list = await ipcInvoke<PluginOutputDTO[]>("list_plugins");
+    const list = await pluginRepo.listAll();
     setPlugins(list);
   };
 
@@ -21,7 +21,7 @@ export function PluginsView() {
   const toggle = async (id: string, enabled: boolean) => {
     setBusy(id);
     try {
-      await ipcInvoke<void>("set_plugin_enabled", { id, enabled });
+      await pluginRepo.setEnabled(id, enabled);
       await refresh();
     } finally {
       setBusy(null);

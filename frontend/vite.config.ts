@@ -2,9 +2,12 @@ import { defineConfig } from "vite";
 import react from "@vitejs/plugin-react";
 import path from "path";
 
-const host = process.env.TAURI_DEV_HOST;
+// En desarrollo (pnpm dev) la pantalla corre en el puerto 1420 y Vite le pasa
+// al backend todo lo que empiece con /api. La dirección del backend se puede
+// cambiar con la variable PAC_API_URL.
+const apiUrl = process.env.PAC_API_URL ?? "http://127.0.0.1:5174";
 
-export default defineConfig(async () => ({
+export default defineConfig({
   plugins: [react()],
 
   resolve: {
@@ -13,38 +16,23 @@ export default defineConfig(async () => ({
     },
   },
 
-  
-  
-  
   clearScreen: false,
-  
+
   server: {
     port: 1420,
     strictPort: true,
-    host: host || false,
-    hmr: host
-      ? {
-          protocol: "ws",
-          host,
-          port: 1421,
-        }
-      : undefined,
     proxy: {
-      // websocket dedicado (mas especifico, va primero)
+      // la conexión de avisos en vivo (más específica, va primero)
       "/api/events": {
-        target: "ws://127.0.0.1:5174",
+        target: apiUrl.replace(/^http/, "ws"),
         ws: true,
         rewriteWsOrigin: true,
       },
-      // resto del API REST
+      // el resto de la API
       "/api": {
-        target: "http://127.0.0.1:5174",
+        target: apiUrl,
         changeOrigin: true,
       },
     },
-    watch: {
-
-      ignored: ["**/src-tauri/**"],
-    },
   },
-}));
+});

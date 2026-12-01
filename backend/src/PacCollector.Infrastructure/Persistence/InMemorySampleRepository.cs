@@ -23,7 +23,7 @@ public sealed class InMemorySampleRepository : ISampleRepository
     public Task<bool> ExistsForRunAsync(
         string serial,
         string sampleIdentifier,
-        DateTimeOffset? startAt,
+        DateTimeOffset startAt,
         CancellationToken ct = default)
     {
         var exists = _byUuid.Values.Any(s =>
@@ -31,6 +31,33 @@ public sealed class InMemorySampleRepository : ISampleRepository
             && s.SampleIdentifier == sampleIdentifier
             && s.StartAt == startAt);
         return Task.FromResult(exists);
+    }
+
+    public Task<bool> ExistsWithContentAsync(string serial, string contentHash, CancellationToken ct = default)
+        => Task.FromResult(_byUuid.Values.Any(s => s.Serial.AsString == serial && s.ContentHash == contentHash));
+
+    private readonly ConcurrentDictionary<string, bool> _exported = new(StringComparer.Ordinal);
+
+    public Task MarkExportedAsync(string uuid, CancellationToken ct = default)
+    {
+        _exported[uuid] = true;
+        return Task.CompletedTask;
+    }
+
+    public Task MarkExportFailedAsync(string uuid, string reason, CancellationToken ct = default)
+    {
+        _exported[uuid] = false;
+        return Task.CompletedTask;
+    }
+
+    public Task<IReadOnlyList<Sample>> ListNotExportedAsync(uint limit, CancellationToken ct = default)
+    {
+        var list = _byUuid.Values
+            .Where(s => !_exported.TryGetValue(s.Uuid, out var done) || !done)
+            .OrderBy(s => s.ReceivedAt)
+            .Take((int)limit)
+            .ToList();
+        return Task.FromResult<IReadOnlyList<Sample>>(list);
     }
 
     public Task<IReadOnlyList<Sample>> ListPaginatedAsync(

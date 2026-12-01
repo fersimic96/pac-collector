@@ -18,6 +18,9 @@ public static class Protocol
     public const int TcpReadChunk = 1024;
     public const int TcpReadTimeoutMs = 5000;
 
+    // tamaño maximo de un mensaje, si la configuracion no dice otra cosa
+    public const int MaxMessageBytes = 4 * 1024 * 1024;
+
     public static string BuildAck(string serverIp, ushort tcpPort)
         => $"ACK {serverIp} {tcpPort}";
 }

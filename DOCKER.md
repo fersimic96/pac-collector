@@ -1,0 +1,123 @@
+# PAC Collector en Docker
+
+Todo el programa (backend .NET y pantalla React) corre en un solo contenedor.
+La imagen se construye siempre igual, porque cada versión está fijada.
+
+## Uso
+
+Desde esta carpeta, con Docker Desktop abierto:
+
+```
+docker compose up --build -d      construir y arrancar
+docker compose logs -f            ver los registros
+docker compose down               detener (los datos quedan guardados)
+```
+
+La pantalla queda en <http://127.0.0.1:5174>, solo desde esta PC.
+
+Para correr los tests dentro de Docker:
+
+```
+docker build --target test .            backend (355 tests)
+docker build --target frontend-test .   pantalla: tipos y 25 tests
+```
+
+En Windows conviene correrlos así y no con `dotnet test`: Smart App Control
+puede bloquear los archivos recién compilados.
+
+## Versiones fijadas
+
+| Qué | Versión | Dónde está fijada |
+|---|---|---|
+| Node (compila la pantalla) | 22.23.5 | `Dockerfile`, `NODE_VERSION` |
+| pnpm | 9.15.9 | `Dockerfile`, `PNPM_VERSION`; `frontend/package.json`, `packageManager` |
+| SDK de .NET (compila el backend) | 10.0.404 | `Dockerfile`, `DOTNET_SDK_VERSION`; `backend/global.json` |
+| ASP.NET (lo que queda en la imagen) | 10.0.15 | `Dockerfile`, `ASPNET_VERSION` |
+| Sistema de la imagen final | Ubuntu 24.04 | viene con la imagen de ASP.NET |
+| Paquetes de la pantalla | los de `frontend/pnpm-lock.yaml` | se instalan con `--frozen-lockfile` |
+| Paquetes NuGet del backend | los de cada `packages.lock.json` | se restauran con `--locked-mode` |
+
+Si un archivo de versiones no coincide con lo que pide el proyecto, la
+construcción falla en vez de bajar otra versión.
+
+Para agregar o actualizar un paquete NuGet: cambiar el `.csproj`, correr
+`dotnet restore` en `backend\` y guardar los `packages.lock.json` que cambien.
+
+## Puertos
+
+| Puerto | Para qué | Abierto hacia |
+|---|---|---|
+| 5174/tcp | Pantalla y API | Solo esta PC (`127.0.0.1`) |
+| 3000/udp | Aviso de los equipos | La red |
+| 9980/tcp | Resultados de los equipos | La red |
+| 631/tcp | Recepción por impresión | La red |
+
+Los tres puertos de los equipos salen de la configuración (`limsUdpPort`,
+`limsTcpPort`, `printPort`). Si se cambian ahí, hay que cambiar también las
+líneas de `ports` en `docker-compose.yml`, porque Docker publica puertos fijos.
+
+La API no tiene control de acceso. Por eso el puerto 5174 se publica solo en
+`127.0.0.1`; no hay que cambiarlo a `0.0.0.0`.
+
+## Dónde quedan los datos
+
+- **Volumen `pac-data`, montado en `/data`:** la base de datos
+  (`paccollector.db`: mensajes originales, muestras y catálogo de equipos), la
+  configuración (`settings.json`), los plugins del usuario, los archivos de
+  resultados (`db`, `recent`) y los registros (`logs`). Sobrevive a `docker compose down` y a reconstruir la
+  imagen. Se borra solo con `docker compose down -v`.
+- **Carpeta `export` de esta PC, montada en `/export`:** para las carpetas de
+  exportación. En la pantalla hay que escribirlas como `/export/...`, no como
+  `D:\...`: dentro del contenedor las rutas son de Linux. Se puede apuntar a
+  otra carpeta de la PC con la variable `PAC_EXPORT_DIR`.
+
+## Variables
+
+| Variable | Valor en la imagen | Para qué |
+|---|---|---|
+| `PAC_COLLECTOR_DATA_DIR` | `/data` | Carpeta de datos |
+| `PAC_COLLECTOR_HTTP_URL` | `http://0.0.0.0:5174` | Dónde escucha la API dentro del contenedor |
+| `TZ` | `America/Argentina/Buenos_Aires` | Hora local, para "muestras de hoy" y los registros |
+
+Fuera de Docker, sin esas variables, el programa sigue como antes: datos en
+`C:\ProgramData\PacCollector` y API en `http://127.0.0.1:5174`.
+
+## Límites en Docker Desktop (Windows)
+
+Docker Desktop pone el contenedor detrás de una traducción de direcciones.
+Eso tiene tres consecuencias para la recepción por red:
+
+1. **Hay que elegir a mano la dirección que se anuncia a los equipos.** En
+   Configuración, la dirección del servidor tiene que ser la de esta PC en la
+   red del laboratorio. En "auto" el programa anunciaría la dirección interna
+   del contenedor, a la que los equipos no llegan.
+2. **El programa no ve la dirección real de cada equipo.** Todas las muestras
+   quedan con la dirección interna de Docker como origen. El número de serie
+   sí es el correcto, porque viene dentro del mensaje.
+3. **No está probado con un equipo real** que el aviso por difusión llegue al
+   contenedor. Con el simulador en la misma PC funciona.
+
+En un servidor Linux esos tres puntos desaparecen usando la red de la máquina:
+
+```
+docker compose -f docker-compose.yml -f docker-compose.linux-host.yml up --build -d
+```
+
+## Qué se probó
+
+- La imagen se construye.
+- El contenedor arranca, corre con un usuario sin privilegios y con la hora local.
+- La pantalla y la API responden.
+- Con el simulador (`pac-mock lims send`) desde la misma PC: aviso, respuesta,
+  envío de una muestra, y la muestra queda guardada en `/data`.
+- Cambio de puertos en caliente desde la API: la recepción se reinicia sola en
+  los puertos nuevos.
+- Un mensaje con el formato del OptiFuel (lista de resultados, símbolo de grado
+  en la codificación de Windows) queda guardado como muestra.
+- El mismo mensaje enviado dos veces se guarda una sola vez.
+- Las muestras siguen estando después de reiniciar el contenedor.
+- Las siete pantallas abren sin errores en el navegador y los avisos en vivo
+  aparecen en el panel al llegar una muestra.
+- Los 355 tests del backend y los 25 de la pantalla pasan dentro de Docker.
+
+No se probó: equipos reales, la recepción por impresión, ni la variante para Linux.

@@ -2,6 +2,7 @@ using PacCollector.Domain.Entities;
 
 namespace PacCollector.Application.Dtos;
 
+// un equipo del catalogo, tal como lo ve la pantalla
 public sealed record InstrumentOutputDto(
     string Serial,
     string AnalyzerType,
@@ -11,9 +12,17 @@ public sealed record InstrumentOutputDto(
     DateTimeOffset FirstSeenAt,
     DateTimeOffset LastSeenAt,
     ulong TotalSamples,
-    bool Enabled)
+    bool Enabled,
+    // "lims_ethernet", "print" o "poll"
+    string Connection,
+    string? Notes,
+    // lo calcula el backend: el equipo dio señales de vida hace menos de OnlineThreshold
+    bool Online)
 {
-    public static InstrumentOutputDto FromEntity(Instrument i) => new(
+    // un equipo se considera en linea si se lo vio hace menos de este tiempo
+    public static readonly TimeSpan OnlineThreshold = TimeSpan.FromSeconds(60);
+
+    public static InstrumentOutputDto FromEntity(Instrument i, DateTimeOffset now) => new(
         Serial: i.Serial.AsString,
         AnalyzerType: i.AnalyzerType,
         Alias: i.Alias,
@@ -22,5 +31,23 @@ public sealed record InstrumentOutputDto(
         FirstSeenAt: i.FirstSeenAt,
         LastSeenAt: i.LastSeenAt,
         TotalSamples: i.TotalSamples,
-        Enabled: i.Enabled);
+        Enabled: i.Enabled,
+        Connection: ConnectionText(i.Connection),
+        Notes: i.Notes,
+        Online: i.IsOnline(now, OnlineThreshold));
+
+    public static string ConnectionText(InstrumentConnection c) => c switch
+    {
+        InstrumentConnection.Print => "print",
+        InstrumentConnection.Poll => "poll",
+        _ => "lims_ethernet",
+    };
+
+    public static InstrumentConnection? ParseConnection(string? text) => text?.Trim().ToLowerInvariant() switch
+    {
+        "lims_ethernet" or "lims" or "limsethernet" => InstrumentConnection.LimsEthernet,
+        "print" => InstrumentConnection.Print,
+        "poll" => InstrumentConnection.Poll,
+        _ => null,
+    };
 }

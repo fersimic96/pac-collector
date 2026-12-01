@@ -1,0 +1,127 @@
+using PacCollector.Application.Dtos;
+using PacCollector.Domain.Config;
+using PacCollector.Domain.Ports;
+
+namespace PacCollector.Application.UseCases;
+
+// devuelve la configuracion actual
+public sealed class GetConfigUseCase
+{
+    private readonly IConfigStore _config;
+
+    public GetConfigUseCase(IConfigStore config) => _config = config;
+
+    public AppConfig Execute() => _config.Snapshot();
+}
+
+// guarda una configuracion nueva completa. Pasos, siempre en este orden:
+//   1) revisar que este completa y sea valida
+//   2) guardarla
+//   3) reiniciar la recepcion que estaba corriendo, si cambio algo de lo que
+//      la recepcion lee solo al arrancar (direccion anunciada, puertos, tiempos)
+public sealed class UpdateConfigUseCase
+{
+    private readonly IConfigStore _config;
+    private readonly IListenerControl _listeners;
+
+    public UpdateConfigUseCase(IConfigStore config, IListenerControl listeners)
+    {
+        _config = config;
+        _listeners = listeners;
+    }
+
+    public OperationResult Execute(AppConfig? newConfig)
+    {
+        if (newConfig is null)
+            return OperationResult.Invalid("la configuración llegó vacía");
+
+        // un "null" en el JSON deja estas secciones en null aunque el tipo diga que no pueden serlo
+        var missing = new List<string>();
+        if (newConfig.General is null) missing.Add("falta la sección general");
+        if (newConfig.OutputFormats is null) missing.Add("falta la sección outputFormats");
+        if (newConfig.Instruments is null) missing.Add("falta la sección instruments");
+        if (newConfig.InstrumentRoutes is null) missing.Add("falta la sección instrumentRoutes");
+        if (missing.Count > 0) return OperationResult.Invalid(missing);
+
+        if (newConfig.Instruments!.Values.Any(v => v is null) || newConfig.InstrumentRoutes!.Values.Any(v => v is null))
+            return OperationResult.Invalid("hay un equipo o una ruta con valor null");
+
+        var errors = newConfig.Validate();
+        if (errors.Count > 0) return OperationResult.Invalid(errors);
+
+        var before = _config.Snapshot();
+        _config.Replace(newConfig);
+
+        var after = newConfig.General!;
+        var limsChanged = !string.Equals(before.General.SelectedIp, after.SelectedIp, StringComparison.Ordinal)
+            || before.General.LimsUdpPort != after.LimsUdpPort
+            || before.General.LimsTcpPort != after.LimsTcpPort
+            || before.General.LimsReadTimeoutMs != after.LimsReadTimeoutMs
+            || before.General.MaxMessageBytes != after.MaxMessageBytes;
+        if (_listeners.LimsRunning && limsChanged)
+        {
+            _listeners.StopLims();
+            _listeners.StartLims();
+        }
+        if (_listeners.PrintRunning && before.General.PrintPort != after.PrintPort)
+        {
+            _listeners.StopPrint();
+            _listeners.StartPrint();
+        }
+
+        return OperationResult.Success();
+    }
+}
+
+// cambia la ruta de exportacion de un equipo sin perder lo que ya tenia cargado:
+// solo se modifican los campos que vienen en el pedido
+public sealed class SetInstrumentRouteUseCase
+{
+    private readonly IConfigStore _config;
+
+    public SetInstrumentRouteUseCase(IConfigStore config) => _config = config;
+
+    public OperationResult Execute(SetInstrumentRouteInput input)
+    {
+        var serial = input.Serial?.Trim();
+        if (string.IsNullOrEmpty(serial))
+            return OperationResult.Invalid("falta el número de serie del equipo");
+
+        HotFolderFormat? format = null;
+        if (!string.IsNullOrWhiteSpace(input.HotFolderFormat))
+        {
+            format = ParseFormat(input.HotFolderFormat);
+            if (format is null)
+                return OperationResult.Invalid($"formato de exportación desconocido: {input.HotFolderFormat}");
+        }
+
+        if (!string.IsNullOrWhiteSpace(input.HotFolderDir) && FolderSafety.IsUnsafe(input.HotFolderDir))
+            return OperationResult.Invalid($"la carpeta de exportación apunta a una ruta de sistema peligrosa: {input.HotFolderDir}");
+
+        var cfg = _config.Snapshot();
+        var route = cfg.InstrumentRoutes.TryGetValue(serial, out var existing) ? existing : new InstrumentRoute();
+
+        if (input.HotFolderFormat is not null) route.HotFolderFormat = format;
+        if (input.HotFolderDir is not null) route.HotFolderDir = NullIfBlank(input.HotFolderDir);
+        if (input.Alias is not null) route.Alias = NullIfBlank(input.Alias);
+        if (input.HotFolderTemplate is not null) route.HotFolderTemplate = NullIfBlank(input.HotFolderTemplate);
+
+        cfg.InstrumentRoutes[serial] = route;
+        _config.Replace(cfg);
+        return OperationResult.Success();
+    }
+
+    private static string? NullIfBlank(string value)
+    {
+        var trimmed = value.Trim();
+        return trimmed.Length == 0 ? null : trimmed;
+    }
+
+    private static HotFolderFormat? ParseFormat(string raw) => raw.Trim().ToLowerInvariant() switch
+    {
+        "limsethernet" or "lims_ethernet" or "lims-ethernet" => HotFolderFormat.LimsEthernet,
+        "csvall" or "csv_all" or "csv-all" => HotFolderFormat.CsvAll,
+        "csv" => HotFolderFormat.Csv,
+        _ => null,
+    };
+}

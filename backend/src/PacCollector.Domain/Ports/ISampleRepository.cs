@@ -9,15 +9,33 @@ public sealed record SampleQueryFilters(
     DateTimeOffset? From = null,
     DateTimeOffset? To = null);
 
+// en que quedo la escritura de los archivos de exportacion de una muestra
+public enum SampleExportState
+{
+    Pending,   // guardada, todavia sin exportar
+    Exported,  // archivos escritos
+    Failed,    // se intento y fallo; se puede reintentar
+}
+
 public interface ISampleRepository
 {
+    // guarda la muestra de forma duradera, en estado Pending. Cuando este metodo
+    // termina sin error, la muestra ya no se pierde aunque se corte la luz.
     Task SaveReceivedSampleAsync(Sample sample, CancellationToken ct = default);
+
     Task<Sample?> FindByUuidAsync(string uuid, CancellationToken ct = default);
 
+    // true si ya hay una muestra de ese equipo con ese identificador y ese inicio de ensayo
     Task<bool> ExistsForRunAsync(
         string serial,
         string sampleIdentifier,
-        DateTimeOffset? startAt,
+        DateTimeOffset startAt,
+        CancellationToken ct = default);
+
+    // true si ya hay una muestra de ese equipo nacida de un mensaje identico
+    Task<bool> ExistsWithContentAsync(
+        string serial,
+        string contentHash,
         CancellationToken ct = default);
 
     Task<IReadOnlyList<Sample>> ListPaginatedAsync(
@@ -28,4 +46,11 @@ public interface ISampleRepository
 
     Task<ulong> CountAsync(SampleQueryFilters filters, CancellationToken ct = default);
     Task<ulong> CountReceivedSinceAsync(DateTimeOffset since, CancellationToken ct = default);
+
+    Task MarkExportedAsync(string uuid, CancellationToken ct = default);
+    Task MarkExportFailedAsync(string uuid, string reason, CancellationToken ct = default);
+
+    // muestras guardadas cuyos archivos todavia no se escribieron (Pending o Failed),
+    // de la mas vieja a la mas nueva
+    Task<IReadOnlyList<Sample>> ListNotExportedAsync(uint limit, CancellationToken ct = default);
 }

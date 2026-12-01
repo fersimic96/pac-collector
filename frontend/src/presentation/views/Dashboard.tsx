@@ -1,16 +1,18 @@
 
 
 import { useEffect, useState } from "react";
-import { ipcListenAppEvent } from "@/infrastructure/ipc/tauriClient";
 import {
-  getServerStatus,
-  type ServerStatusDTO,
-} from "@/infrastructure/repositories/SampleRepositoryImpl";
-import { InstrumentRepositoryImpl } from "@/infrastructure/repositories/InstrumentRepositoryImpl";
-import { ConfigRepositoryImpl } from "@/infrastructure/repositories/ConfigRepositoryImpl";
+  askFolder,
+  config as configRepo,
+  events,
+  instruments as instrumentRepo,
+  server,
+} from "@/adapters/ui/services";
+import type { ServerStatusDTO } from "@/domain/outputDTO/ServerOutputDTO";
 import type { InstrumentOutputDTO } from "@/domain/outputDTO/InstrumentOutputDTO";
-import type { AppEvent } from "@/lib/events";
+import type { AppEvent } from "@/domain/events/AppEvent";
 import { Instrument } from "@/domain/entities/Instrument";
+import { onAccent } from "@/design-tokens/colors";
 
 interface PendingInstrument {
   serial: string;
@@ -18,9 +20,6 @@ interface PendingInstrument {
   ip: string | null;
 }
 
-const configRepo = new ConfigRepositoryImpl();
-
-const instrumentRepo = new InstrumentRepositoryImpl();
 
 export function Dashboard() {
   const [status, setStatus] = useState<ServerStatusDTO | null>(null);
@@ -35,18 +34,16 @@ export function Dashboard() {
 
   
   useEffect(() => {
-    const unsub = ipcListenAppEvent<AppEvent>((e) => {
+    const unsub = events.subscribe((e) => {
       handleEvent(e, setFeed, refresh, setPendingInstrument);
     });
-    return () => {
-      unsub.then((fn) => fn());
-    };
+    return unsub;
   }, []);
 
   const refresh = async () => {
     try {
       const [s, list] = await Promise.all([
-        getServerStatus(),
+        server.getStatus(),
         instrumentRepo.listAll(),
       ]);
       setStatus(s);
@@ -165,14 +162,14 @@ function handleEvent(
       entry = {
         time,
         color: "var(--accent)",
-        title: `equipo nuevo: ${e.data.serial} (${e.data.analyzer_type})`,
+        title: `equipo nuevo: ${e.data.serial} (${e.data.analyzerType})`,
         subtitle: e.data.ip ?? "",
       };
       
       configRepo.load().then((cfg) => {
-        const inst = cfg.instruments[e.data.analyzer_type];
+        const inst = cfg.instruments[e.data.analyzerType];
         if (!inst?.outputDir) {
-          setPending({ serial: e.data.serial, analyzerType: e.data.analyzer_type, ip: e.data.ip });
+          setPending({ serial: e.data.serial, analyzerType: e.data.analyzerType, ip: e.data.ip });
         }
       });
       refresh();
@@ -181,7 +178,7 @@ function handleEvent(
       entry = {
         time,
         color: "var(--green)",
-        title: `muestra ${e.data.sample_identifier}`,
+        title: `muestra ${e.data.sampleIdentifier}`,
         subtitle: `SN ${e.data.serial}` + (e.data.ibp ? ` · IBP ${e.data.ibp.toFixed(1)}` : ""),
       };
       refresh();
@@ -191,14 +188,14 @@ function handleEvent(
         time,
         color: "var(--amber)",
         title: `duplicado omitido`,
-        subtitle: `${e.data.serial} ${e.data.sample_identifier}`,
+        subtitle: `${e.data.serial} ${e.data.sampleIdentifier}`,
       };
       break;
     case "plugin_parse_failed":
       entry = {
         time,
         color: "var(--red)",
-        title: `parse fail: ${e.data.analyzer_type}`,
+        title: `parse fail: ${e.data.analyzerType}`,
         subtitle: e.data.reason,
       };
       break;
@@ -206,8 +203,8 @@ function handleEvent(
       entry = {
         time,
         color: "var(--amber)",
-        title: `payload desconocido (${e.data.analyzer_type ?? "sin tipo"})`,
-        subtitle: `${e.data.bytes}B de ${e.data.source_ip ?? "?"} → guardado en _unknown/`,
+        title: `payload desconocido (${e.data.analyzerType ?? "sin tipo"})`,
+        subtitle: `${e.data.bytes}B de ${e.data.sourceIp ?? "?"} → guardado en _unknown/`,
       };
       break;
     case "server_error":
@@ -304,7 +301,7 @@ function NewInstrumentModal({
   const [saving, setSaving] = useState(false);
 
   const pick = async () => {
-    const folder = await configRepo.pickFolder("Carpeta de salida para " + instrument.analyzerType);
+    const folder = askFolder("Carpeta de salida para " + instrument.analyzerType);
     if (folder) setOutputDir(folder);
   };
 
@@ -433,7 +430,7 @@ function NewInstrumentModal({
               background: outputDir ? "var(--accent)" : "var(--bg-elev-3)",
               border: "1px solid " + (outputDir ? "var(--accent)" : "var(--border)"),
               borderRadius: "var(--radius-sm)",
-              color: outputDir ? "#fff" : "var(--fg-dim)",
+              color: outputDir ? onAccent : "var(--fg-dim)",
               fontSize: 12,
               fontWeight: 500,
               cursor: outputDir ? "pointer" : "not-allowed",

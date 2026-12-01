@@ -1,11 +1,10 @@
 
 
 import { useEffect, useState } from "react";
-import { InstrumentRepositoryImpl } from "@/infrastructure/repositories/InstrumentRepositoryImpl";
+import { instruments as repo } from "@/adapters/ui/services";
 import type { InstrumentOutputDTO } from "@/domain/outputDTO/InstrumentOutputDTO";
 import { Instrument } from "@/domain/entities/Instrument";
 
-const repo = new InstrumentRepositoryImpl();
 
 export function InstrumentsView() {
   const [list, setList] = useState<InstrumentOutputDTO[]>([]);

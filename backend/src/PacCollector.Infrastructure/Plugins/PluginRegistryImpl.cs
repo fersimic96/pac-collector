@@ -16,6 +16,7 @@ public sealed class PluginRegistryImpl : IPluginRegistry
     // lock para que Reload swap sea atomico contra lecturas de FindForType/FindForPrint/List
     private readonly Lock _gate = new();
     private List<RegisteredPlugin> _plugins;
+    private List<string> _warnings = new();
 
     // override dirs guardados para que Reload() pueda releer del mismo lugar
     private string? _limsOverrideDir;
@@ -24,6 +25,7 @@ public sealed class PluginRegistryImpl : IPluginRegistry
     public PluginRegistryImpl(IEnumerable<IInstrumentPlugin> plugins)
     {
         _plugins = plugins.Select(p => new RegisteredPlugin(p, true)).ToList();
+        _warnings = FindWarnings(_plugins);
     }
 
     // factory recomendada: carga los specs LIMS y print desde JSON embebidos.
@@ -68,45 +70,69 @@ public sealed class PluginRegistryImpl : IPluginRegistry
         lock (_gate)
         {
             _plugins = fresh;
+            _warnings = FindWarnings(fresh);
         }
     }
 
-    public IInstrumentPlugin? FindForType(string analyzerType)
+    public IMessageInterpreter? FindForType(string analyzerType)
     {
         List<RegisteredPlugin> snapshot;
         lock (_gate) snapshot = _plugins;
         foreach (var reg in snapshot)
         {
             if (!reg.Enabled) continue;
-            if (reg.Plugin.IsPrintPlugin) continue;
-            if (reg.Plugin.SupportedTypes.Contains(analyzerType, StringComparer.Ordinal))
-                return reg.Plugin;
+            if (reg.Plugin is not IMessageInterpreter interpreter) continue;
+            if (interpreter.SupportedTypes.Contains(analyzerType, StringComparer.Ordinal))
+                return interpreter;
         }
         return null;
     }
 
-    public IInstrumentPlugin? FindForPrint(ReadOnlyMemory<byte> raw)
+    public IReadOnlyList<IPrintInterpreter> FindPrintCandidates(ReadOnlyMemory<byte> raw)
     {
         List<RegisteredPlugin> snapshot;
         lock (_gate) snapshot = _plugins;
+        var candidates = new List<IPrintInterpreter>();
         foreach (var reg in snapshot)
         {
             if (!reg.Enabled) continue;
-            if (!reg.Plugin.IsPrintPlugin) continue;
-            if (reg.Plugin.AcceptsPrintFormat(raw)) return reg.Plugin;
+            if (reg.Plugin is IPrintInterpreter print && print.AcceptsPrintFormat(raw))
+                candidates.Add(print);
         }
-        return null;
+        return candidates;
     }
 
-    // expone solo plugins LIMS JSON al listado del UI. Los print plugins son detalle
-    // interno (se acceden via FindForPrint con sniff de bytes, no por AnalyzerType).
-    // si se incluyeran, AnalyzerType dupplicaria entre LIMS y print (mismo equipo).
+    public IReadOnlyList<string> LoadWarnings
+    {
+        get { lock (_gate) return _warnings; }
+    }
+
+    // dos plugins de red para el mismo tipo de equipo: se usa el primero y se deja aviso.
+    // Antes se elegia "el primero que coincide" sin decir nada.
+    private static List<string> FindWarnings(IEnumerable<RegisteredPlugin> plugins)
+    {
+        var warnings = new List<string>();
+        var ownerByType = new Dictionary<string, string>(StringComparer.Ordinal);
+        foreach (var reg in plugins)
+        {
+            if (reg.Plugin is not IMessageInterpreter) continue;
+            foreach (var type in reg.Plugin.SupportedTypes)
+            {
+                if (ownerByType.TryGetValue(type, out var owner))
+                    warnings.Add($"el tipo de equipo {type} tiene dos plugins: se usa {owner} y se ignora {reg.Plugin.Id}");
+                else
+                    ownerByType[type] = reg.Plugin.Id;
+            }
+        }
+        return warnings;
+    }
+
     public IReadOnlyList<PluginInfo> List()
     {
         List<RegisteredPlugin> snapshot;
         lock (_gate) snapshot = _plugins;
         return snapshot
-            .Where(r => !r.Plugin.IsPrintPlugin)
+            .Where(r => r.Plugin is IMessageInterpreter)
             .Select(r => new PluginInfo(
                 Id: r.Plugin.Id,
                 DisplayName: r.Plugin.DisplayName,

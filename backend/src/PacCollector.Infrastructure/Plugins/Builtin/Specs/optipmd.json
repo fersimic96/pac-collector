@@ -2,6 +2,7 @@
   "pluginId": "optipmd-builtin",
   "displayName": "PAC OptiPMD",
   "analyzerType": "OptiPMD",
+  "distillation": true,
   "vendor": "PAC Collector",
   "version": "0.1.0",
   "fieldSpecs": [

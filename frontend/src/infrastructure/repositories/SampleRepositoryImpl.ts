@@ -1,71 +1,35 @@
-
-
-import { ipcInvoke } from "@/infrastructure/ipc/tauriClient";
+import type { ISampleRepository, SamplePage } from "@/application/ports/ISampleRepository";
+import type { SampleFiltersInputDTO } from "@/application/inputDTO/SampleFiltersInputDTO";
 import type { SampleOutputDTO } from "@/domain/outputDTO/SampleOutputDTO";
-
-export interface SampleFilters {
-  serial?: string | null;
-  program?: string | null;
-  operator?: string | null;
-  from?: string | null;
-  to?: string | null;
-}
-
-export interface SamplePage {
-  items: SampleOutputDTO[];
-  total: number;
-  offset: number;
-  limit: number;
-}
-
-export interface ISampleRepository {
-  listPaginated(filters: SampleFilters, offset: number, limit: number): Promise<SamplePage>;
-  getByUuid(uuid: string): Promise<SampleOutputDTO | null>;
-}
+import { ApiError, request, seg } from "@/infrastructure/api/httpClient";
 
 export class SampleRepositoryImpl implements ISampleRepository {
-  async listPaginated(
-    filters: SampleFilters,
-    offset: number,
-    limit: number,
-  ): Promise<SamplePage> {
-    return await ipcInvoke<SamplePage>("list_samples", { filters, offset, limit });
+  async listPaginated(filters: SampleFiltersInputDTO, offset: number, limit: number): Promise<SamplePage> {
+    const page = await request<SamplePage>("POST", "/api/samples/search", {
+      serial: filters.serial || null,
+      program: filters.program || null,
+      operator: filters.operator || null,
+      from: filters.from || null,
+      to: filters.to || null,
+      offset,
+      limit,
+    });
+    return { ...page, items: (page.items ?? []).map((s) => this._toOutputDTO(s)) };
   }
 
   async getByUuid(uuid: string): Promise<SampleOutputDTO | null> {
-    return await ipcInvoke<SampleOutputDTO | null>("get_sample", { uuid });
+    try {
+      return this._toOutputDTO(await request<SampleOutputDTO>("GET", `/api/samples/${seg(uuid)}`));
+    } catch (e) {
+      // "no existe" no es un error: es una respuesta. Cualquier otra falla sí se propaga.
+      if (e instanceof ApiError && e.isNotFound) return null;
+      throw e;
+    }
   }
-}
 
-export interface ServerStatusDTO {
-  serverIp: string;
-  tcpPort: number;
-  udpPort: number;
-  instrumentsCount: number;
-  samplesToday: number;
-  running: boolean;
-  
-  printRunning: boolean;
-  
-  printPort: number;
-}
-
-export async function getServerStatus(): Promise<ServerStatusDTO> {
-  return await ipcInvoke<ServerStatusDTO>("server_status");
-}
-
-export async function startListeners(): Promise<void> {
-  await ipcInvoke<void>("start_listeners");
-}
-
-export async function stopListeners(): Promise<void> {
-  await ipcInvoke<void>("stop_listeners");
-}
-
-export async function startPrintListener(): Promise<void> {
-  await ipcInvoke<void>("start_print_listener");
-}
-
-export async function stopPrintListener(): Promise<void> {
-  await ipcInvoke<void>("stop_print_listener");
+  // único punto donde la respuesta del backend se convierte en lo que usan las
+  // pantallas: las listas y diccionarios nunca quedan en undefined
+  private _toOutputDTO(raw: SampleOutputDTO): SampleOutputDTO {
+    return { ...raw, curve: raw.curve ?? [], extra: raw.extra ?? {} };
+  }
 }

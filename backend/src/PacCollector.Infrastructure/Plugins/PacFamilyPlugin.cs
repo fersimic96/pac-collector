@@ -10,10 +10,9 @@ using PacCollector.Infrastructure.Plugins.Builtin;
 namespace PacCollector.Infrastructure.Plugins;
 
 // parsea el json LIMS Ethernet del equipo y extrae cada campo por nombre
-public sealed class PacFamilyPlugin : IInstrumentPlugin
+public sealed class PacFamilyPlugin : IMessageInterpreter
 {
     private static readonly CultureInfo Inv = CultureInfo.InvariantCulture;
-    private static readonly UTF8Encoding StrictUtf8 = new(false, throwOnInvalidBytes: true);
 
     private static readonly HashSet<string> ReservedKeys = new(StringComparer.Ordinal)
     {
@@ -47,12 +46,7 @@ public sealed class PacFamilyPlugin : IInstrumentPlugin
 
     public Sample ParseMessage(ReadOnlyMemory<byte> raw, string? sourceIp, DateTimeOffset receivedAt)
     {
-        string rawText;
-        try { rawText = StrictUtf8.GetString(raw.Span); }
-        catch (DecoderFallbackException e)
-        {
-            throw new MalformedMessageException($"invalid UTF-8: {e.Message}");
-        }
+        var rawText = MessageText.Decode(raw.Span);
 
         JsonDocument doc;
         try { doc = JsonDocument.Parse(rawText); }
@@ -63,6 +57,9 @@ public sealed class PacFamilyPlugin : IInstrumentPlugin
         using (doc)
         {
             var root = doc.RootElement;
+            if (_spec.Message.IsLabelValueList)
+                return ParseLabelValueList(root, rawText, sourceIp, receivedAt);
+
             var analyzerType = TryGetString(root, "AnalyzerType") ?? _spec.AnalyzerType;
 
             // DataDictionary o campos en root (sin AnalyzerType)
@@ -146,17 +143,97 @@ public sealed class PacFamilyPlugin : IInstrumentPlugin
                 SourceIp = sourceIp,
                 ReceivedAt = receivedAt,
                 RawJson = rawText,
+                IsDistillation = _spec.Distillation,
             };
         }
     }
 
     // ── helpers ──
 
+    // formato "labelValueList": un objeto con los datos generales y una lista de
+    // resultados {etiqueta, unidad, valor}. Los nombres de cada cosa salen de la
+    // especificacion del equipo.
+    private Sample ParseLabelValueList(JsonElement root, string rawText, string? sourceIp, DateTimeOffset receivedAt)
+    {
+        var fmt = _spec.Message;
+        if (root.ValueKind != JsonValueKind.Object)
+            throw new MalformedMessageException("the message is not a JSON object");
+        if (!root.TryGetProperty(fmt.MetadataObject, out var meta) || meta.ValueKind != JsonValueKind.Object)
+            throw new MalformedMessageException($"missing {fmt.MetadataObject}");
+        if (!root.TryGetProperty(fmt.DataList, out var list) || list.ValueKind != JsonValueKind.Array)
+            throw new MalformedMessageException($"missing {fmt.DataList}");
+
+        var metadata = JsonObjectToDict(meta);
+        var serialRaw = DdString(metadata, fmt.SerialField)
+            ?? throw new MalformedMessageException($"missing {fmt.MetadataObject}.{fmt.SerialField}");
+        var serial = AnalyzerSerial.Create(serialRaw);
+
+        var extra = new SortedDictionary<string, string>(StringComparer.Ordinal);
+
+        // datos generales que no tienen lugar propio en la muestra
+        var used = new HashSet<string>(StringComparer.Ordinal)
+        {
+            fmt.SerialField, fmt.SampleIdField, fmt.OperatorField, fmt.ProgramField, fmt.StartTimeField,
+        };
+        foreach (var (key, val) in metadata)
+        {
+            if (used.Contains(key)) continue;
+            if (val is string text && text.Trim().Length > 0) extra[key] = text.Trim();
+        }
+
+        double? ibp = null, fbp = null;
+        foreach (var item in list.EnumerateArray())
+        {
+            if (item.ValueKind != JsonValueKind.Object) continue;
+            var label = TryGetString(item, fmt.LabelField)?.Trim();
+            if (string.IsNullOrEmpty(label)) continue;
+            var value = (JsonObjectToDict(item).GetValueOrDefault(fmt.ValueField) as string)?.Trim() ?? "";
+
+            if (label == fmt.IbpLabel && ParsePacNumber(value, out var i)) ibp = i;
+            else if (label == fmt.FbpLabel && ParsePacNumber(value, out var f)) fbp = f;
+            extra[label] = value;
+        }
+
+        return new Sample
+        {
+            Uuid = Guid.NewGuid().ToString(),
+            Serial = serial,
+            AnalyzerType = TryGetString(root, "AnalyzerType")?.Trim() is { Length: > 0 } t ? t : _spec.AnalyzerType,
+            SampleIdentifier = DdString(metadata, fmt.SampleIdField) ?? "",
+            Operator = DdString(metadata, fmt.OperatorField),
+            Program = DdString(metadata, fmt.ProgramField),
+            StartAt = ParseIsoLocal(DdString(metadata, fmt.StartTimeField)),
+            Ibp = ibp,
+            Fbp = fbp,
+            Curve = DistillationCurve.Empty(),
+            Extra = extra,
+            SourceIp = sourceIp,
+            ReceivedAt = receivedAt,
+            RawJson = rawText,
+            IsDistillation = _spec.Distillation,
+        };
+    }
+
+    // fecha y hora en formato ISO ("2026-11-20T12:11:40"). Si no trae zona horaria
+    // es la hora local del equipo: se le pone la zona de la maquina donde corre el
+    // programa, que esta en el mismo laboratorio.
+    private static DateTimeOffset? ParseIsoLocal(string? text)
+    {
+        if (string.IsNullOrWhiteSpace(text)) return null;
+        if (!DateTime.TryParse(text, Inv, DateTimeStyles.RoundtripKind, out var dt)) return null;
+        return dt.Kind switch
+        {
+            DateTimeKind.Utc => new DateTimeOffset(dt, TimeSpan.Zero),
+            DateTimeKind.Local => new DateTimeOffset(dt),
+            _ => new DateTimeOffset(dt, TimeZoneInfo.Local.GetUtcOffset(dt)),
+        };
+    }
+
     // los valores del DataDictionary son strings o numeros; los normalizo a object para iterar
-    private static Dictionary<string, object?>? ExtractDataDictionary(JsonElement root)
+    private Dictionary<string, object?>? ExtractDataDictionary(JsonElement root)
     {
         if (root.ValueKind != JsonValueKind.Object) return null;
-        if (root.TryGetProperty("DataDictionary", out var ddEl) && ddEl.ValueKind == JsonValueKind.Object)
+        if (root.TryGetProperty(_spec.Message.DataObject, out var ddEl) && ddEl.ValueKind == JsonValueKind.Object)
             return JsonObjectToDict(ddEl);
 
         // sin DataDictionary: usa el root menos AnalyzerType

@@ -23,14 +23,23 @@ public sealed class TcpServer
     private readonly ReceiveSampleUseCase _receiveSample;  // [NUESTRO] el use case que arranca el pipeline
     private readonly Action<string>? _log;                 // [.NET] para loguear
 
+    // cuanto esperar el siguiente tramo de un mensaje, y tamaño maximo aceptado.
+    // Salen de la configuracion (antes estaban fijos en el codigo).
+    private readonly int _readTimeoutMs;
+    private readonly int _maxMessageBytes;
+
     public TcpServer(
         IPEndPoint bindAddr,
         ReceiveSampleUseCase receiveSample,
-        Action<string>? log = null)
+        Action<string>? log = null,
+        int readTimeoutMs = Protocol.TcpReadTimeoutMs,
+        int maxMessageBytes = Protocol.MaxMessageBytes)
     {
         _bindAddr = bindAddr;
         _receiveSample = receiveSample;
         _log = log;
+        _readTimeoutMs = readTimeoutMs;
+        _maxMessageBytes = maxMessageBytes;
     }
 
     // ─── EL LOOP QUE ACEPTA CONEXIONES ────────────────────────────────────────
@@ -38,6 +47,13 @@ public sealed class TcpServer
     {
         var listener = new TcpListener(_bindAddr);          // TcpListener [.NET] = "el que atiende el teléfono"
         listener.Start();                                   // empezar a aceptar llamadas
+        await RunAsync(listener, ct).ConfigureAwait(false);
+    }
+
+    // igual que RunAsync(ct), pero con el puerto ya abierto por quien llama.
+    // Asi, si el puerto esta ocupado, el error aparece al arrancar y no se pierde.
+    public async Task RunAsync(TcpListener listener, CancellationToken ct)
+    {
         _log?.Invoke($"TCP listening on {_bindAddr}");
         try
         {
@@ -71,7 +87,11 @@ public sealed class TcpServer
             using (client)                                         // using [C#] = cerrar la conexión al terminar
             {
                 using var stream = client.GetStream();             // NetworkStream [.NET] = el "caño" por donde fluyen los bytes
-                var buf = await ReadUntilNullAsync(stream, ct).ConfigureAwait(false);
+                var buf = await MessageFraming.ReadMessageAsync(stream, _readTimeoutMs, _maxMessageBytes, ct).ConfigureAwait(false);
+
+                // algunos equipos abren la conexion cada pocos segundos sin mandar nada,
+                // como prueba de vida. Eso no es un mensaje: se cierra sin procesar ni responder.
+                if (buf.Length == 0) return;
                 // └─ leer todos los bytes hasta el 0x00 (la muestra completa). Método abajo.
 
                 TcpLimsResponse response;                          // [NUESTRO] la respuesta a devolver
@@ -101,42 +121,5 @@ public sealed class TcpServer
         {
             _log?.Invoke($"TCP {remote}: {e.Message}");            // el try/catch que hace seguro al fire-and-forget
         }
-    }
-
-    // ─── LEER BYTES HASTA EL NUL (0x00) ───────────────────────────────────────
-    // El equipo no dice "mi mensaje mide X bytes". Manda datos y al final un byte 0x00.
-    // Entonces leemos de a pedazos ("chunks") hasta encontrar ese 0x00.
-    private static async Task<ReadOnlyMemory<byte>> ReadUntilNullAsync(
-        NetworkStream stream,
-        CancellationToken ct)
-    {
-        var buf = new List<byte>(8192);                    // List<byte> [.NET] = acá vamos acumulando el mensaje
-        var chunk = new byte[Protocol.TcpReadChunk];       // buffer temporal para cada lectura
-
-        while (true)                                       // repetir hasta encontrar el 0x00 o que corten
-        {
-            using var cts = CancellationTokenSource.CreateLinkedTokenSource(ct);   // [.NET] timeout por lectura
-            cts.CancelAfter(Protocol.TcpReadTimeoutMs);    // [NUESTRO] si tarda mucho (5s), cortar — evita colgarse
-            int read;
-            try
-            {
-                read = await stream.ReadAsync(chunk, cts.Token).ConfigureAwait(false);   // ReadAsync [.NET] = leer un pedazo
-            }
-            catch (OperationCanceledException) when (!ct.IsCancellationRequested)
-            {
-                break;                                     // timeout de lectura → dejar de leer
-            }
-            if (read == 0) break;                          // el equipo cerró la conexión → terminamos
-
-            var idx = Array.IndexOf(chunk, Protocol.NullTerminator, 0, read);   // ¿está el 0x00 en este pedazo?
-            if (idx >= 0)
-            {
-                buf.AddRange(chunk[..idx]);                // agregar hasta ANTES del 0x00 (sin incluirlo)
-                break;                                     // encontramos el final → salir
-            }
-            buf.AddRange(chunk[..read]);                   // no estaba el 0x00 → guardar todo y seguir leyendo
-        }
-
-        return buf.ToArray();                              // devolver el mensaje completo como bytes
     }
 }

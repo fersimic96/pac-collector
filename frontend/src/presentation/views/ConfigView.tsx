@@ -1,20 +1,24 @@
 
 
 import React, { useEffect, useState } from "react";
-import { ConfigRepositoryImpl } from "@/infrastructure/repositories/ConfigRepositoryImpl";
 import type {
   AppConfigDTO,
   HotFolderFormat,
   InstrumentRouteDTO,
   InstrumentSettingsDTO,
-} from "@/domain/outputDTO/AppConfigDTO";
+} from "@/domain/outputDTO/AppConfigOutputDTO";
 import type { InstrumentOutputDTO } from "@/domain/outputDTO/InstrumentOutputDTO";
-import { ipcInvoke, ipcListenAppEvent } from "@/infrastructure/ipc/tauriClient";
+import {
+  askFolder,
+  config as configRepo,
+  events,
+  instruments as instrumentRepo,
+  plugins as pluginRepo,
+  server,
+} from "@/adapters/ui/services";
 import type { PluginOutputDTO } from "@/domain/outputDTO/PluginOutputDTO";
-import type { AppEvent } from "@/lib/events";
 import { NetworkDiagnostics } from "@/presentation/components/network/NetworkDiagnostics";
 
-const repo = new ConfigRepositoryImpl();
 
 export function ConfigView() {
   const [config, setConfig] = useState<AppConfigDTO | null>(null);
@@ -27,7 +31,7 @@ export function ConfigView() {
 
   const refreshInstruments = async () => {
     try {
-      const list = await ipcInvoke<InstrumentOutputDTO[]>("list_instruments");
+      const list = await instrumentRepo.listAll();
       setInstruments(list);
     } catch (e) {
       
@@ -37,10 +41,10 @@ export function ConfigView() {
 
   useEffect(() => {
     Promise.all([
-      repo.load(),
-      ipcInvoke<PluginOutputDTO[]>("list_plugins"),
-      repo.listLocalIps(),
-      ipcInvoke<InstrumentOutputDTO[]>("list_instruments"),
+      configRepo.load(),
+      pluginRepo.listAll(),
+      server.listLocalIps(),
+      instrumentRepo.listAll(),
     ])
       .then(([cfg, plg, lips, insts]) => {
         const instrumentsMap = { ...cfg.instruments };
@@ -74,14 +78,12 @@ export function ConfigView() {
     
     
     
-    const unsub = ipcListenAppEvent<AppEvent>((e) => {
+    const unsub = events.subscribe((e) => {
       if (e.type === "instrument_discovered") {
         refreshInstruments();
       }
     });
-    return () => {
-      unsub.then((u) => u()).catch(() => undefined);
-    };
+    return unsub;
   }, []);
 
   const save = async () => {
@@ -89,7 +91,7 @@ export function ConfigView() {
     setSaving(true);
     setError(null);
     try {
-      await repo.save(config);
+      await configRepo.save(config);
       setSavedAt(Date.now());
     } catch (e) {
       setError(String(e));
@@ -391,18 +393,17 @@ export function ConfigView() {
                   : c,
               );
               try {
-                await ipcInvoke<void>("set_instrument_route", {
-                  serial,
-                  format: next.hotFolderFormat,
-                  dir: next.hotFolderDir,
+                await instrumentRepo.setRoute(serial, {
+                  hotFolderFormat: next.hotFolderFormat,
+                  hotFolderDir: next.hotFolderDir,
                   alias: next.alias,
-                });
+});
               } catch (e) {
                 setError(String(e));
               }
             }}
             onPickFolder={async (serial, label) => {
-              const folder = await repo.pickFolder(label);
+              const folder = askFolder(label);
               if (folder) {
                 
                 const prev = (config.instrumentRoutes ?? {})[serial] ?? {
@@ -420,12 +421,11 @@ export function ConfigView() {
                     : c,
                 );
                 try {
-                  await ipcInvoke<void>("set_instrument_route", {
-                    serial,
-                    format: next.hotFolderFormat,
-                    dir: next.hotFolderDir,
+                  await instrumentRepo.setRoute(serial, {
+                    hotFolderFormat: next.hotFolderFormat,
+                    hotFolderDir: next.hotFolderDir,
                     alias: next.alias,
-                  });
+});
                 } catch (e) {
                   setError(String(e));
                 }

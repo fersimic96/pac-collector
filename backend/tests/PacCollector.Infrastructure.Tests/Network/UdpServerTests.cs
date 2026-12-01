@@ -15,7 +15,7 @@ public class UdpServerTests
     public async Task BeaconGetsAckedWithConfiguredIpAndTcpPort()
     {
         var bus = Substitute.For<IEventBus>();
-        var handler = new HandleBeaconUseCase(bus);
+        var handler = new HandleBeaconUseCase(bus, Substitute.For<IInstrumentRepository>(), TimeProvider.System);
         var port = GetFreeUdpPort();
         var bind = new IPEndPoint(IPAddress.Loopback, port);
         var server = new UdpServer(bind, configuredIp: "10.20.30.40", tcpPort: 9980, handler);
@@ -46,7 +46,7 @@ public class UdpServerTests
     public async Task NonBeaconPayloadGetsNak()
     {
         var bus = Substitute.For<IEventBus>();
-        var handler = new HandleBeaconUseCase(bus);
+        var handler = new HandleBeaconUseCase(bus, Substitute.For<IInstrumentRepository>(), TimeProvider.System);
         var port = GetFreeUdpPort();
         var bind = new IPEndPoint(IPAddress.Loopback, port);
         var server = new UdpServer(bind, configuredIp: "127.0.0.1", tcpPort: 9980, handler);

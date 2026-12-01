@@ -1,8 +1,9 @@
 
 
 import { useEffect, useRef, useState } from "react";
-import { ipcListenAppEvent } from "@/infrastructure/ipc/tauriClient";
-import type { AppEvent } from "@/lib/events";
+import { events } from "@/adapters/ui/services";
+import type { AppEvent } from "@/domain/events/AppEvent";
+import { consoleBackground } from "@/design-tokens/colors";
 
 interface LogLine {
   ts: string;
@@ -17,16 +18,14 @@ export function LogsView() {
   const containerRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
-    const unsub = ipcListenAppEvent<AppEvent>((e) => {
+    const unsub = events.subscribe((e) => {
       if (paused) return;
       const line = formatLine(e);
       if (line) {
         setLines((prev) => [...prev.slice(-499), line]);
       }
     });
-    return () => {
-      unsub.then((fn) => fn());
-    };
+    return unsub;
   }, [paused]);
 
   
@@ -96,7 +95,7 @@ export function LogsView() {
         ref={containerRef}
         style={{
           flex: 1,
-          background: "#050505",
+          background: consoleBackground,
           border: "1px solid var(--border)",
           borderRadius: "var(--radius)",
           padding: 12,
@@ -133,7 +132,7 @@ function formatLine(e: AppEvent): LogLine | null {
       return {
         ts,
         level: "ok",
-        text: `equipo nuevo: ${e.data.serial} (${e.data.analyzer_type}) ${e.data.ip ?? ""}`,
+        text: `equipo nuevo: ${e.data.serial} (${e.data.analyzerType}) ${e.data.ip ?? ""}`,
       };
     case "instrument_touched":
       return null; 
@@ -141,25 +140,25 @@ function formatLine(e: AppEvent): LogLine | null {
       return {
         ts,
         level: "ok",
-        text: `muestra ${e.data.sample_identifier} de SN ${e.data.serial} (IBP=${e.data.ibp ?? "?"}, FBP=${e.data.fbp ?? "?"})`,
+        text: `muestra ${e.data.sampleIdentifier} de SN ${e.data.serial} (IBP=${e.data.ibp ?? "?"}, FBP=${e.data.fbp ?? "?"})`,
       };
     case "sample_duplicate_skipped":
       return {
         ts,
         level: "warn",
-        text: `duplicado omitido: SN ${e.data.serial} muestra ${e.data.sample_identifier}`,
+        text: `duplicado omitido: SN ${e.data.serial} muestra ${e.data.sampleIdentifier}`,
       };
     case "plugin_parse_failed":
       return {
         ts,
         level: "error",
-        text: `parse fail (${e.data.analyzer_type}): ${e.data.reason}`,
+        text: `parse fail (${e.data.analyzerType}): ${e.data.reason}`,
       };
     case "unknown_payload_received":
       return {
         ts,
         level: "warn",
-        text: `payload desconocido (${e.data.analyzer_type ?? "<sin AnalyzerType>"}, ${e.data.bytes}B) de ${e.data.source_ip ?? "?"} → ${e.data.saved_path}`,
+        text: `payload desconocido (${e.data.analyzerType ?? "<sin AnalyzerType>"}, ${e.data.bytes}B) de ${e.data.sourceIp ?? "?"}`,
       };
     case "persistence_failed":
       return {

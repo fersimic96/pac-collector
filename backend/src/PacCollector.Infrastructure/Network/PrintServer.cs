@@ -39,6 +39,12 @@ public sealed class PrintServer
     {
         var listener = new TcpListener(_bindAddr);
         listener.Start();
+        await RunAsync(listener, ct).ConfigureAwait(false);
+    }
+
+    // igual que RunAsync(ct), pero con el puerto ya abierto por quien llama
+    public async Task RunAsync(TcpListener listener, CancellationToken ct)
+    {
         _log?.Invoke($"Print server listening on {_bindAddr} (IPP + raw serial-over-TCP)");
         try
         {

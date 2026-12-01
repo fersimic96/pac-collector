@@ -1,0 +1,14 @@
+[
+  { "type": "beacon_received", "data": { "ip": "192.168.1.20", "ts": "2026-11-20T13:00:00+00:00" } },
+  { "type": "instrument_discovered", "data": { "serial": "2125", "analyzerType": "OptiPMD", "ip": "192.168.1.20" } },
+  { "type": "instrument_discovered", "data": { "serial": "2125", "analyzerType": "OptiPMD", "ip": null } },
+  { "type": "instrument_touched", "data": { "serial": "2125", "ip": null } },
+  { "type": "sample_received", "data": { "uuid": "u-1", "serial": "2125", "sampleIdentifier": "29", "ibp": 142.7, "fbp": 366.9 } },
+  { "type": "sample_received", "data": { "uuid": "u-2", "serial": "2125", "sampleIdentifier": "30", "ibp": null, "fbp": null } },
+  { "type": "sample_duplicate_skipped", "data": { "serial": "2125", "sampleIdentifier": "29" } },
+  { "type": "plugin_parse_failed", "data": { "analyzerType": "OptiPMD", "reason": "missing AnalyzerSerialNumber" } },
+  { "type": "unknown_payload_received", "data": { "analyzerType": null, "sourceIp": "192.168.1.20", "bytes": 120, "reason": "invalid JSON" } },
+  { "type": "persistence_failed", "data": { "stage": "write_artifacts", "serial": "2125", "sampleIdentifier": "29", "reason": "disco lleno" } },
+  { "type": "persistence_failed", "data": { "stage": "touch_instrument", "serial": null, "sampleIdentifier": null, "reason": "base bloqueada" } },
+  { "type": "server_error", "data": { "message": "algo falló" } }
+]

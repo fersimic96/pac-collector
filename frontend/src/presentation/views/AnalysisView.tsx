@@ -1,24 +1,13 @@
 
 
 import { useEffect, useMemo, useState } from "react";
-import {
-  SampleRepositoryImpl,
-  type SamplePage,
-} from "@/infrastructure/repositories/SampleRepositoryImpl";
+import { samples as repo } from "@/adapters/ui/services";
+import type { SamplePage } from "@/application/ports/ISampleRepository";
 import type { SampleOutputDTO } from "@/domain/outputDTO/SampleOutputDTO";
+import { chartBackground, chartPalette } from "@/design-tokens/colors";
 
-const repo = new SampleRepositoryImpl();
 
-const COLORS = [
-  "#3b82f6",
-  "#10b981",
-  "#f59e0b",
-  "#ef4444",
-  "#8b5cf6",
-  "#ec4899",
-  "#14b8a6",
-  "#f97316",
-];
+const COLORS = chartPalette;
 
 type VizType = "distillation-overlay" | "scalar-trend" | "dual-axis" | "composition" | "unknown";
 
@@ -267,7 +256,7 @@ function DistillationOverlay({ samples }: { samples: SampleOutputDTO[] }) {
       <h3 style={{ margin: "0 0 12px", fontSize: 13 }}>
         Curvas de destilación · {samples.length} muestras
       </h3>
-      <svg width={W} height={H} style={{ background: "#0b0b0b", borderRadius: 6 }}>
+      <svg width={W} height={H} style={{ background: chartBackground, borderRadius: 6 }}>
         {}
         {[0, 25, 50, 75, 100].map((p) => (
           <line key={`vx-${p}`} x1={sx(p)} y1={padT} x2={sx(p)} y2={H - padB} stroke="var(--border)" strokeWidth="0.5" />
@@ -346,7 +335,7 @@ function ScalarTrend({ samples }: { samples: SampleOutputDTO[] }) {
       <h3 style={{ margin: "0 0 12px", fontSize: 13 }}>
         Tendencia de {meta.label} ({meta.unit}) · {values.length} puntos
       </h3>
-      <svg width={W} height={H} style={{ background: "#0b0b0b", borderRadius: 6 }}>
+      <svg width={W} height={H} style={{ background: chartBackground, borderRadius: 6 }}>
         {[0, 0.25, 0.5, 0.75, 1].map((f) => {
           const y = minY + f * yRange;
           return (

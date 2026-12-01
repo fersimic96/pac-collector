@@ -6,6 +6,11 @@
   </ItemGroup>
 
   <ItemGroup>
+    <!-- la base de datos del programa (un archivo en la carpeta de datos) -->
+    <PackageReference Include="Microsoft.Data.Sqlite" Version="10.0.15" />
+  </ItemGroup>
+
+  <ItemGroup>
     <!-- Exclude evita AppleDouble resource forks (._*.json) que macOS crea en
          volumenes ExFAT y que rompen el JSON parser al ser embebidos. -->
     <EmbeddedResource Include="Plugins\Print\Specs\*.json" Exclude="**\._*" />

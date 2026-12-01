@@ -18,7 +18,7 @@ public class ListInstrumentsUseCaseTests
             AnalyzerSerial.Create("2125"), "OptiPMD", "192.168.50.10", now);
         repo.ListAllAsync(Arg.Any<CancellationToken>())
             .Returns(new List<Instrument> { instrument });
-        var sut = new ListInstrumentsUseCase(repo);
+        var sut = new ListInstrumentsUseCase(repo, TimeProvider.System);
 
         var result = await sut.ExecuteAsync();
 
@@ -27,6 +27,7 @@ public class ListInstrumentsUseCaseTests
         result[0].AnalyzerType.Should().Be("OptiPMD");
         result[0].LastIp.Should().Be("192.168.50.10");
         result[0].Enabled.Should().BeTrue();
+        result[0].Connection.Should().Be("lims_ethernet");
     }
 
     [Fact]
@@ -35,8 +36,83 @@ public class ListInstrumentsUseCaseTests
         var repo = Substitute.For<IInstrumentRepository>();
         repo.ListAllAsync(Arg.Any<CancellationToken>()).Returns(new List<Instrument>());
 
-        var result = await new ListInstrumentsUseCase(repo).ExecuteAsync();
+        var result = await new ListInstrumentsUseCase(repo, TimeProvider.System).ExecuteAsync();
 
         result.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task Online_IsComputedHere_FromLastSeen()
+    {
+        var now = DateTimeOffset.UtcNow;
+        var recent = Instrument.NewDiscovered(AnalyzerSerial.Create("1"), "OptiPMD", null, now.AddSeconds(-10));
+        var old = Instrument.NewDiscovered(AnalyzerSerial.Create("2"), "OptiPMD", null, now.AddMinutes(-10));
+        var repo = Substitute.For<IInstrumentRepository>();
+        repo.ListAllAsync(Arg.Any<CancellationToken>()).Returns(new List<Instrument> { recent, old });
+
+        var result = await new ListInstrumentsUseCase(repo, TimeProvider.System).ExecuteAsync();
+
+        result.Single(i => i.Serial == "1").Online.Should().BeTrue();
+        result.Single(i => i.Serial == "2").Online.Should().BeFalse();
+    }
+}
+
+public class SaveInstrumentUseCaseTests
+{
+    private readonly IInstrumentRepository _repo = Substitute.For<IInstrumentRepository>();
+
+    private SaveInstrumentUseCase Sut() => new(_repo, TimeProvider.System);
+
+    [Fact]
+    public async Task NewSerial_WithType_CreatesTheInstrument()
+    {
+        var result = await Sut().ExecuteAsync(new SaveInstrumentInput(
+            "D-100", AnalyzerType: "OptiDist", Alias: "Destilador 1", Connection: "poll", Notes: "Sala 2"));
+
+        result.Ok.Should().BeTrue();
+        result.Created.Should().BeTrue();
+        result.Instrument!.Connection.Should().Be("poll");
+        result.Instrument.Online.Should().BeFalse("todavia no se lo vio nunca");
+        await _repo.Received(1).SaveAsync(
+            Arg.Is<Instrument>(i => i.Serial.AsString == "D-100" && i.Alias == "Destilador 1" && i.Notes == "Sala 2"),
+            Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task NewSerial_WithoutType_IsRejected()
+    {
+        var result = await Sut().ExecuteAsync(new SaveInstrumentInput("D-100"));
+
+        result.Ok.Should().BeFalse();
+        await _repo.DidNotReceiveWithAnyArgs().SaveAsync(default!, default);
+    }
+
+    [Fact]
+    public async Task ExistingInstrument_OnlyTheGivenFieldsChange()
+    {
+        var existing = Instrument.NewDiscovered(AnalyzerSerial.Create("2125"), "OptiPMD", "10.0.0.1", DateTimeOffset.UtcNow);
+        existing.SetAlias("PMD");
+        _repo.FindBySerialAsync("2125", Arg.Any<CancellationToken>()).Returns(existing);
+
+        var result = await Sut().ExecuteAsync(new SaveInstrumentInput("2125", Enabled: false));
+
+        result.Ok.Should().BeTrue();
+        result.Created.Should().BeFalse();
+        existing.Enabled.Should().BeFalse();
+        existing.Alias.Should().Be("PMD");
+        existing.AnalyzerType.Should().Be("OptiPMD");
+        existing.LastIp.Should().Be("10.0.0.1");
+    }
+
+    [Theory]
+    [InlineData("", "OptiPMD", null)]
+    [InlineData("a/b", "OptiPMD", null)]
+    [InlineData("2125", "OptiPMD", "bluetooth")]
+    public async Task InvalidData_IsRejected(string serial, string type, string? connection)
+    {
+        var result = await Sut().ExecuteAsync(new SaveInstrumentInput(serial, AnalyzerType: type, Connection: connection));
+
+        result.Ok.Should().BeFalse();
+        await _repo.DidNotReceiveWithAnyArgs().SaveAsync(default!, default);
     }
 }

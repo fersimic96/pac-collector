@@ -1,0 +1,41 @@
+# PAC Collector en Docker.
+#
+#   construir y arrancar:   docker compose up --build -d
+#   ver los registros:      docker compose logs -f
+#   detener:                docker compose down        (los datos quedan en el volumen)
+#
+# La pantalla queda en http://127.0.0.1:5174 de esta PC.
+
+name: pac-collector
+
+services:
+  pac-collector:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: pac-collector:0.1.0
+    container_name: pac-collector
+    restart: unless-stopped
+
+    environment:
+      # hora local del laboratorio
+      TZ: ${TZ:-America/Argentina/Buenos_Aires}
+
+    ports:
+      # pantalla y API: SOLO desde esta PC. La API no tiene control de acceso,
+      # asi que no hay que publicarla hacia la red.
+      - "127.0.0.1:5174:5174/tcp"
+      # lo que usan los equipos: tiene que estar abierto hacia la red del laboratorio
+      - "3000:3000/udp"     # aviso del equipo
+      - "9980:9980/tcp"     # resultados
+      - "631:631/tcp"       # recepcion por impresion (solo si se habilita)
+
+    volumes:
+      # configuracion, equipos, plugins, resultados y registros
+      - pac-data:/data
+      # carpeta de esta PC donde quedan los archivos de exportacion. En la
+      # pantalla, las carpetas de exportacion se escriben como /export/...
+      - ${PAC_EXPORT_DIR:-./export}:/export
+
+volumes:
+  pac-data:
