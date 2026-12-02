@@ -62,14 +62,6 @@ export function handleEvent(
         subtitle: `${e.data.serial} ${e.data.sampleIdentifier}`,
       };
       break;
-    case "sample_held":
-      entry = {
-        time,
-        color: "var(--amber)",
-        title: `muestra ${e.data.sampleIdentifier} retenida`,
-        subtitle: e.data.reason,
-      };
-      break;
     case "sample_updated":
       entry = {
         time,

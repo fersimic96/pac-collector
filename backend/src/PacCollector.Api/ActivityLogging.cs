@@ -98,9 +98,6 @@ public static class ActivityLogging
             case DomainEvent.SampleDuplicateSkipped e:
                 log.Information("Muestra {SampleId} del equipo {Serial}: repetida, ya estaba guardada", e.SampleIdentifier, e.Serial);
                 break;
-            case DomainEvent.SampleHeld e:
-                log.Warning("Muestra {SampleId} del equipo {Serial}: RETENIDA, no se exporta. {Reason}", e.SampleIdentifier, e.Serial, e.Reason);
-                break;
             case DomainEvent.SampleUpdated e:
                 log.Warning("Muestra {SampleId} del equipo {Serial}: el equipo la volvió a mandar con datos distintos. Se actualizó lo guardado y no se volvió a exportar", e.SampleIdentifier, e.Serial);
                 break;

@@ -27,10 +27,7 @@ public sealed record SampleOutputDto(
     // cosas del mensaje que no se pudieron leer bien
     IReadOnlyList<string> Warnings,
     // unidad que informo el equipo, por clave de resultado
-    IReadOnlyDictionary<string, string> Units,
-    // Lo que hicieron las reglas de correccion, o null si este tipo de equipo no tiene.
-    // Los valores de Extra son SIEMPRE los que mando el equipo; los corregidos estan aca.
-    SampleCorrectionDto? Correction = null)
+    IReadOnlyDictionary<string, string> Units)
 {
     public static SampleOutputDto FromEntity(Sample s) => new(
         Uuid: s.Uuid,
@@ -53,6 +50,5 @@ public sealed record SampleOutputDto(
         SourceIp: s.SourceIp,
         ReceivedAt: s.ReceivedAt,
         Warnings: s.Warnings.ToList(),
-        Units: new Dictionary<string, string>(s.Units),
-        Correction: SampleCorrectionDto.FromDomain(s.Correction));
+        Units: new Dictionary<string, string>(s.Units));
 }
