@@ -3,8 +3,6 @@ import { type SortState } from "@/adapters/ui/sorting";
 import type { SampleSortKey } from "@/application/inputDTO/SampleFiltersInputDTO";
 import type { SampleOutputDTO } from "@/domain/outputDTO/SampleOutputDTO";
 import { primaryResultText } from "@/domain/entities/SampleResult";
-import { Correction } from "@/domain/entities/Correction";
-import { CorrectionBadge } from "@/presentation/components/common/CorrectionBadge";
 import { useInstrumentTypes } from "@/adapters/ui/instrumentTypes";
 import { SortHeader } from "@/presentation/components/common/Feedback";
 import { formatDateTime } from "@/adapters/ui/dates";
@@ -102,16 +100,7 @@ export function SampleTable({
                 <Td>{s.sampleIdentifier}</Td>
                 <Td>{s.operator ?? "—"}</Td>
                 <Td>{s.program ?? "—"}</Td>
-                <Td mono>
-                  {/* el resultado es el que se informa: el corregido, si la muestra lo tiene */}
-                  {primaryResultText(Correction.reported(s), types[s.analyzerType])}
-                  {s.correction && (
-                    <>
-                      {" "}
-                      <CorrectionBadge status={s.correction.status} title={s.correction.reason ?? undefined} />
-                    </>
-                  )}
-                </Td>
+                <Td mono>{primaryResultText(s, types[s.analyzerType])}</Td>
               </tr>
             );
           })}

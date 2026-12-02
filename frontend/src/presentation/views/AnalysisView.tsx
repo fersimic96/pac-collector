@@ -5,7 +5,6 @@ import { events, samples as repo } from "@/adapters/ui/services";
 import { errorText, isAbort } from "@/adapters/ui/useLoad";
 import { toggleSelection, type ColorSelection } from "@/adapters/ui/selectionColors";
 import type { SampleOutputDTO } from "@/domain/outputDTO/SampleOutputDTO";
-import { Correction } from "@/domain/entities/Correction";
 import { chartPalette } from "@/design-tokens/colors";
 import type { Visualization } from "@/domain/outputDTO/InstrumentTypeOutputDTO";
 import { useInstrumentTypes } from "@/adapters/ui/instrumentTypes";
@@ -55,8 +54,7 @@ export function AnalysisView() {
     try {
       const page = await repo.listPaginated({}, from, count, controller.signal);
       if (controller.signal.aborted) return;
-      // se compara lo que se informa: los valores corregidos, en las muestras que los tienen
-      const items = page.items.map((s) => Correction.reported(s));
+      const items = page.items;
       setSamples((prev) => {
         if (from === 0) return items;
         const known = new Set(prev.map((s) => s.uuid));
