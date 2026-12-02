@@ -18,6 +18,8 @@ public static class AtomicWriter
     public const string TempFolderName = ".pac-tmp";
 
     private const int BufferSize = 4096;
+    // cuantas veces se reintenta abrir el temporal si otra escritura borro la subcarpeta
+    private const int OpenAttempts = 20;
     private static readonly UTF8Encoding Utf8NoBom = new(false, throwOnInvalidBytes: false);
 
     public static Task WriteAllTextAsync(string path, string content, CancellationToken ct = default)
@@ -107,12 +109,18 @@ public static class AtomicWriter
 
     // abre el temporal. La subcarpeta puede haber sido borrada por otra escritura que
     // termino justo antes (ver RemoveTempFolderIfEmpty): en ese caso se crea de nuevo.
+    //
+    // En Linux ese caso no siempre llega como "no existe la carpeta". Si una tercera
+    // escritura vuelve a crear la subcarpeta entre el intento fallido y la comprobacion
+    // que hace .NET para decidir que error informar, llega como "no existe el archivo".
+    // Al crear un archivo nuevo ese error no tiene otro motivo, asi que se trata igual.
+    // Lo mostro el CI de GitHub en los dos tests de escrituras simultaneas.
     private static FileStream Open(string tmp, FileOptions options)
     {
         for (var attempt = 0; ; attempt++)
         {
             try { return new FileStream(tmp, FileMode.Create, FileAccess.Write, FileShare.None, BufferSize, options); }
-            catch (DirectoryNotFoundException) when (attempt < 5)
+            catch (IOException e) when ((e is DirectoryNotFoundException or FileNotFoundException) && attempt < OpenAttempts)
             {
                 CreateTempFolder(Path.GetDirectoryName(tmp)!);
             }
