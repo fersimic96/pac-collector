@@ -242,10 +242,6 @@ try
     builder.Services.AddSingleton<SaveInstrumentUseCase>();       // alta manual y datos de catálogo de un equipo
     builder.Services.AddSingleton<RetryExportsUseCase>();         // reintenta las exportaciones pendientes
     builder.Services.AddSingleton<ReinterpretSamplesUseCase>();   // vuelve a interpretar las muestras guardadas
-    builder.Services.AddSingleton<GetCorrectionRulesUseCase>();   // lee las reglas de corrección
-    builder.Services.AddSingleton<SaveCorrectionRulesUseCase>();  // las valida y las guarda como versión nueva
-    builder.Services.AddSingleton<PreviewCorrectionUseCase>();    // qué harían unas reglas, sin guardarlas
-    builder.Services.AddSingleton<ReviewHeldSampleUseCase>();     // asigna el punto de muestreo a una muestra retenida
     builder.Services.AddSingleton<ListRawMessagesUseCase>();      // últimos mensajes recibidos y qué pasó con cada uno
     builder.Services.AddSingleton<GetRawMessageContentUseCase>(); // el contenido original de un mensaje
     builder.Services.AddSingleton<GetSampleUseCase>();            // devuelve una muestra
@@ -391,7 +387,6 @@ try
     // Cada MapXxxEndpoints [NUESTRO] es un extension method que registra su grupo de rutas.
     app.MapHealthEndpoints();       // GET /api/health
     app.MapSampleEndpoints();       // /api/samples...
-    app.MapCorrectionEndpoints();   // /api/corrections... (reglas de corrección y muestras retenidas)
     app.MapMessageEndpoints();      // /api/messages... (mensajes originales)
     app.MapInstrumentEndpoints();   // /api/instruments...
     app.MapPluginEndpoints();       // /api/plugins...
