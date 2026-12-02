@@ -78,7 +78,6 @@ public sealed class InMemorySampleRepository : ISampleRepository
     public Task<IReadOnlyList<Sample>> ListNotExportedAsync(uint limit, CancellationToken ct = default)
     {
         var list = _byUuid.Values
-            .Where(s => !s.IsHeldFromExport)   // una retenida no entra en la cola de exportacion
             .Where(s => !_exported.TryGetValue(s.Uuid, out var done) || !done)
             .OrderBy(s => s.ReceivedAt)
             .Take((int)limit)
@@ -132,19 +131,10 @@ public sealed class InMemorySampleRepository : ISampleRepository
         if (!Contains(s.Program, f.Program)) return false;
         if (!Contains(s.Operator, f.Operator)) return false;
         if (!string.IsNullOrEmpty(f.AnalyzerType) && s.AnalyzerType != f.AnalyzerType) return false;
-        if (!string.IsNullOrEmpty(f.CorrectionStatus) && CorrectionText(s) != f.CorrectionStatus) return false;
         if (f.From is { } from && s.ReceivedAt < from) return false;
         if (f.To is { } to && s.ReceivedAt > to) return false;
         return true;
     }
-
-    private static string? CorrectionText(Sample s) => s.Correction?.Status switch
-    {
-        PacCollector.Domain.Corrections.CorrectionStatus.Held => "held",
-        PacCollector.Domain.Corrections.CorrectionStatus.Corrected => "corrected",
-        PacCollector.Domain.Corrections.CorrectionStatus.Excluded => "excluded",
-        _ => null,
-    };
 
     // "contiene", sin distinguir mayusculas; sin texto buscado, todo coincide
     private static bool Contains(string? value, string? wanted)

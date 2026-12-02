@@ -197,7 +197,6 @@ try
     builder.Services.AddSingleton<IEventSubscriber>(eventBus);                 // el lado que los escucha (mismo objeto)
     builder.Services.AddSingleton<ISampleRepository>(new SqliteSampleRepository(database));   // las muestras, en la base
     builder.Services.AddSingleton<IRawMessageStore>(new SqliteRawMessageStore(database));    // cada mensaje tal como llegó
-    builder.Services.AddSingleton<ICorrectionRuleStore>(new SqliteCorrectionRuleStore(database));   // reglas de corrección, con sus versiones
 
     // hotfolder templates: embedded built-in + override en disco.
     // Override es tolerante a JSON malo (skip + log), no rompe boot.
