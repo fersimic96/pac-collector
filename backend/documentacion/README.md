@@ -29,9 +29,9 @@ Si querés entender un área concreta, andá directo al archivo correspondiente.
   recibir sample/print, listar samples/instruments, beacon, update alias.
 - [consulta-por-ficha.md](./consulta-por-ficha.md) — los equipos a los que hay
   que preguntarles (OptiDist, OptiFlash) y cómo se suma uno con un archivo JSON.
-- [correccion-de-valores.md](./correccion-de-valores.md) — corregir los
-  valores de un equipo según el analito y el punto de muestreo: reglas,
-  muestras retenidas, qué sale en cada archivo.
+- La corrección de valores (corregir los valores de un equipo según el analito
+  y el punto de muestreo) se sacó del programa el 2/12/2026. El código y su
+  documentación están en la rama `caso-de-uso-correcciones-optifuel`.
 - [application-services.md](./application-services.md) — el corazón del
   sistema: `SampleProcessingService` función por función.
 

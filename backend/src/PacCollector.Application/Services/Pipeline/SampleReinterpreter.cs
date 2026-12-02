@@ -39,16 +39,13 @@ public sealed class SampleReinterpreter
     private readonly MessageInterpretation _interpretation;
     private readonly ISampleRepository _samples;
     private readonly IRawMessageStore _rawMessages;
-    private readonly CorrectionStep _correction;
 
     public SampleReinterpreter(
-        MessageInterpretation interpretation, ISampleRepository samples, IRawMessageStore rawMessages,
-        CorrectionStep? correction = null)
+        MessageInterpretation interpretation, ISampleRepository samples, IRawMessageStore rawMessages)
     {
         _interpretation = interpretation;
         _samples = samples;
         _rawMessages = rawMessages;
-        _correction = correction ?? new CorrectionStep(null);
     }
 
     public async Task<ReinterpretResult> ReinterpretAsync(RawMessage message, CancellationToken ct = default)
@@ -82,9 +79,7 @@ public sealed class SampleReinterpreter
         // el aviso de un reenvio anterior no sale del mensaje: se conserva
         if (stored.Warnings.FirstOrDefault(w => w.StartsWith(SampleComparison.ResentNotePrefix, StringComparison.Ordinal)) is { } note)
             updated = updated with { Warnings = updated.Warnings.Append(note).ToList() };
-        // la correccion que tenia la muestra la acompana; solo se recalcula si cambio un valor de origen
-        updated = _correction.Carry(stored, updated);
-        if (SameData(stored, updated))
+        if (SampleComparison.SameData(stored, updated))
             return new ReinterpretResult(ReinterpretOutcome.Unchanged);
 
         await _samples.ReplaceAsync(updated, ct);
@@ -103,8 +98,4 @@ public sealed class SampleReinterpreter
             Channel: message.Channel,
             RepeatedRun: twin is not null);
     }
-
-    // los mismos datos y la misma correccion: no hay nada que actualizar
-    private static bool SameData(Sample a, Sample b)
-        => SampleComparison.SameData(a, b) && ReferenceEquals(a.Correction, b.Correction);
 }

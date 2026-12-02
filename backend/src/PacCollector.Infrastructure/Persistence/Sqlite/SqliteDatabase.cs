@@ -134,8 +134,11 @@ public sealed class SqliteDatabase
             tx.Commit();
         }
 
-        // version 3: reglas de correccion (con todas sus versiones) y, en cada muestra,
-        // en que quedo su correccion, para poder buscar las retenidas
+        // version 3: la tabla de reglas de correccion y, en cada muestra, la columna
+        // correction_status. La correccion de valores se saco del programa (quedo en la
+        // rama caso-de-uso-correcciones-optifuel): el programa ya no lee ni escribe estos
+        // datos. El paso se conserva para que la base siga siendo la version 3 y las
+        // bases que ya existen se abran sin cambios.
         if (current < 3)
         {
             using var tx = conn.BeginTransaction();

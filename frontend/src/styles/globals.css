@@ -90,28 +90,3 @@ button:disabled { cursor: not-allowed; opacity: 0.55; }
   clip-path: inset(50%);
   white-space: nowrap;
 }
-
-/* texto que se lee con lector de pantalla pero no se ve (el nombre de una columna de botones) */
-.pac-sr-only {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  padding: 0;
-  margin: -1px;
-  overflow: hidden;
-  clip: rect(0, 0, 0, 0);
-  white-space: nowrap;
-  border: 0;
-}
-
-/* un botón que se ve como un enlace dentro de un texto */
-.pac-link-button {
-  background: none;
-  border: none;
-  padding: 0;
-  color: var(--accent);
-  font: inherit;
-  text-decoration: underline;
-  cursor: pointer;
-}
-.pac-link-button:disabled { color: var(--fg-dim); cursor: default; }

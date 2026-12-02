@@ -2,7 +2,6 @@ import type { ISampleRepository, SamplePage } from "@/application/ports/ISampleR
 import type { SampleFiltersInputDTO } from "@/application/inputDTO/SampleFiltersInputDTO";
 import type { SampleOutputDTO } from "@/domain/outputDTO/SampleOutputDTO";
 import { ApiError, request, seg } from "@/infrastructure/api/httpClient";
-import { toSampleCorrection } from "@/infrastructure/repositories/CorrectionRepositoryImpl";
 
 export class SampleRepositoryImpl implements ISampleRepository {
   async listPaginated(filters: SampleFiltersInputDTO, offset: number, limit: number, signal?: AbortSignal): Promise<SamplePage> {
@@ -15,7 +14,6 @@ export class SampleRepositoryImpl implements ISampleRepository {
       operator: filters.operator || null,
       from: filters.from || null,
       to: filters.to || null,
-      correctionStatus: filters.correctionStatus || null,
       offset,
       limit,
     }, { signal });
@@ -32,13 +30,9 @@ export class SampleRepositoryImpl implements ISampleRepository {
     }
   }
 
-  async assignSamplePoint(uuid: string, pointId: string | null): Promise<SampleOutputDTO> {
-    return this._toOutputDTO(await request<SampleOutputDTO>("POST", `/api/samples/${seg(uuid)}/sample-point`, { pointId }));
-  }
-
   // único punto donde la respuesta del backend se convierte en lo que usan las
   // pantallas: las listas y diccionarios nunca quedan en undefined
   private _toOutputDTO(raw: SampleOutputDTO): SampleOutputDTO {
-    return { ...raw, curve: raw.curve ?? [], extra: raw.extra ?? {}, warnings: raw.warnings ?? [], units: raw.units ?? {}, correction: toSampleCorrection(raw.correction) };
+    return { ...raw, curve: raw.curve ?? [], extra: raw.extra ?? {}, warnings: raw.warnings ?? [], units: raw.units ?? {} };
   }
 }

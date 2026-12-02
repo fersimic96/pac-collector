@@ -25,8 +25,6 @@ public static class AppEventContract
             new { uuid = e.Uuid, serial = e.Serial, sampleIdentifier = e.SampleIdentifier, ibp = e.Ibp, fbp = e.Fbp }),
         DomainEvent.SampleDuplicateSkipped e => new("sample_duplicate_skipped",
             new { serial = e.Serial, sampleIdentifier = e.SampleIdentifier }),
-        DomainEvent.SampleHeld e => new("sample_held",
-            new { uuid = e.Uuid, serial = e.Serial, sampleIdentifier = e.SampleIdentifier, reason = e.Reason }),
         DomainEvent.SampleUpdated e => new("sample_updated",
             new { uuid = e.Uuid, serial = e.Serial, sampleIdentifier = e.SampleIdentifier }),
         DomainEvent.PluginParseFailed e => new("plugin_parse_failed",

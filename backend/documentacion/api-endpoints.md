@@ -24,23 +24,6 @@ Cuando un pedido se rechaza, la respuesta trae `{ "errors": ["motivo", ...] }`.
 | GET | `/api/samples/{uuid}` | `GetSampleUseCase` | Una muestra; 404 si no existe |
 | POST | `/api/samples/retry-exports` | `RetryExportsUseCase` | Reintenta exportar las muestras guardadas cuyos archivos no se escribieron |
 | POST | `/api/samples/reinterpret` | `ReinterpretSamplesUseCase` | Vuelve a interpretar todas las muestras guardadas desde sus mensajes originales, con los plugins de ahora. Para después de corregir cómo se lee un dato. Actualiza la muestra (misma uuid y fecha de recepción); si cambia de número de serie la pasa al equipo correcto. No reexporta ni borra muestras. Se puede repetir |
-| POST | `/api/samples/{uuid}/sample-point` | `ReviewHeldSampleUseCase` | Asigna el punto de muestreo a una muestra retenida por la corrección. Si queda corregida, se exporta |
-
-`/api/samples/search` acepta además `correctionStatus`: `held` (retenidas),
-`corrected` o `excluded`. Cada muestra trae `correction` (o `null`); los valores
-de `extra` son siempre los que mandó el equipo.
-
-## Reglas de corrección
-
-Explicado en [correccion-de-valores.md](./correccion-de-valores.md).
-
-| Método | Dirección | Caso de uso | Qué hace |
-|---|---|---|---|
-| GET | `/api/corrections` | `GetCorrectionRulesUseCase` | Las reglas vigentes de todos los tipos de equipo |
-| GET | `/api/corrections/{tipo}` | `GetCorrectionRulesUseCase` | Las de un tipo; 404 si no tiene |
-| GET | `/api/corrections/{tipo}/history` | `GetCorrectionRulesUseCase` | Todas las versiones |
-| PUT | `/api/corrections/{tipo}` | `SaveCorrectionRulesUseCase` | Guarda una versión nueva; 400 con la lista de problemas |
-| POST | `/api/corrections/{tipo}/preview` | `PreviewCorrectionUseCase` | Qué harían unas reglas, sin guardarlas, con las últimas muestras de ese tipo |
 
 ## Mensajes originales
 

@@ -9,6 +9,4 @@ public sealed record SampleFiltersInput(
     string? AnalyzerType = null,
     // received | serial | type | sample | operator | program. Otro valor = por fecha de llegada.
     string? SortBy = null,
-    bool Descending = true,
-    // held (retenidas) | corrected | excluded. Otro valor = todas
-    string? CorrectionStatus = null);
+    bool Descending = true);
