@@ -19,6 +19,7 @@ const base: InstrumentOutputDTO = {
   pollReadResults: false,
   online: false,
   addressUnavailable: false,
+  waitingForFolder: 0,
 };
 
 describe("Instrument.isOnline", () => {

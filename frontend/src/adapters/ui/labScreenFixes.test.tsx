@@ -33,6 +33,7 @@ const sends: InstrumentOutputDTO = {
   pollReadResults: false,
   online: false,
   addressUnavailable: false,
+  waitingForFolder: 0,
 };
 
 const polled: InstrumentOutputDTO = { ...sends, serial: "15003", analyzerType: "OptiDist", connection: "poll", lastIp: "192.168.1.113" };

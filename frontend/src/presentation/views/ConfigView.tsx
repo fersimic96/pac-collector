@@ -14,6 +14,7 @@ import {
 import type { PluginOutputDTO } from "@/domain/outputDTO/PluginOutputDTO";
 import { NetworkDiagnostics } from "@/presentation/components/network/NetworkDiagnostics";
 import { errorText } from "@/adapters/ui/useLoad";
+import type { FolderDeliveryNotice } from "@/adapters/ui/waitingForFolder";
 import { useViewState } from "@/adapters/ui/viewState";
 import { ErrorNotice } from "@/presentation/components/common/Feedback";
 import { Card } from "@/presentation/components/common/FormControls";
@@ -39,6 +40,8 @@ export function ConfigView() {
   const [saving, setSaving] = useState(false);
   const [savedAt, setSavedAt] = useState<number | null>(null);
   const [error, setError] = useState<string | null>(null);
+  // cómo terminó la última bajada a carpeta de cada equipo, por número de serie
+  const [deliveries, setDeliveries] = useState<Record<string, FolderDeliveryNotice>>({});
 
   const refreshInstruments = async () => {
     try {
@@ -98,7 +101,14 @@ export function ConfigView() {
     loadAll(unsaved !== null);
 
     const unsub = events.subscribe((e) => {
-      if (e.type === "instrument_discovered") {
+      // un equipo nuevo, o una muestra nueva (puede quedar esperando carpeta): se
+      // vuelve a pedir la lista, que trae cuántas esperan en cada equipo
+      if (e.type === "instrument_discovered" || e.type === "sample_received") {
+        refreshInstruments();
+      }
+      // terminó de bajar a su carpeta las muestras de un equipo
+      if (e.type === "folder_delivery_finished") {
+        setDeliveries((d) => ({ ...d, [e.data.serial]: e.data }));
         refreshInstruments();
       }
     });
@@ -176,8 +186,15 @@ export function ConfigView() {
     markDirty();
   };
 
+  // al cambiar la salida de un equipo, lo que se decía de su última bajada ya no vale
+  const forgetDelivery = (serial: string) =>
+    setDeliveries((d) => Object.fromEntries(Object.entries(d).filter(([s]) => s !== serial)));
+
   // cambia la salida de un equipo. Se guarda sola, sin pasar por "Guardar configuración".
+  // Si el equipo queda con carpeta, el backend baja ahí las muestras que la esperaban y
+  // avisa cuando termina (folder_delivery_finished).
   const changeRoute = async (serial: string, patch: Partial<InstrumentRouteDTO>) => {
+    forgetDelivery(serial);
     const prev = (config.instrumentRoutes ?? {})[serial] ?? {
       hotFolderFormat: null,
       hotFolderDir: null,
@@ -209,6 +226,7 @@ export function ConfigView() {
   const pickFolder = async (serial: string, label: string) => {
     const folder = askFolder(label);
     if (folder) {
+      forgetDelivery(serial);
 
       const prev = (config.instrumentRoutes ?? {})[serial] ?? {
         hotFolderFormat: null,
@@ -256,7 +274,13 @@ export function ConfigView() {
         <NetworkDiagnostics />
       </Card>
 
-      <HotFolderCard instruments={instruments} config={config} onChange={changeRoute} onPickFolder={pickFolder} />
+      <HotFolderCard
+        instruments={instruments}
+        config={config}
+        deliveries={deliveries}
+        onChange={changeRoute}
+        onPickFolder={pickFolder}
+      />
       <ModelOverridesCard plugins={plugins} config={config} updateInstrument={updateInstrument} />
     </div>
   );
