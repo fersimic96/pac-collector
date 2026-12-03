@@ -5,7 +5,7 @@ import { consoleBackground } from "@/design-tokens/colors";
 import { errorText } from "@/adapters/ui/useLoad";
 import { useViewState } from "@/adapters/ui/viewState";
 import { formatDate, formatTime } from "@/adapters/ui/dates";
-import { mergeActivity, visibleActivity } from "@/adapters/ui/activityLog";
+import { isHidden, mergeActivity, visibleActivity } from "@/adapters/ui/activityLog";
 import { ErrorNotice } from "@/presentation/components/common/Feedback";
 
 // El registro de actividad del programa: conexiones de los equipos, muestras,
@@ -28,8 +28,15 @@ export function LogsView() {
   // lo que se elige en esta pantalla se conserva al ir a otra y volver
   const [filter, setFilter] = useViewState("logs.filter", "");
   const [onlyProblems, setOnlyProblems] = useViewState("logs.onlyProblems", false);
-  // "limpiar" no borra nada del backend: oculta lo anterior a esta línea
+  // "limpiar" no borra nada del backend: oculta lo anterior a esta línea. Se guarda su
+  // número y su hora: si el programa se reinicia, su registro vuelve a numerar desde 1,
+  // y con el número solo quedaba oculto también lo nuevo.
   const [hiddenUpTo, setHiddenUpTo] = useViewState("logs.hiddenUpTo", 0);
+  const [hiddenAt, setHiddenAt] = useViewState<string | null>("logs.hiddenAt", null);
+  const showAll = () => {
+    setHiddenUpTo(0);
+    setHiddenAt(null);
+  };
   const lastId = useRef(0);
   const containerRef = useRef<HTMLDivElement | null>(null);
 
@@ -43,7 +50,7 @@ export function LogsView() {
         if (fresh.length > 0) {
           const newest = fresh[fresh.length - 1].id;
           // el backend se reinició: lo que se había ocultado con "limpiar" ya no existe
-          if (newest < lastId.current) setHiddenUpTo(0);
+          if (newest < lastId.current) showAll();
           lastId.current = newest;
           setLines((prev) => mergeActivity(prev, fresh));
         }
@@ -61,7 +68,9 @@ export function LogsView() {
     };
   }, [paused]);
 
-  const visible = visibleActivity(lines, { filter, onlyProblems, hiddenUpTo });
+  const visible = visibleActivity(lines, { filter, onlyProblems, hiddenUpTo, hiddenAt });
+  // hay algo que "limpiar" dejó oculto y se puede volver a mostrar
+  const somethingHidden = lines.some((l) => isHidden(l, { hiddenUpTo, hiddenAt }));
 
   // al llegar líneas nuevas, la vista baja hasta la última
   useEffect(() => {
@@ -95,11 +104,18 @@ export function LogsView() {
           <button type="button" onClick={() => setPaused((p) => !p)} style={buttonStyle}>
             {paused ? "▶ reanudar" : "❙❙ pausar"}
           </button>
-          <button type="button" onClick={() => setHiddenUpTo(lastId.current)} style={buttonStyle}>
+          <button
+            type="button"
+            onClick={() => {
+              setHiddenUpTo(lastId.current);
+              setHiddenAt(lines.length > 0 ? lines[lines.length - 1].at : null);
+            }}
+            style={buttonStyle}
+          >
             limpiar
           </button>
-          {hiddenUpTo > 0 && (
-            <button type="button" onClick={() => setHiddenUpTo(0)} style={buttonStyle}>
+          {somethingHidden && (
+            <button type="button" onClick={showAll} style={buttonStyle}>
               ver lo anterior
             </button>
           )}

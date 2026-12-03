@@ -178,6 +178,23 @@ describe("B4: el registro de actividad", () => {
     const lines = [{ ...line(1, "error", "No se pudo escribir"), detail: "IOException: disco lleno" }];
     expect(visibleActivity(lines, { filter: "disco", onlyProblems: false, hiddenUpTo: 0 })).toHaveLength(1);
   });
+
+  it("'limpiar' oculta lo que pasó hasta ese momento, no lo que tenga un número más bajo", () => {
+    // se apretó "limpiar" cuando la última línea era la 40, a las 19:00
+    const mark = { filter: "", onlyProblems: false, hiddenUpTo: 40, hiddenAt: "2026-11-27T19:00:00Z" };
+
+    // mientras el programa sigue andando: lo anterior queda oculto y lo nuevo se ve
+    const sameRun = [line(39), line(40), { ...line(41), at: "2026-11-27T19:05:00Z" }];
+    expect(visibleActivity(sameRun, mark).map((l) => l.id)).toEqual([41]);
+
+    // si el programa se reinicia, su registro vuelve a numerar desde 1: son líneas
+    // nuevas (de después de las 19:00) aunque su número sea menor que 40
+    const afterRestart = [
+      { ...line(1), at: "2026-11-27T19:30:00Z" },
+      { ...line(2), at: "2026-11-27T19:30:01Z" },
+    ];
+    expect(visibleActivity(afterRestart, mark).map((l) => l.id)).toEqual([1, 2]);
+  });
 });
 
 describe("B4: la pantalla Logs", () => {
@@ -222,6 +239,27 @@ describe("B4: la pantalla Logs", () => {
 
     act(() => screen.getByRole("button", { name: "ver lo anterior" }).click());
     expect(screen.getByText("línea 2")).toBeTruthy();
+  });
+
+  it("después de 'limpiar', si el programa se reinició mientras se miraba otra pantalla, lo nuevo se ve", async () => {
+    // el registro tenía 40 líneas y se apretó "limpiar"
+    listActivity.mockResolvedValueOnce(Array.from({ length: 40 }, (_, i) => line(i + 1))).mockResolvedValue([]);
+    const { LogsView } = await import("@/presentation/views/LogsView");
+    const first = render(<LogsView />);
+    await waitFor(() => expect(screen.getByText("línea 40")).toBeTruthy());
+    act(() => screen.getByRole("button", { name: "limpiar" }).click());
+    first.unmount(); // se va a otra pantalla
+
+    // el programa se reinicia: su registro empieza de nuevo, con números desde 1
+    const restarted = (id: number, text: string): ActivityEntryDTO => ({ ...line(id, "info", text), at: "2026-11-27T19:30:00Z" });
+    listActivity.mockReset();
+    listActivity.mockResolvedValue([restarted(1, "PAC Collector Api arrancando"), restarted(2, "Api lista")]);
+
+    render(<LogsView />); // se vuelve a Logs
+
+    await waitFor(() => expect(screen.getByText("PAC Collector Api arrancando")).toBeTruthy());
+    expect(screen.getByText("Api lista")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "ver lo anterior" })).toBeNull(); // no quedó nada oculto
   });
 
   it("si no se puede leer el registro, lo dice", async () => {
