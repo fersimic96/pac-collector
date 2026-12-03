@@ -18,6 +18,7 @@ backend/publish
 backend/releases
 data
 export
+logs
 *.log
 .env
 .env.*
