@@ -1,7 +1,7 @@
 # PAC Collector en Docker.
 #
 #   construir y arrancar:   docker compose up --build -d
-#   ver los registros:      docker compose logs -f
+#   ver los registros:      docker compose logs -f   (o los archivos de la carpeta logs)
 #   detener:                docker compose down        (los datos quedan en el volumen)
 #
 # La pantalla queda en http://127.0.0.1:5174 de esta PC.
@@ -34,8 +34,12 @@ services:
       # adicionales y publicarlo aca con el mismo numero de los dos lados ("9101:9101/tcp").
 
     volumes:
-      # configuracion, equipos, plugins, resultados y registros
+      # configuracion, equipos, plugins y resultados
       - pac-data:/data
+      # carpeta de esta PC donde quedan los registros (logs): un archivo por dia,
+      # pac-collector-AAAAMMDD.log. El programa conserva los ultimos 30 y borra
+      # los mas viejos; como es la misma carpeta, tambien desaparecen de aca.
+      - ${PAC_LOGS_DIR:-./logs}:/data/logs
       # carpeta de esta PC donde quedan los archivos de exportacion. En la
       # pantalla, las carpetas de exportacion se escriben como /export/...
       - ${PAC_EXPORT_DIR:-./export}:/export
