@@ -15,7 +15,7 @@ namespace PacCollector.Infrastructure.Filesystem;
 // pasos; cada parte del trabajo esta en una pieza propia:
 //   ExportPaths          en que carpeta y con que nombre
 //   SampleFormatters     el texto de cada formato
-//   HotFolderExporter    el archivo para la carpeta del LIMS
+//   HotFolderExporter    el archivo para la carpeta del LIMS (WriteToFolderAsync)
 //   UnknownPayloadWriter la copia de los mensajes no reconocidos
 //   AtomicWriter         la escritura segura ante cortes
 public sealed class FileWriterImpl : IFileWriter
@@ -54,6 +54,24 @@ public sealed class FileWriterImpl : IFileWriter
         CancellationToken ct = default)
         => _unknown.WriteAsync(raw, analyzerType, sourceIp, reason, receivedAt, ct);
 
+    // El archivo de la carpeta destino del equipo. Lleva el mismo nombre que le toca a la
+    // muestra en los archivos propios del programa, se escriba en el momento o despues
+    // (cuando el equipo recien entonces tiene carpeta).
+    public async Task<FolderWriteResult> WriteToFolderAsync(Sample sample, CancellationToken ct = default)
+    {
+        var cfg = _config.Snapshot();
+        var rawFormat = string.Equals(sample.RawFormat, "xml", StringComparison.OrdinalIgnoreCase) ? "xml" : "json";
+        var plainName = ExportPaths.BaseFilename(sample, cfg.General);
+        var baseName = ExportPaths.UniqueBaseName(
+            Path.Combine(_paths.DbRoot(sample, cfg), rawFormat, $"{plainName}.{rawFormat}"), plainName, sample, sample.RawJson);
+
+        var catalogAlias = _instruments is null
+            ? null
+            : (await _instruments.FindBySerialAsync(sample.Serial.AsString, ct))?.Alias;
+        return await _hotFolder.WriteAsync(sample, cfg, baseName, sample.IsDistillation, catalogAlias, ct);
+    }
+
+    // Los archivos propios del programa. El de la carpeta destino va aparte (WriteToFolderAsync).
     public async Task WriteSampleArtifactsAsync(Sample sample, CancellationToken ct = default)
     {
         var cfg = _config.Snapshot();
@@ -109,11 +127,6 @@ public sealed class FileWriterImpl : IFileWriter
         var curvePath = Path.Combine(dbRoot, "curves", $"{baseName}.curva.csv");
         if (formats.WriteCurveCsv && !sample.Curve.IsEmpty)
             await AtomicWriter.WriteAllTextAsync(curvePath, SampleFormatters.CurveCsv(sample), ct);
-
-        var catalogAlias = _instruments is null
-            ? null
-            : (await _instruments.FindBySerialAsync(sample.Serial.AsString, ct))?.Alias;
-        await _hotFolder.WriteAsync(sample, cfg, baseName, isDistillation, catalogAlias, ct);
 
         if (formats.MirrorToRecent)
         {

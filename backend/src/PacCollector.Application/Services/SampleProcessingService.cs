@@ -18,7 +18,8 @@ namespace PacCollector.Application.Services;
 //   5) ver si la muestra ya estaba guardada (repetida)   -> DuplicateCheck
 //      (si el equipo la reenvio con datos distintos, se actualiza y no se exporta de nuevo)
 //   6) guardar la muestra en la base                     -> recien aca se le confirma al equipo
-//   7) escribir los archivos de exportacion              -> SampleExporter
+//   7) escribir los archivos propios y el de la carpeta destino -> SampleExporter
+//      (si el equipo todavia no tiene carpeta, la muestra queda esperandola)
 //   8) avisar a la pantalla
 //
 // PARA AGREGAR UN PASO NUEVO (por ejemplo, corregir un valor antes de guardar): se
@@ -80,10 +81,18 @@ public sealed class SampleProcessingService
         ReadOnlyMemory<byte> raw, string analyzerType, string? sourceIp, CancellationToken ct = default)
         => ProcessAsync(RawMessageChannel.Poll, raw, sourceIp, ct, analyzerType);
 
-    // escribe los archivos de exportacion de una muestra ya guardada. Devuelve true
-    // si quedaron escritos. No lanza excepciones.
+    // escribe los archivos de una muestra ya guardada: los propios del programa y el de
+    // la carpeta destino. Devuelve true si los propios quedaron escritos. No lanza excepciones.
     public Task<bool> ExportAsync(Sample sample, CancellationToken ct = default)
         => _exporter.ExportAsync(sample, ct);
+
+    // solo los archivos propios del programa (para reintentar una exportacion que fallo)
+    public Task<bool> ExportOwnFilesAsync(Sample sample, CancellationToken ct = default)
+        => _exporter.WriteOwnFilesAsync(sample, ct);
+
+    // solo el archivo de la carpeta destino del equipo (para bajar las que la esperaban)
+    public Task<FolderDelivery> DeliverToFolderAsync(Sample sample, CancellationToken ct = default)
+        => _exporter.DeliverToFolderAsync(sample, ct);
 
     // vuelve a interpretar el mensaje original de una muestra ya guardada (ver SampleReinterpreter)
     public Task<ReinterpretResult> ReinterpretAsync(RawMessage message, CancellationToken ct = default)

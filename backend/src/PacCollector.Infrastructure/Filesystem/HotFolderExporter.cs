@@ -1,6 +1,7 @@
 using PacCollector.Domain.Config;
 using PacCollector.Domain.Entities;
 using PacCollector.Domain.Errors;
+using PacCollector.Domain.Ports;
 using PacCollector.Domain.ValueObjects;
 using PacCollector.Infrastructure.Hotfolder;
 
@@ -14,7 +15,7 @@ internal sealed class HotFolderExporter
 
     public HotFolderExporter(IReadOnlyDictionary<string, HotfolderTemplate> templates) => _templates = templates;
 
-    public async Task WriteAsync(
+    public async Task<FolderWriteResult> WriteAsync(
         Sample sample,
         AppConfig cfg,
         string baseName,
@@ -44,7 +45,10 @@ internal sealed class HotFolderExporter
         // como respaldo para configuraciones anteriores.
         if (!string.IsNullOrWhiteSpace(catalogAlias)) routeAlias = catalogAlias;
 
-        if (string.IsNullOrEmpty(dir)) return;
+        // sin carpeta, o con la salida desactivada (ni formato ni plantilla): el equipo todavia
+        // no tiene a donde mandar. No se escribe nada y se avisa, para que la muestra espere.
+        if (string.IsNullOrEmpty(dir)) return FolderWriteResult.NoFolder;
+        if (fmt is null && string.IsNullOrEmpty(templateName)) return FolderWriteResult.NoFolder;
 
         try { Directory.CreateDirectory(dir); }
         catch (Exception e) { throw new ConfigInvalidException("hot_folder_dir", $"cannot create {dir}: {e.Message}"); }
@@ -79,12 +83,15 @@ internal sealed class HotFolderExporter
                 _ => null,
             };
         }
-        if (payload is null) return;
+        // el equipo tiene salida, pero esta muestra no lleva archivo en ese formato (por
+        // ejemplo, el texto clasico de LIMS es solo para ensayos de destilacion)
+        if (payload is null) return FolderWriteResult.NotApplicable;
 
         try
         {
             var target = SafeTarget(dir, payload.Value.filename, payload.Value.body);
             await AtomicWriter.WriteAllTextAsync(target, payload.Value.body, ct);
+            return FolderWriteResult.Written;
         }
         catch (Exception e) when (e is not OutOfMemoryException)
         {

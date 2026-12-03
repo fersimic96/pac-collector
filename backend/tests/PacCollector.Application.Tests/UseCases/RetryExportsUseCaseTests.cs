@@ -39,6 +39,8 @@ public class RetryExportsUseCaseTests
         result.Should().Be(new RetryExportsResult(Tried: 2, Exported: 1, StillFailing: 1));
         await samples.Received(1).MarkExportedAsync("ok", Arg.Any<CancellationToken>());
         await samples.Received(1).MarkExportFailedAsync("mal", Arg.Any<string>(), Arg.Any<CancellationToken>());
+        // el archivo de la carpeta destino tiene su propio reintento: aca no se manda de nuevo
+        await files.DidNotReceiveWithAnyArgs().WriteToFolderAsync(default!, default);
     }
 }
 
