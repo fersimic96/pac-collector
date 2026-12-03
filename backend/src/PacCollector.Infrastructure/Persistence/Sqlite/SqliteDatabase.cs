@@ -10,7 +10,7 @@ namespace PacCollector.Infrastructure.Persistence.Sqlite;
 public sealed class SqliteDatabase
 {
     // numero de version del esquema. Al cambiar las tablas, sumar un paso en Migrate.
-    private const int SchemaVersion = 3;
+    private const int SchemaVersion = 4;
 
     private readonly string _connectionString;
 
@@ -156,6 +156,28 @@ public sealed class SqliteDatabase
                 CREATE INDEX ix_samples_correction ON samples (correction_status);
                 """, tx);
             Execute(conn, "PRAGMA user_version = 3;", tx);
+            tx.Commit();
+        }
+
+        // version 4: en cada muestra, en que quedo el archivo de la CARPETA DESTINO del
+        // equipo (la que lee el LIMS). Sirve para bajar despues las muestras que llegaron
+        // cuando el equipo todavia no tenia carpeta.
+        //
+        // Las muestras que ya estaban guardadas quedan sin estado (NULL): son anteriores y
+        // no se bajan al configurar una carpeta. La excepcion son las que nunca terminaron
+        // de exportarse (pending o failed): esas siguen pendientes, y quedan en espera.
+        if (current < 4)
+        {
+            using var tx = conn.BeginTransaction();
+            Execute(conn, """
+                ALTER TABLE samples ADD COLUMN folder_state      TEXT;      -- waiting | written | failed | NULL
+                ALTER TABLE samples ADD COLUMN folder_error      TEXT;      -- el motivo, si fallo
+                ALTER TABLE samples ADD COLUMN folder_written_at INTEGER;   -- milisegundos Unix, UTC
+                CREATE INDEX ix_samples_folder ON samples (serial, folder_state);
+
+                UPDATE samples SET folder_state = 'waiting' WHERE export_state IN ('pending', 'failed');
+                """, tx);
+            Execute(conn, "PRAGMA user_version = 4;", tx);
             tx.Commit();
         }
     }

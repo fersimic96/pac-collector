@@ -33,10 +33,22 @@ public enum SampleExportState
     Failed,    // se intento y fallo; se puede reintentar
 }
 
+// En que quedo el archivo de la CARPETA DESTINO de una muestra: la carpeta que se le
+// configura a cada equipo y de donde lo levanta el LIMS. Va aparte de SampleExportState,
+// que habla de los archivos propios del programa.
+public enum SampleFolderState
+{
+    None,     // no lleva archivo en la carpeta destino, o es anterior a que esto se anotara
+    Waiting,  // todavia no bajo: el equipo no tenia carpeta cuando llego. Baja cuando se la configure
+    Written,  // el archivo quedo en la carpeta
+    Failed,   // se intento y fallo. Se reintenta al arrancar y al cambiar la carpeta
+}
+
 public interface ISampleRepository
 {
-    // guarda la muestra de forma duradera, en estado Pending. Cuando este metodo
-    // termina sin error, la muestra ya no se pierde aunque se corte la luz.
+    // guarda la muestra de forma duradera, en estado Pending y con la carpeta destino
+    // en Waiting (todavia no se intento). Cuando este metodo termina sin error, la
+    // muestra ya no se pierde aunque se corte la luz.
     Task SaveReceivedSampleAsync(Sample sample, CancellationToken ct = default);
 
     Task<Sample?> FindByUuidAsync(string uuid, CancellationToken ct = default);
@@ -82,4 +94,16 @@ public interface ISampleRepository
     // muestras guardadas cuyos archivos todavia no se escribieron (Pending o Failed),
     // de la mas vieja a la mas nueva
     Task<IReadOnlyList<Sample>> ListNotExportedAsync(uint limit, CancellationToken ct = default);
+
+    // anota en que quedo el archivo de la carpeta destino de una muestra. "error" es el
+    // motivo, cuando el estado es Failed.
+    Task MarkFolderStateAsync(string uuid, SampleFolderState state, string? error = null, CancellationToken ct = default);
+
+    // las uuid de las muestras de ese equipo que todavia tienen que bajar a su carpeta
+    // destino (Waiting o Failed), de la mas vieja a la mas nueva
+    Task<IReadOnlyList<string>> ListAwaitingFolderAsync(string serial, CancellationToken ct = default);
+
+    // cuantas muestras tienen que bajar todavia a su carpeta destino, por numero de
+    // serie. Solo figuran los equipos que tienen alguna.
+    Task<IReadOnlyDictionary<string, int>> CountAwaitingFolderAsync(CancellationToken ct = default);
 }

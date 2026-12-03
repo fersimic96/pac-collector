@@ -11,6 +11,7 @@ public sealed class InMemorySampleRepository : ISampleRepository
     public Task SaveReceivedSampleAsync(Sample sample, CancellationToken ct = default)
     {
         _byUuid[sample.Uuid] = sample;
+        _folder[sample.Uuid] = (SampleFolderState.Waiting, null);   // todavia no se intento bajar a su carpeta
         return Task.CompletedTask;
     }
 
@@ -62,6 +63,41 @@ public sealed class InMemorySampleRepository : ISampleRepository
         => Task.FromResult(_byUuid.Values.Any(s => s.Serial.AsString == serial && s.ContentHash == contentHash));
 
     private readonly ConcurrentDictionary<string, bool> _exported = new(StringComparer.Ordinal);
+
+    // en que quedo el archivo de la carpeta destino de cada muestra
+    private readonly ConcurrentDictionary<string, (SampleFolderState State, string? Error)> _folder = new(StringComparer.Ordinal);
+
+    public Task MarkFolderStateAsync(string uuid, SampleFolderState state, string? error = null, CancellationToken ct = default)
+    {
+        _folder[uuid] = (state, state == SampleFolderState.Failed ? error : null);
+        return Task.CompletedTask;
+    }
+
+    public Task<IReadOnlyList<string>> ListAwaitingFolderAsync(string serial, CancellationToken ct = default)
+    {
+        var list = _byUuid.Values
+            .Where(s => s.Serial.AsString == serial && IsAwaitingFolder(s.Uuid))
+            .OrderBy(s => s.ReceivedAt).ThenBy(s => s.Uuid, StringComparer.Ordinal)
+            .Select(s => s.Uuid)
+            .ToList();
+        return Task.FromResult<IReadOnlyList<string>>(list);
+    }
+
+    public Task<IReadOnlyDictionary<string, int>> CountAwaitingFolderAsync(CancellationToken ct = default)
+    {
+        var counts = _byUuid.Values
+            .Where(s => IsAwaitingFolder(s.Uuid))
+            .GroupBy(s => s.Serial.AsString, StringComparer.Ordinal)
+            .ToDictionary(g => g.Key, g => g.Count(), StringComparer.Ordinal);
+        return Task.FromResult<IReadOnlyDictionary<string, int>>(counts);
+    }
+
+    // para los tests: en que quedo la carpeta destino de una muestra
+    public (SampleFolderState State, string? Error) FolderStateOf(string uuid)
+        => _folder.TryGetValue(uuid, out var state) ? state : (SampleFolderState.None, null);
+
+    private bool IsAwaitingFolder(string uuid)
+        => _folder.TryGetValue(uuid, out var f) && f.State is SampleFolderState.Waiting or SampleFolderState.Failed;
 
     public Task MarkExportedAsync(string uuid, CancellationToken ct = default)
     {
