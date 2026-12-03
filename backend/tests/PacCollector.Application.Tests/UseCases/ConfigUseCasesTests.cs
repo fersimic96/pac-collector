@@ -141,6 +141,7 @@ public class SetInstrumentRouteUseCaseTests
         var host = Substitute.For<IHostInfo>();
         host.OsPlatform().Returns(os);
         host.InContainer().Returns(inDocker);
+        host.SharedFolder().Returns(inDocker ? "/export" : null);
         return host;
     }
 
@@ -218,21 +219,50 @@ public class SetInstrumentRouteUseCaseTests
         asked.Should().Equal("15003");
     }
 
-    [Fact]
-    public async Task InDocker_AFolderOutsideTheSharedOne_IsSaved_WithAWarning()
+    [Theory]
+    [InlineData("/data/salida")]
+    [InlineData("/LB_706")]
+    [InlineData("/exportados/LB_706")]   // "/exportados" no es "/export"
+    public async Task InDocker_AFolderOutsideTheSharedOne_IsRejected(string folder)
+    {
+        // Al guardar la carpeta bajan ahi las muestras que esperaban: afuera de la carpeta
+        // compartida quedarian adentro del contenedor, donde desde la PC no se ven.
+        var store = new FakeConfigStore(new AppConfig());
+        var (queue, asked) = RecordingQueue();
+        var sut = new SetInstrumentRouteUseCase(store, _instruments, queue, Docker, Disk(FolderOnDisk.Exists));
+
+        var result = await sut.ExecuteAsync(new SetInstrumentRouteInput("15003", HotFolderDir: folder));
+        await queue.WhenIdleAsync();
+
+        result.Ok.Should().BeFalse();
+        result.Errors.Single().Should().Contain(folder).And.Contain("adentro del contenedor de Docker").And.Contain("/export/LB_706");
+        store.Snapshot().InstrumentRoutes.Should().NotContainKey("15003");
+        asked.Should().BeEmpty("no se baja nada a una carpeta que no se guardo");
+    }
+
+    [Theory]
+    [InlineData("/export")]
+    [InlineData("/export/")]
+    [InlineData("/export/LB_706/2026")]
+    public async Task InDocker_TheSharedFolderAndWhatHangsFromIt_AreFine(string folder)
     {
         var store = new FakeConfigStore(new AppConfig());
         var sut = new SetInstrumentRouteUseCase(store, _instruments, host: Docker, probe: Disk(FolderOnDisk.Exists));
 
-        var result = await sut.ExecuteAsync(new SetInstrumentRouteInput("15003", HotFolderDir: "/data/salida"));
+        var result = await sut.ExecuteAsync(new SetInstrumentRouteInput("15003", HotFolderDir: folder));
 
         result.Ok.Should().BeTrue();
-        result.Warnings.Should().ContainSingle()
-            .Which.Should().Contain("adentro del contenedor de Docker").And.Contain("/export/");
-        // "/exportados" no es "/export": tambien queda afuera de la carpeta compartida
-        (await sut.ExecuteAsync(new SetInstrumentRouteInput("15003", HotFolderDir: "/exportados/x"))).Warnings.Should().ContainSingle();
-        // la carpeta compartida misma, y lo que cuelga de ella, no avisan
-        (await sut.ExecuteAsync(new SetInstrumentRouteInput("15003", HotFolderDir: "/export/"))).Warnings.Should().BeEmpty();
+        result.Warnings.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task OutsideDocker_AnyFullPathIsFine()
+    {
+        var store = new FakeConfigStore(new AppConfig());
+        var linux = Machine("linux", inDocker: false);
+        var sut = new SetInstrumentRouteUseCase(store, _instruments, host: linux, probe: Disk(FolderOnDisk.Exists));
+
+        (await sut.ExecuteAsync(new SetInstrumentRouteInput("15003", HotFolderDir: "/mnt/lims/LB_706"))).Ok.Should().BeTrue();
     }
 
     [Fact]

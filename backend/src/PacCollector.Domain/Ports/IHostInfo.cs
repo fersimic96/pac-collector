@@ -26,6 +26,12 @@ public interface IHostInfo
     // de red que ve son las del contenedor, no las de la PC.
     bool InContainer();
 
+    // La carpeta que el contenedor comparte con la PC donde corre (en Docker, "/export").
+    // Lo que se escribe afuera de ella queda adentro del contenedor: desde la PC no se ve,
+    // y se pierde si el contenedor se vuelve a crear. null si el programa no corre dentro
+    // de un contenedor.
+    string? SharedFolder();
+
     // true si esa direccion de origen no es la de un equipo sino una compartida:
     // en Docker Desktop todo lo que entra de afuera llega desde la direccion
     // interna del contenedor (su puerta de enlace), sea del equipo que sea. Una

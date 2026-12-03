@@ -117,18 +117,17 @@ public sealed class UpdateConfigUseCase
 // detras; este caso de uso contesta enseguida.
 //
 // Antes de guardar la carpeta revisa como esta escrita:
-//   - si esta escrita para otro sistema (una carpeta de Windows cuando el programa
-//     corre en Docker) o no es una ruta completa, NO la guarda y dice por que: una
-//     carpeta asi no puede funcionar nunca.
-//   - si se puede usar pero hay algo para mirar (no existe todavia, queda adentro del
-//     contenedor), la guarda y devuelve un aviso.
+//   - NO la guarda, y dice por que, si no puede funcionar: esta escrita para otro
+//     sistema (una carpeta de Windows cuando el programa corre en Docker), no es una
+//     ruta completa, o en Docker queda afuera de la carpeta compartida con la PC. Esto
+//     ultimo no es solo prolijidad: al guardar la carpeta bajan ahi las muestras que
+//     esperaban, y quedarian adentro del contenedor, donde nadie las ve.
+//   - si se puede usar pero hay algo para mirar (no existia, o su nombre es el de un
+//     archivo), la guarda y devuelve un aviso.
 public sealed class SetInstrumentRouteUseCase
 {
     private readonly IConfigStore _config;
     private readonly IInstrumentRepository _instruments;
-    // la carpeta que Docker comparte con la PC (docker-compose.yml)
-    private const string DockerSharedFolder = "/export";
-
     private readonly FolderDeliveryQueue? _deliveries;
     private readonly IHostInfo? _host;
     private readonly IFolderProbe? _probe;
@@ -206,9 +205,11 @@ public sealed class SetInstrumentRouteUseCase
     {
         if (_host is null) return null;
         var onWindows = string.Equals(_host.OsPlatform(), "windows", StringComparison.OrdinalIgnoreCase);
-        var inDocker = _host.InContainer();
+        // la carpeta que el contenedor comparte con la PC; vacia si no se corre en Docker
+        var shared = _host.SharedFolder() ?? string.Empty;
+        var inDocker = shared.Length > 0;
         var howToWrite = inDocker
-            ? $"Escribila empezando con {DockerSharedFolder}/ (por ejemplo {DockerSharedFolder}/LB_706): es la carpeta que Docker comparte con la PC."
+            ? $"Escribila empezando con {shared}/ (por ejemplo {shared}/LB_706): es la carpeta que Docker comparte con la PC."
             : onWindows
                 ? @"Escribí la ruta completa, con la letra de la unidad (por ejemplo D:\lims\entrada)."
                 : "Escribí la ruta completa, empezando con /.";
@@ -219,6 +220,10 @@ public sealed class SetInstrumentRouteUseCase
                 : $"\"{dir}\" es una carpeta de Windows, y el programa corre en Linux. {howToWrite}",
             FolderPathProblem.UnixPathOnWindows => $"\"{dir}\" no es una carpeta de Windows. {howToWrite}",
             FolderPathProblem.NotAFullPath => $"\"{dir}\" no es una ruta completa. {howToWrite}",
+            // bien escrita, pero en Docker tiene que estar en la carpeta compartida con la PC
+            _ when inDocker && !IsSameOrUnder(dir, shared)
+                => $"\"{dir}\" queda adentro del contenedor de Docker: desde la PC no se va a ver, "
+                   + $"y se pierde si el contenedor se vuelve a crear. {howToWrite}",
             _ => null,
         };
     }
@@ -226,10 +231,6 @@ public sealed class SetInstrumentRouteUseCase
     // La carpeta se puede usar, pero hay algo que conviene mirar. Se guarda igual.
     private IEnumerable<string> FolderWarnings(string dir)
     {
-        if (_host?.InContainer() == true && !IsSameOrUnder(dir, DockerSharedFolder))
-            yield return $"La carpeta \"{dir}\" queda adentro del contenedor de Docker: desde Windows no se va a ver. "
-                + $"La carpeta que Docker comparte con la PC es {DockerSharedFolder}/.";
-
         switch (_probe?.Look(dir))
         {
             case FolderOnDisk.Missing:

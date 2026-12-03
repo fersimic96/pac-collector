@@ -97,20 +97,14 @@ public class ConfigAndRouteEndpointTests : IClassFixture<ApiFixture>
     }
 
     [Fact]
-    public async Task PatchRoute_WithAFolderThatExists_DoesNotSayItIsMissing()
+    public async Task PatchRoute_WithAFolderThatExists_SavesItWithoutWarnings()
     {
         var folder = Directory.CreateDirectory(AFolder("ya-existe")).FullName;
 
         var resp = await Client.PatchAsJsonAsync("/api/instruments/SN-F/route",
             new { hotFolderFormat = "csv_all", hotFolderDir = folder });
 
-        resp.IsSuccessStatusCode.Should().BeTrue();
-        // sin avisos la respuesta va sin cuerpo. Si los tests corren dentro de Docker puede
-        // venir el aviso de que la carpeta queda adentro del contenedor, pero no el de "no existía".
-        if (resp.StatusCode == HttpStatusCode.OK)
-            (await resp.Content.ReadAsStringAsync()).Should().NotContain("no existía");
-        else
-            resp.StatusCode.Should().Be(HttpStatusCode.NoContent);
+        resp.StatusCode.Should().Be(HttpStatusCode.NoContent, "sin avisos la respuesta va sin cuerpo");
     }
 
     [Fact]

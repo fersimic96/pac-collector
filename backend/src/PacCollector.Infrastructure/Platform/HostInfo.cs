@@ -67,6 +67,17 @@ public sealed class HostInfo : IHostInfo
         => string.Equals(Environment.GetEnvironmentVariable("DOTNET_RUNNING_IN_CONTAINER"), "true", StringComparison.OrdinalIgnoreCase)
            || File.Exists("/.dockerenv");
 
+    // La carpeta compartida con la PC es /export (asi la monta docker-compose.yml). Se
+    // puede cambiar con la variable PAC_COLLECTOR_EXPORT_DIR.
+    public string? SharedFolder()
+    {
+        if (!InContainer()) return null;
+        var configured = Environment.GetEnvironmentVariable("PAC_COLLECTOR_EXPORT_DIR")?.Trim();
+        if (string.IsNullOrEmpty(configured)) return "/export";
+        var folder = configured.TrimEnd('/');
+        return folder.Length == 0 ? "/" : folder;
+    }
+
     // las puertas de enlace de esta maquina. Dentro de un contenedor no cambian: se leen una vez.
     private readonly Lazy<HashSet<string>> _gateways = new(ReadGateways);
 

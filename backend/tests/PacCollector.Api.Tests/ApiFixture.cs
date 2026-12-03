@@ -10,6 +10,16 @@ public sealed class ApiFixture : WebApplicationFactory<Program>, IDisposable
 {
     public string DataDir { get; }
 
+    static ApiFixture()
+    {
+        // Si los tests corren dentro de un contenedor (docker build), las carpetas destino
+        // tienen que quedar adentro de la carpeta compartida con la PC. Aca se declara como
+        // compartida la carpeta de temporales, que es donde cada test arma las suyas.
+        Environment.SetEnvironmentVariable(
+            "PAC_COLLECTOR_EXPORT_DIR",
+            Path.GetTempPath().TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar));
+    }
+
     public ApiFixture()
     {
         DataDir = Path.Combine(Path.GetTempPath(), "paccollector-test-" + Guid.NewGuid().ToString("N"));
