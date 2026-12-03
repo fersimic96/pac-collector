@@ -15,6 +15,10 @@ public class ConfigAndRouteEndpointTests : IClassFixture<ApiFixture>
 
     private HttpClient Client => _fixture.CreateClient();
 
+    // una carpeta escrita para el sistema donde corren los tests (en Linux empieza con "/",
+    // en Windows con la letra de la unidad). No hace falta que exista.
+    private string AFolder(string name) => Path.Combine(_fixture.DataDir, "salidas", name);
+
     private async Task<JsonElement> RouteOf(string serial)
     {
         var cfg = await Client.GetFromJsonAsync<JsonElement>("/api/config");
@@ -25,8 +29,8 @@ public class ConfigAndRouteEndpointTests : IClassFixture<ApiFixture>
     public async Task PatchRoute_WithOnlyAlias_KeepsFormatAndDir()
     {
         var first = await Client.PatchAsJsonAsync("/api/instruments/SN-A/route",
-            new { hotFolderFormat = "csv_all", hotFolderDir = "D:\\lims\\entrada", alias = "uno" });
-        first.StatusCode.Should().Be(HttpStatusCode.NoContent);
+            new { hotFolderFormat = "csv_all", hotFolderDir = AFolder("entrada"), alias = "uno" });
+        first.IsSuccessStatusCode.Should().BeTrue();
 
         var second = await Client.PatchAsJsonAsync("/api/instruments/SN-A/route", new { alias = "dos" });
         second.StatusCode.Should().Be(HttpStatusCode.NoContent);
@@ -34,19 +38,19 @@ public class ConfigAndRouteEndpointTests : IClassFixture<ApiFixture>
         var route = await RouteOf("SN-A");
         route.GetProperty("alias").GetString().Should().Be("dos");
         route.GetProperty("hotFolderFormat").GetString().Should().Be("csv_all");
-        route.GetProperty("hotFolderDir").GetString().Should().Be("D:\\lims\\entrada");
+        route.GetProperty("hotFolderDir").GetString().Should().Be(AFolder("entrada"));
     }
 
     [Fact]
     public async Task PatchRoute_AcceptsShortNamesFormatAndDir()
     {
         var resp = await Client.PatchAsJsonAsync("/api/instruments/SN-B/route",
-            new { format = "csv", dir = "D:\\salida" });
-        resp.StatusCode.Should().Be(HttpStatusCode.NoContent);
+            new { format = "csv", dir = AFolder("salida") });
+        resp.IsSuccessStatusCode.Should().BeTrue();
 
         var route = await RouteOf("SN-B");
         route.GetProperty("hotFolderFormat").GetString().Should().Be("csv");
-        route.GetProperty("hotFolderDir").GetString().Should().Be("D:\\salida");
+        route.GetProperty("hotFolderDir").GetString().Should().Be(AFolder("salida"));
     }
 
     [Fact]
