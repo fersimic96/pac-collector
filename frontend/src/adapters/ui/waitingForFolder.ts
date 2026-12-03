@@ -1,3 +1,5 @@
+import type { RouteSaveResult } from "@/application/ports/IInstrumentRepository";
+
 // Lo que la pantalla de Configuración dice sobre las muestras de un equipo que
 // esperan su carpeta destino: las que llegaron cuando todavía no tenía una.
 // Va aparte de la pantalla para poder probarlo solo.
@@ -16,8 +18,17 @@ export interface FolderDeliveryNotice {
 }
 
 export interface NoticeLine {
-  tone: "ok" | "warn";
+  // ok = salió bien; warn = hay algo para revisar; error = no se guardó
+  tone: "ok" | "warn" | "error";
   text: string;
+}
+
+// lo que contestó el backend al guardar la salida de un equipo, como líneas para mostrar
+// debajo de la carpeta: los motivos si no la guardó, o los avisos si la guardó
+export function routeSaveLines(result: RouteSaveResult): NoticeLine[] {
+  return result.saved
+    ? result.warnings.map((text) => ({ tone: "warn" as const, text }))
+    : result.reasons.map((text) => ({ tone: "error" as const, text: `No se guardó. ${text}` }));
 }
 
 const samples = (n: number) => (n === 1 ? "1 muestra" : `${n} muestras`);

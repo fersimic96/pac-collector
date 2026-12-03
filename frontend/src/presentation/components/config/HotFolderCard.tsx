@@ -2,7 +2,7 @@
 // El panel de adentro es EquipmentRoutePanel; guardar el cambio lo hace la pantalla.
 import type { AppConfigDTO, InstrumentRouteDTO } from "@/domain/outputDTO/AppConfigOutputDTO";
 import type { InstrumentOutputDTO } from "@/domain/outputDTO/InstrumentOutputDTO";
-import type { FolderDeliveryNotice } from "@/adapters/ui/waitingForFolder";
+import type { FolderDeliveryNotice, NoticeLine } from "@/adapters/ui/waitingForFolder";
 import { Card } from "@/presentation/components/common/FormControls";
 import { EquipmentRoutePanel } from "@/presentation/components/config/EquipmentRoutePanel";
 
@@ -10,6 +10,7 @@ export function HotFolderCard({
   instruments,
   config,
   deliveries,
+  notices,
   onChange,
   onPickFolder,
 }: {
@@ -17,6 +18,8 @@ export function HotFolderCard({
   config: AppConfigDTO;
   // cómo terminó la última bajada de cada equipo, por número de serie
   deliveries?: Record<string, FolderDeliveryNotice>;
+  // lo que contestó el backend al guardar la salida de cada equipo
+  notices?: Record<string, NoticeLine[]>;
   onChange: (serial: string, patch: Partial<InstrumentRouteDTO>) => void;
   onPickFolder: (serial: string, label: string) => void;
 }) {
@@ -41,6 +44,7 @@ export function HotFolderCard({
           instruments={instruments}
           routes={config.instrumentRoutes ?? {}}
           deliveries={deliveries}
+          notices={notices}
             onChange={onChange}
             onPickFolder={onPickFolder}
         />
