@@ -71,9 +71,12 @@ public static class InstrumentEndpoints
                     HotFolderDir: req.HotFolderDir ?? req.Dir,
                     Alias: req.Alias,
                     HotFolderTemplate: req.HotFolderTemplate), ct);
-                return result.Ok
-                    ? Results.NoContent()
-                    : Results.BadRequest(new { errors = result.Errors });
+                if (!result.Ok) return Results.BadRequest(new { errors = result.Errors });
+                // se guardo. Si hay algo para revisar de la carpeta (no existia, queda adentro
+                // del contenedor), viaja como aviso; si no, la respuesta va sin cuerpo, como siempre
+                return result.Warnings.Count > 0
+                    ? Results.Ok(new { warnings = result.Warnings })
+                    : Results.NoContent();
             });
     }
 }

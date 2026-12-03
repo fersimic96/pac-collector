@@ -64,6 +64,55 @@ public class ConfigAndRouteEndpointTests : IClassFixture<ApiFixture>
         cfg.GetProperty("instrumentRoutes").TryGetProperty("SN-C", out _).Should().BeFalse();
     }
 
+    // ── como esta escrita la carpeta ─────────────────────────────────────────
+
+    [Theory]
+    [InlineData("LB_706")]
+    [InlineData("export/LB_706")]
+    public async Task PatchRoute_WithAFolderThatIsNotAFullPath_Returns400WithTheReason_AndSavesNothing(string folder)
+    {
+        var resp = await Client.PatchAsJsonAsync("/api/instruments/SN-D/route",
+            new { hotFolderFormat = "csv_all", hotFolderDir = folder });
+
+        resp.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        var errors = (await resp.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("errors");
+        errors[0].GetString().Should().Contain(folder).And.Contain("no es una ruta completa");
+        var cfg = await Client.GetFromJsonAsync<JsonElement>("/api/config");
+        cfg.GetProperty("instrumentRoutes").TryGetProperty("SN-D", out _).Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task PatchRoute_WithAFolderThatDoesNotExist_SavesIt_AndWarns()
+    {
+        var folder = AFolder("LB_70-con-error-de-tipeo");
+
+        var resp = await Client.PatchAsJsonAsync("/api/instruments/SN-E/route",
+            new { hotFolderFormat = "csv_all", hotFolderDir = folder });
+
+        resp.StatusCode.Should().Be(HttpStatusCode.OK);
+        var warnings = (await resp.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("warnings")
+            .EnumerateArray().Select(w => w.GetString()!).ToList();
+        warnings.Should().Contain(w => w.Contains(folder) && w.Contains("no existía"));
+        (await RouteOf("SN-E")).GetProperty("hotFolderDir").GetString().Should().Be(folder, "un aviso no impide guardar");
+    }
+
+    [Fact]
+    public async Task PatchRoute_WithAFolderThatExists_DoesNotSayItIsMissing()
+    {
+        var folder = Directory.CreateDirectory(AFolder("ya-existe")).FullName;
+
+        var resp = await Client.PatchAsJsonAsync("/api/instruments/SN-F/route",
+            new { hotFolderFormat = "csv_all", hotFolderDir = folder });
+
+        resp.IsSuccessStatusCode.Should().BeTrue();
+        // sin avisos la respuesta va sin cuerpo. Si los tests corren dentro de Docker puede
+        // venir el aviso de que la carpeta queda adentro del contenedor, pero no el de "no existía".
+        if (resp.StatusCode == HttpStatusCode.OK)
+            (await resp.Content.ReadAsStringAsync()).Should().NotContain("no existía");
+        else
+            resp.StatusCode.Should().Be(HttpStatusCode.NoContent);
+    }
+
     [Fact]
     public async Task PostConfig_WithNullSection_Returns400NotInternalError()
     {
