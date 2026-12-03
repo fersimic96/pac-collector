@@ -320,11 +320,9 @@ try
 
     // [SERILOG] registra los pedidos HTTP. Las lecturas que salen bien no se escriben: la
     // pantalla hace varias cada pocos segundos y llenaban el registro. Sí se escriben los
-    // cambios (POST, PUT…) y todo lo que falla.
-    app.UseSerilogRequestLogging(options => options.GetLevel = (ctx, _, ex) =>
-        ex is not null || ctx.Response.StatusCode >= 500 ? LogEventLevel.Error
-        : HttpMethods.IsGet(ctx.Request.Method) && ctx.Response.StatusCode < 400 ? LogEventLevel.Debug
-        : LogEventLevel.Information);
+    // cambios (POST, PUT…) y todo lo que falla. Un pedido que la pantalla canceló no es una
+    // falla y tampoco se escribe (ver RequestLogLevel).
+    app.UseSerilogRequestLogging(options => options.GetLevel = (ctx, _, ex) => PacCollector.Api.RequestLogLevel.For(ctx, ex));
     // Solo se aceptan pedidos que vienen de la propia pantalla. Un navegador manda
     // el encabezado Origin cuando el pedido sale de OTRA página: si ese origen no
     // es el mismo sitio que sirve la API, se rechaza. Así una página cualquiera

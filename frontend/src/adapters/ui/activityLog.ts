@@ -24,14 +24,26 @@ export interface ActivityView {
   filter: string;
   // true = solo avisos y errores
   onlyProblems: boolean;
-  // no se muestran las líneas con número menor o igual a este ("limpiar")
+  // "limpiar": no se muestran las líneas con número menor o igual a este...
   hiddenUpTo: number;
+  // ...que además sean de esa hora o anteriores (la hora de la línea donde se apretó
+  // "limpiar"). El número solo no alcanza: si el programa se reinicia, su registro
+  // vuelve a numerar desde 1, y lo nuevo tendría un número menor que la marca.
+  hiddenAt?: string | null;
+}
+
+// true si "limpiar" dejó oculta esta línea
+export function isHidden(line: ActivityEntryDTO, view: Pick<ActivityView, "hiddenUpTo" | "hiddenAt">): boolean {
+  if (line.id > view.hiddenUpTo) return false;
+  if (!view.hiddenAt) return true;
+  // una fecha que no se puede leer no oculta nada: ante la duda, la línea se muestra
+  return Date.parse(line.at) <= Date.parse(view.hiddenAt);
 }
 
 export function visibleActivity(lines: ActivityEntryDTO[], view: ActivityView): ActivityEntryDTO[] {
   const wanted = view.filter.trim().toLowerCase();
   return lines.filter((line) => {
-    if (line.id <= view.hiddenUpTo) return false;
+    if (isHidden(line, view)) return false;
     if (view.onlyProblems && line.level !== "warn" && line.level !== "error") return false;
     if (wanted === "") return true;
     return line.text.toLowerCase().includes(wanted) || (line.detail ?? "").toLowerCase().includes(wanted);

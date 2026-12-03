@@ -49,6 +49,24 @@ public sealed class ActivityLogSink : ILogEventSink
     }
 }
 
+// Con que nivel se anota cada pedido de la pantalla al backend.
+public static class RequestLogLevel
+{
+    //   - un pedido que la pantalla CANCELO no es una falla y no se escribe. Pasa todo el
+    //     tiempo: al cambiar de pantalla, o cuando una busqueda nueva reemplaza a la
+    //     anterior. Antes quedaba anotado como error, con una linea roja en Logs.
+    //   - una lectura que sale bien tampoco se escribe: la pantalla hace varias cada
+    //     pocos segundos y llenaban el registro.
+    //   - lo que falla se anota como error, y los cambios (POST, PUT...) como informacion.
+    public static LogEventLevel For(HttpContext ctx, Exception? ex)
+    {
+        if (ex is OperationCanceledException && ctx.RequestAborted.IsCancellationRequested) return LogEventLevel.Debug;
+        if (ex is not null || ctx.Response.StatusCode >= 500) return LogEventLevel.Error;
+        if (HttpMethods.IsGet(ctx.Request.Method) && ctx.Response.StatusCode < 400) return LogEventLevel.Debug;
+        return LogEventLevel.Information;
+    }
+}
+
 public static class ActivityLogging
 {
     // el registro de red, con su nivel. "Debug" (lo que se repite todo el tiempo) no se
