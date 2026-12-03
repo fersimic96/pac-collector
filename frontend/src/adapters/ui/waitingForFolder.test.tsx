@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { cleanup, render, screen } from "@testing-library/react";
 import type { InstrumentOutputDTO } from "@/domain/outputDTO/InstrumentOutputDTO";
-import { deliveryLine, waitingLine } from "./waitingForFolder";
+import { deliveryLine, routeSaveLines, waitingLine } from "./waitingForFolder";
 import { EquipmentRoutePanel } from "@/presentation/components/config/EquipmentRoutePanel";
 
 // Las muestras que llegan cuando el equipo todavía no tiene carpeta destino quedan
@@ -141,5 +141,51 @@ describe("la pantalla de Configuración", () => {
     expect(lines).toHaveLength(2);
     expect(lines[0]).toContain("2 muestras de este equipo esperan carpeta");
     expect(lines[1]).toBe("Bajaron 5 muestras a la carpeta.");
+  });
+});
+
+describe("la carpeta mal escrita", () => {
+  const noop = () => undefined;
+  const windowsFolder = '"C:\lims\entrada" es una carpeta de Windows, y el programa corre dentro de Docker, donde esa carpeta no existe.';
+  const missing = 'La carpeta "/export/LB_70" no existía. Si tenía que ser una carpeta que ya existe, revisá cómo está escrita.';
+
+  it("si el backend no la guardó, lo dice primero y después el motivo", () => {
+    expect(routeSaveLines({ saved: false, reasons: [windowsFolder] })).toEqual([
+      { tone: "error", text: `No se guardó. ${windowsFolder}` },
+    ]);
+  });
+
+  it("si la guardó con avisos, van como avisos; sin avisos no hay nada que decir", () => {
+    expect(routeSaveLines({ saved: true, warnings: [missing] })).toEqual([{ tone: "warn", text: missing }]);
+    expect(routeSaveLines({ saved: true, warnings: [] })).toEqual([]);
+  });
+
+  it("el motivo de un rechazo se ve debajo de la carpeta, como alerta", () => {
+    render(
+      <EquipmentRoutePanel
+        instruments={[optiDist]}
+        routes={{}}
+        notices={{ "15003": routeSaveLines({ saved: false, reasons: [windowsFolder] }) }}
+        onChange={noop}
+        onPickFolder={noop}
+      />,
+    );
+
+    expect(screen.getByRole("alert").textContent).toBe(`No se guardó. ${windowsFolder}`);
+  });
+
+  it("un aviso se ve debajo de la carpeta, y solo en su equipo", () => {
+    render(
+      <EquipmentRoutePanel
+        instruments={[optiDist]}
+        routes={{ "15003": { hotFolderFormat: "lims_ethernet", hotFolderDir: "/export/LB_70", alias: null } }}
+        notices={{ "15003": [{ tone: "warn", text: missing }], "05593": [{ tone: "error", text: "otro equipo" }] }}
+        onChange={noop}
+        onPickFolder={noop}
+      />,
+    );
+
+    expect(screen.getByRole("status").textContent).toBe(missing);
+    expect(screen.queryByRole("alert")).toBeNull();
   });
 });

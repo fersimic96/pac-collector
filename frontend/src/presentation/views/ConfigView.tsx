@@ -14,7 +14,7 @@ import {
 import type { PluginOutputDTO } from "@/domain/outputDTO/PluginOutputDTO";
 import { NetworkDiagnostics } from "@/presentation/components/network/NetworkDiagnostics";
 import { errorText } from "@/adapters/ui/useLoad";
-import type { FolderDeliveryNotice } from "@/adapters/ui/waitingForFolder";
+import { routeSaveLines, type FolderDeliveryNotice, type NoticeLine } from "@/adapters/ui/waitingForFolder";
 import { useViewState } from "@/adapters/ui/viewState";
 import { ErrorNotice } from "@/presentation/components/common/Feedback";
 import { Card } from "@/presentation/components/common/FormControls";
@@ -42,6 +42,8 @@ export function ConfigView() {
   const [error, setError] = useState<string | null>(null);
   // cómo terminó la última bajada a carpeta de cada equipo, por número de serie
   const [deliveries, setDeliveries] = useState<Record<string, FolderDeliveryNotice>>({});
+  // lo que contestó el backend la última vez que se guardó la salida de cada equipo
+  const [routeNotices, setRouteNotices] = useState<Record<string, NoticeLine[]>>({});
 
   const refreshInstruments = async () => {
     try {
@@ -190,68 +192,45 @@ export function ConfigView() {
   const forgetDelivery = (serial: string) =>
     setDeliveries((d) => Object.fromEntries(Object.entries(d).filter(([s]) => s !== serial)));
 
-  // cambia la salida de un equipo. Se guarda sola, sin pasar por "Guardar configuración".
+  const EMPTY_ROUTE: InstrumentRouteDTO = { hotFolderFormat: null, hotFolderDir: null, alias: null };
+
+  const showRoute = (serial: string, route: InstrumentRouteDTO) =>
+    setConfig((c) => (c ? { ...c, instrumentRoutes: { ...c.instrumentRoutes, [serial]: route } } : c));
+
+  // Guarda la salida de un equipo. Se guarda sola, sin pasar por "Guardar configuración".
+  //
+  // El backend revisa cómo está escrita la carpeta. Si no la acepta (por ejemplo, una
+  // carpeta de Windows cuando el programa corre en Docker), la pantalla vuelve a mostrar lo
+  // que sí está guardado y dice el motivo debajo de la carpeta. Si la acepta con algún
+  // aviso (no existía, queda adentro del contenedor), también lo dice ahí.
+  //
   // Si el equipo queda con carpeta, el backend baja ahí las muestras que la esperaban y
   // avisa cuando termina (folder_delivery_finished).
-  const changeRoute = async (serial: string, patch: Partial<InstrumentRouteDTO>) => {
+  const saveRoute = async (serial: string, change: Partial<InstrumentRouteDTO>) => {
     forgetDelivery(serial);
-    const prev = (config.instrumentRoutes ?? {})[serial] ?? {
-      hotFolderFormat: null,
-      hotFolderDir: null,
-      alias: null,
-    };
-    const next: InstrumentRouteDTO = { ...prev, ...patch };
-
-
-    setConfig((c) =>
-      c
-        ? {
-            ...c,
-            instrumentRoutes: { ...c.instrumentRoutes, [serial]: next },
-          }
-        : c,
-    );
+    const prev = (config.instrumentRoutes ?? {})[serial] ?? EMPTY_ROUTE;
+    const next: InstrumentRouteDTO = { ...prev, ...change };
+    showRoute(serial, next);
     try {
-      await instrumentRepo.setRoute(serial, {
+      const result = await instrumentRepo.setRoute(serial, {
         hotFolderFormat: next.hotFolderFormat,
         hotFolderDir: next.hotFolderDir,
         alias: next.alias,
       });
+      if (!result.saved) showRoute(serial, prev);
+      setRouteNotices((n) => ({ ...n, [serial]: routeSaveLines(result) }));
     } catch (e) {
+      showRoute(serial, prev);
       setError(`No se pudo guardar la salida del equipo: ${errorText(e)}`);
     }
   };
 
+  const changeRoute = (serial: string, patch: Partial<InstrumentRouteDTO>) => saveRoute(serial, patch);
+
   // elegir la carpeta de salida de un equipo
   const pickFolder = async (serial: string, label: string) => {
     const folder = askFolder(label);
-    if (folder) {
-      forgetDelivery(serial);
-
-      const prev = (config.instrumentRoutes ?? {})[serial] ?? {
-        hotFolderFormat: null,
-        hotFolderDir: null,
-        alias: null,
-      };
-      const next: InstrumentRouteDTO = { ...prev, hotFolderDir: folder };
-      setConfig((c) =>
-        c
-          ? {
-              ...c,
-              instrumentRoutes: { ...c.instrumentRoutes, [serial]: next },
-            }
-          : c,
-      );
-      try {
-        await instrumentRepo.setRoute(serial, {
-          hotFolderFormat: next.hotFolderFormat,
-          hotFolderDir: next.hotFolderDir,
-          alias: next.alias,
-        });
-      } catch (e) {
-        setError(`No se pudo guardar la salida del equipo: ${errorText(e)}`);
-      }
-    }
+    if (folder) await saveRoute(serial, { hotFolderDir: folder });
   };
 
   return (
@@ -278,6 +257,7 @@ export function ConfigView() {
         instruments={instruments}
         config={config}
         deliveries={deliveries}
+        notices={routeNotices}
         onChange={changeRoute}
         onPickFolder={pickFolder}
       />

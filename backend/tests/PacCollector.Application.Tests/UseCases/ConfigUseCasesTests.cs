@@ -134,6 +134,183 @@ public class SetInstrumentRouteUseCaseTests
         return (queue, asked);
     }
 
+    // ── como esta escrita la carpeta ─────────────────────────────────────────
+
+    private static IHostInfo Machine(string os, bool inDocker)
+    {
+        var host = Substitute.For<IHostInfo>();
+        host.OsPlatform().Returns(os);
+        host.InContainer().Returns(inDocker);
+        host.SharedFolder().Returns(inDocker ? "/export" : null);
+        return host;
+    }
+
+    private static IFolderProbe Disk(FolderOnDisk whatIsThere)
+    {
+        var probe = Substitute.For<IFolderProbe>();
+        probe.Look(Arg.Any<string>()).Returns(whatIsThere);
+        return probe;
+    }
+
+    private static readonly IHostInfo Docker = Machine("linux", inDocker: true);
+
+    [Theory]
+    [InlineData(@"C:\Users\rocio\Desktop\salida")]
+    [InlineData("D:/lims/entrada")]
+    [InlineData(@"\\nuc\lims\LB_701_DEST_OPTIDIST")]
+    public async Task InDocker_AWindowsFolder_IsRejected_AndTheMessageSaysHowToWriteIt(string windowsFolder)
+    {
+        var store = new FakeConfigStore(new AppConfig());
+        var (queue, asked) = RecordingQueue();
+        var sut = new SetInstrumentRouteUseCase(store, _instruments, queue, Docker, Disk(FolderOnDisk.Missing));
+
+        var result = await sut.ExecuteAsync(new SetInstrumentRouteInput("15003", HotFolderFormat: "lims_ethernet", HotFolderDir: windowsFolder));
+        await queue.WhenIdleAsync();
+
+        result.Ok.Should().BeFalse();
+        result.Errors.Should().ContainSingle()
+            .Which.Should().Contain(windowsFolder).And.Contain("es una carpeta de Windows").And.Contain("dentro de Docker").And.Contain("/export/LB_706");
+        store.Snapshot().InstrumentRoutes.Should().NotContainKey("15003", "una carpeta que no puede funcionar no se guarda");
+        asked.Should().BeEmpty();
+    }
+
+    [Theory]
+    [InlineData("LB_706")]
+    [InlineData("export/LB_706")]
+    public async Task AFolderThatIsNotAFullPath_IsRejected(string folder)
+    {
+        var store = new FakeConfigStore(new AppConfig());
+        var sut = new SetInstrumentRouteUseCase(store, _instruments, host: Docker);
+
+        var result = await sut.ExecuteAsync(new SetInstrumentRouteInput("15003", HotFolderDir: folder));
+
+        result.Ok.Should().BeFalse();
+        result.Errors.Single().Should().Contain("no es una ruta completa").And.Contain("/export/");
+        store.Snapshot().InstrumentRoutes.Should().NotContainKey("15003");
+    }
+
+    [Fact]
+    public async Task InDocker_AFolderUnderExport_ThatExists_IsSavedWithoutWarnings()
+    {
+        var store = new FakeConfigStore(new AppConfig());
+        var sut = new SetInstrumentRouteUseCase(store, _instruments, host: Docker, probe: Disk(FolderOnDisk.Exists));
+
+        var result = await sut.ExecuteAsync(new SetInstrumentRouteInput("15003", HotFolderFormat: "lims_ethernet", HotFolderDir: " /export/LB_706 "));
+
+        result.Ok.Should().BeTrue();
+        result.Warnings.Should().BeEmpty();
+        store.Snapshot().InstrumentRoutes["15003"].HotFolderDir.Should().Be("/export/LB_706");
+    }
+
+    [Fact]
+    public async Task AFolderThatDoesNotExist_IsSaved_WithAWarning_BecauseItMayBeMisspelled()
+    {
+        var store = new FakeConfigStore(new AppConfig());
+        var (queue, asked) = RecordingQueue();
+        var sut = new SetInstrumentRouteUseCase(store, _instruments, queue, Docker, Disk(FolderOnDisk.Missing));
+
+        var result = await sut.ExecuteAsync(new SetInstrumentRouteInput("15003", HotFolderDir: "/export/LB_70"));
+        await queue.WhenIdleAsync();
+
+        result.Ok.Should().BeTrue();
+        result.Warnings.Should().ContainSingle()
+            .Which.Should().Contain("/export/LB_70").And.Contain("no existía").And.Contain("revisá cómo está escrita");
+        store.Snapshot().InstrumentRoutes["15003"].HotFolderDir.Should().Be("/export/LB_70");
+        asked.Should().Equal("15003");
+    }
+
+    [Theory]
+    [InlineData("/data/salida")]
+    [InlineData("/LB_706")]
+    [InlineData("/exportados/LB_706")]   // "/exportados" no es "/export"
+    public async Task InDocker_AFolderOutsideTheSharedOne_IsRejected(string folder)
+    {
+        // Al guardar la carpeta bajan ahi las muestras que esperaban: afuera de la carpeta
+        // compartida quedarian adentro del contenedor, donde desde la PC no se ven.
+        var store = new FakeConfigStore(new AppConfig());
+        var (queue, asked) = RecordingQueue();
+        var sut = new SetInstrumentRouteUseCase(store, _instruments, queue, Docker, Disk(FolderOnDisk.Exists));
+
+        var result = await sut.ExecuteAsync(new SetInstrumentRouteInput("15003", HotFolderDir: folder));
+        await queue.WhenIdleAsync();
+
+        result.Ok.Should().BeFalse();
+        result.Errors.Single().Should().Contain(folder).And.Contain("adentro del contenedor de Docker").And.Contain("/export/LB_706");
+        store.Snapshot().InstrumentRoutes.Should().NotContainKey("15003");
+        asked.Should().BeEmpty("no se baja nada a una carpeta que no se guardo");
+    }
+
+    [Theory]
+    [InlineData("/export")]
+    [InlineData("/export/")]
+    [InlineData("/export/LB_706/2026")]
+    public async Task InDocker_TheSharedFolderAndWhatHangsFromIt_AreFine(string folder)
+    {
+        var store = new FakeConfigStore(new AppConfig());
+        var sut = new SetInstrumentRouteUseCase(store, _instruments, host: Docker, probe: Disk(FolderOnDisk.Exists));
+
+        var result = await sut.ExecuteAsync(new SetInstrumentRouteInput("15003", HotFolderDir: folder));
+
+        result.Ok.Should().BeTrue();
+        result.Warnings.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task OutsideDocker_AnyFullPathIsFine()
+    {
+        var store = new FakeConfigStore(new AppConfig());
+        var linux = Machine("linux", inDocker: false);
+        var sut = new SetInstrumentRouteUseCase(store, _instruments, host: linux, probe: Disk(FolderOnDisk.Exists));
+
+        (await sut.ExecuteAsync(new SetInstrumentRouteInput("15003", HotFolderDir: "/mnt/lims/LB_706"))).Ok.Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task AFolderNameThatBelongsToAFile_IsSaved_WithAWarning()
+    {
+        var store = new FakeConfigStore(new AppConfig());
+        var sut = new SetInstrumentRouteUseCase(store, _instruments, host: Docker, probe: Disk(FolderOnDisk.IsAFile));
+
+        var result = await sut.ExecuteAsync(new SetInstrumentRouteInput("15003", HotFolderDir: "/export/informe.txt"));
+
+        result.Ok.Should().BeTrue();
+        result.Warnings.Should().ContainSingle().Which.Should().Contain("es un archivo, no una carpeta");
+    }
+
+    [Fact]
+    public async Task OnWindows_AWindowsFolderIsFine_AndOneThatStartsWithSlashIsRejected()
+    {
+        var store = new FakeConfigStore(new AppConfig());
+        var windows = Machine("windows", inDocker: false);
+        var sut = new SetInstrumentRouteUseCase(store, _instruments, host: windows, probe: Disk(FolderOnDisk.Exists));
+
+        var fine = await sut.ExecuteAsync(new SetInstrumentRouteInput("15003", HotFolderDir: @"D:\lims\entrada"));
+        var wrong = await sut.ExecuteAsync(new SetInstrumentRouteInput("05593", HotFolderDir: "/export/LB_702"));
+
+        fine.Ok.Should().BeTrue();
+        fine.Warnings.Should().BeEmpty();
+        wrong.Ok.Should().BeFalse();
+        wrong.Errors.Single().Should().Contain("no es una carpeta de Windows").And.Contain("letra de la unidad");
+    }
+
+    [Fact]
+    public async Task WithoutAFolderInTheRequest_NothingIsChecked()
+    {
+        var store = StoreWithRoute();
+        var probe = Disk(FolderOnDisk.Missing);
+        var sut = new SetInstrumentRouteUseCase(store, _instruments, host: Docker, probe: probe);
+
+        // se cambia solo el formato, y despues se borra la carpeta
+        var onlyFormat = await sut.ExecuteAsync(new SetInstrumentRouteInput("SN1", HotFolderFormat: "csv_all"));
+        var cleared = await sut.ExecuteAsync(new SetInstrumentRouteInput("SN1", HotFolderDir: ""));
+
+        onlyFormat.Ok.Should().BeTrue();
+        onlyFormat.Warnings.Should().BeEmpty();
+        cleared.Ok.Should().BeTrue();
+        cleared.Warnings.Should().BeEmpty();
+        probe.DidNotReceiveWithAnyArgs().Look(default!);
+    }
+
     [Fact]
     public async Task SavingARoute_AsksToBringDownTheSamplesThatWereWaitingForThatInstrument()
     {

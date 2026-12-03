@@ -77,7 +77,10 @@ RUN mkdir -p /data /export && chown -R app:app /data /export
 # PAC_COLLECTOR_HTTP_URL: adentro del contenedor hay que escuchar en 0.0.0.0;
 #   quien decide desde donde se entra es el "ports" de docker-compose.yml.
 # TZ: la hora local, para que "muestras de hoy" y los registros no queden en UTC.
+# PAC_COLLECTOR_EXPORT_DIR: la carpeta que se comparte con la PC (docker-compose.yml la
+# monta ahi). Las carpetas destino de los equipos tienen que quedar adentro de ella.
 ENV PAC_COLLECTOR_DATA_DIR=/data \
+    PAC_COLLECTOR_EXPORT_DIR=/export \
     PAC_COLLECTOR_HTTP_URL=http://0.0.0.0:5174 \
     TZ=America/Argentina/Buenos_Aires \
     DOTNET_gcServer=0 \

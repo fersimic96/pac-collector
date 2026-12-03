@@ -1,6 +1,6 @@
-import type { IInstrumentRepository, InstrumentRouteChange } from "@/application/ports/IInstrumentRepository";
+import type { IInstrumentRepository, InstrumentRouteChange, RouteSaveResult } from "@/application/ports/IInstrumentRepository";
 import type { InstrumentOutputDTO, SaveInstrumentInputDTO } from "@/domain/outputDTO/InstrumentOutputDTO";
-import { request, seg } from "@/infrastructure/api/httpClient";
+import { ApiError, request, seg } from "@/infrastructure/api/httpClient";
 
 export class InstrumentRepositoryImpl implements IInstrumentRepository {
   async listAll(): Promise<InstrumentOutputDTO[]> {
@@ -16,14 +16,22 @@ export class InstrumentRepositoryImpl implements IInstrumentRepository {
     return this._toOutputDTO(await request<InstrumentOutputDTO>("PUT", `/api/instruments/${seg(serial)}`, data));
   }
 
-  async setRoute(serial: string, change: InstrumentRouteChange): Promise<void> {
+  async setRoute(serial: string, change: InstrumentRouteChange): Promise<RouteSaveResult> {
     // el backend entiende: campo ausente = no tocar; texto vacío = borrar
     const clear = (v: string | null | undefined) => (v === undefined ? undefined : (v ?? ""));
-    await request<void>("PATCH", `/api/instruments/${seg(serial)}/route`, {
-      hotFolderFormat: clear(change.hotFolderFormat),
-      hotFolderDir: clear(change.hotFolderDir),
-      alias: clear(change.alias),
-    });
+    try {
+      // sin avisos contesta sin cuerpo (204); con avisos, { warnings: [...] }
+      const body = await request<{ warnings?: string[] } | undefined>("PATCH", `/api/instruments/${seg(serial)}/route`, {
+        hotFolderFormat: clear(change.hotFolderFormat),
+        hotFolderDir: clear(change.hotFolderDir),
+        alias: clear(change.alias),
+      });
+      return { saved: true, warnings: body?.warnings ?? [] };
+    } catch (e) {
+      // 400 = el backend revisó lo que se mandó y no lo aceptó: es una respuesta, con sus motivos
+      if (e instanceof ApiError && e.status === 400 && e.errors.length > 0) return { saved: false, reasons: e.errors };
+      throw e;
+    }
   }
 
   // único punto de conversión de la respuesta del backend

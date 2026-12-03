@@ -11,6 +11,7 @@ export function EquipmentRoutePanel({
   instruments,
   routes,
   deliveries = {},
+  notices = {},
   onChange,
   onPickFolder,
 }: {
@@ -18,6 +19,9 @@ export function EquipmentRoutePanel({
   routes: Record<string, InstrumentRouteDTO>;
   // cómo terminó la última bajada de cada equipo, por número de serie
   deliveries?: Record<string, FolderDeliveryNotice>;
+  // lo que contestó el backend la última vez que se guardó la salida de cada equipo:
+  // por qué no la guardó, o qué conviene revisar de la carpeta
+  notices?: Record<string, NoticeLine[]>;
   onChange: (serial: string, patch: Partial<InstrumentRouteDTO>) => void;
   onPickFolder: (serial: string, label: string) => void;
 }) {
@@ -152,6 +156,9 @@ export function EquipmentRoutePanel({
             </span>
           </div>
 
+          {(notices[inst.serial] ?? []).map((line) => (
+            <Notice key={line.text} line={line} />
+          ))}
           {waiting && <Notice line={waiting} />}
           {delivered && <Notice line={delivered} />}
         </div>
@@ -160,15 +167,22 @@ export function EquipmentRoutePanel({
   );
 }
 
-// una línea de aviso debajo de la carpeta: verde si salió bien, ámbar si hay algo pendiente
+// una línea de aviso debajo de la carpeta: verde si salió bien, ámbar si hay algo para
+// revisar, roja si no se guardó
+const NOTICE_COLOR: Record<NoticeLine["tone"], string> = {
+  ok: "var(--green)",
+  warn: "var(--amber)",
+  error: "var(--red)",
+};
+
 function Notice({ line }: { line: NoticeLine }) {
   return (
     <div
-      role="status"
+      role={line.tone === "error" ? "alert" : "status"}
       style={{
         marginLeft: 122,
         fontSize: 11,
-        color: line.tone === "ok" ? "var(--green)" : "var(--amber)",
+        color: NOTICE_COLOR[line.tone],
       }}
     >
       {line.text}

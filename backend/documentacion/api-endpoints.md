@@ -58,9 +58,37 @@ consulta, `pollPort`, `pollIntervalMs` y `pollReadResults`.
 El alias de un equipo es uno solo y vive en el catálogo. Si se manda `alias` en
 `route` para un equipo que está en el catálogo, se guarda ahí.
 
-`route` contesta `204` enseguida, sin esperar la bajada. Cuando la bajada
-termina llega el aviso `folder_delivery_finished`. Explicado en
+`route` contesta enseguida, sin esperar la bajada. Cuando la bajada termina
+llega el aviso `folder_delivery_finished`. Explicado en
 [muestras-esperando-carpeta.md](./muestras-esperando-carpeta.md).
+
+Al guardar una carpeta, `route` revisa cómo está escrita:
+
+| Qué pasa | Qué contesta |
+|---|---|
+| La carpeta está bien y existe | `204`, sin cuerpo |
+| Se guardó, pero hay algo para revisar | `200` con `{ "warnings": ["..."] }` |
+| No puede funcionar: no se guarda | `400` con `{ "errors": ["..."] }` |
+
+No se guarda una carpeta escrita para otro sistema (una de Windows, como
+`C:\lims\entrada`, cuando el programa corre en Docker o en Linux; una que empieza
+con `/` cuando corre en Windows) ni una que no es una ruta completa (`LB_706`).
+En Docker tampoco se guarda una carpeta que queda afuera de la compartida con la
+PC (`/data/salida`, `/LB_706`): al guardarla bajan ahí las muestras que
+esperaban, y quedarían adentro del contenedor, donde nadie las ve. El motivo
+dice cómo hay que escribirla: en Docker, empezando con `/export/`.
+
+La carpeta compartida es `/export`. Se puede cambiar con la variable
+`PAC_COLLECTOR_EXPORT_DIR`.
+
+Son avisos, y la carpeta se guarda igual:
+
+- **No existía.** Puede ser un error de tipeo. Ejemplo: `/export/LB_70` en lugar
+  de `/export/LB_706`.
+- **Con ese nombre hay un archivo**, no una carpeta.
+
+Para saber si existe, el programa solo mira: no crea la carpeta ni escribe
+archivos de prueba.
 
 ## Configuración
 

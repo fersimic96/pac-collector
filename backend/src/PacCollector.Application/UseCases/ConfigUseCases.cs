@@ -115,17 +115,32 @@ public sealed class UpdateConfigUseCase
 // Despues de guardar pide que bajen a esa carpeta las muestras del equipo que la
 // estaban esperando: las que llegaron cuando todavia no tenia una. Eso corre por
 // detras; este caso de uso contesta enseguida.
+//
+// Antes de guardar la carpeta revisa como esta escrita:
+//   - NO la guarda, y dice por que, si no puede funcionar: esta escrita para otro
+//     sistema (una carpeta de Windows cuando el programa corre en Docker), no es una
+//     ruta completa, o en Docker queda afuera de la carpeta compartida con la PC. Esto
+//     ultimo no es solo prolijidad: al guardar la carpeta bajan ahi las muestras que
+//     esperaban, y quedarian adentro del contenedor, donde nadie las ve.
+//   - si se puede usar pero hay algo para mirar (no existia, o su nombre es el de un
+//     archivo), la guarda y devuelve un aviso.
 public sealed class SetInstrumentRouteUseCase
 {
     private readonly IConfigStore _config;
     private readonly IInstrumentRepository _instruments;
     private readonly FolderDeliveryQueue? _deliveries;
+    private readonly IHostInfo? _host;
+    private readonly IFolderProbe? _probe;
 
-    public SetInstrumentRouteUseCase(IConfigStore config, IInstrumentRepository instruments, FolderDeliveryQueue? deliveries = null)
+    public SetInstrumentRouteUseCase(
+        IConfigStore config, IInstrumentRepository instruments, FolderDeliveryQueue? deliveries = null,
+        IHostInfo? host = null, IFolderProbe? probe = null)
     {
         _config = config;
         _instruments = instruments;
         _deliveries = deliveries;
+        _host = host;
+        _probe = probe;
     }
 
     public async Task<OperationResult> ExecuteAsync(SetInstrumentRouteInput input, CancellationToken ct = default)
@@ -144,6 +159,16 @@ public sealed class SetInstrumentRouteUseCase
 
         if (!string.IsNullOrWhiteSpace(input.HotFolderDir) && FolderSafety.IsUnsafe(input.HotFolderDir))
             return OperationResult.Invalid($"la carpeta de exportación apunta a una ruta de sistema peligrosa: {input.HotFolderDir}");
+
+        // como esta escrita la carpeta. Se mira antes de guardar: la bajada de las que
+        // esperaban puede crearla, y despues ya no se sabria si existia.
+        var warnings = new List<string>();
+        if (!string.IsNullOrWhiteSpace(input.HotFolderDir))
+        {
+            var dir = input.HotFolderDir.Trim();
+            if (FolderProblem(dir) is { } problem) return OperationResult.Invalid(problem);
+            warnings.AddRange(FolderWarnings(dir));
+        }
 
         // el alias de un equipo vive en el catalogo. Si el equipo ya esta ahi, el
         // alias se guarda ahi y no en la ruta, para que haya uno solo.
@@ -170,7 +195,58 @@ public sealed class SetInstrumentRouteUseCase
         // tiene (se cargo solo el formato, o el alias), la bajada no encuentra a donde
         // escribir y no hace nada.
         _deliveries?.Request(serial);
-        return OperationResult.Success();
+        return OperationResult.Success(warnings);
+    }
+
+    // La carpeta esta escrita para otro sistema, o no es una ruta completa: asi no puede
+    // funcionar nunca. Devuelve el motivo, con como hay que escribirla; null si esta bien.
+    // Sin datos de la maquina (en los tests) no se revisa.
+    private string? FolderProblem(string dir)
+    {
+        if (_host is null) return null;
+        var onWindows = string.Equals(_host.OsPlatform(), "windows", StringComparison.OrdinalIgnoreCase);
+        // la carpeta que el contenedor comparte con la PC; vacia si no se corre en Docker
+        var shared = _host.SharedFolder() ?? string.Empty;
+        var inDocker = shared.Length > 0;
+        var howToWrite = inDocker
+            ? $"Escribila empezando con {shared}/ (por ejemplo {shared}/LB_706): es la carpeta que Docker comparte con la PC."
+            : onWindows
+                ? @"Escribí la ruta completa, con la letra de la unidad (por ejemplo D:\lims\entrada)."
+                : "Escribí la ruta completa, empezando con /.";
+        return FolderPathRule.Check(dir, onWindows) switch
+        {
+            FolderPathProblem.WindowsPathOnUnix => inDocker
+                ? $"\"{dir}\" es una carpeta de Windows, y el programa corre dentro de Docker, donde esa carpeta no existe. {howToWrite}"
+                : $"\"{dir}\" es una carpeta de Windows, y el programa corre en Linux. {howToWrite}",
+            FolderPathProblem.UnixPathOnWindows => $"\"{dir}\" no es una carpeta de Windows. {howToWrite}",
+            FolderPathProblem.NotAFullPath => $"\"{dir}\" no es una ruta completa. {howToWrite}",
+            // bien escrita, pero en Docker tiene que estar en la carpeta compartida con la PC
+            _ when inDocker && !IsSameOrUnder(dir, shared)
+                => $"\"{dir}\" queda adentro del contenedor de Docker: desde la PC no se va a ver, "
+                   + $"y se pierde si el contenedor se vuelve a crear. {howToWrite}",
+            _ => null,
+        };
+    }
+
+    // La carpeta se puede usar, pero hay algo que conviene mirar. Se guarda igual.
+    private IEnumerable<string> FolderWarnings(string dir)
+    {
+        switch (_probe?.Look(dir))
+        {
+            case FolderOnDisk.Missing:
+                yield return $"La carpeta \"{dir}\" no existía. Si tenía que ser una carpeta que ya existe "
+                    + "(por ejemplo, la que lee el LIMS), revisá cómo está escrita.";
+                break;
+            case FolderOnDisk.IsAFile:
+                yield return $"\"{dir}\" es un archivo, no una carpeta: ahí no se va a poder escribir.";
+                break;
+        }
+    }
+
+    private static bool IsSameOrUnder(string dir, string folder)
+    {
+        var p = dir.TrimEnd('/');
+        return p.Equals(folder, StringComparison.Ordinal) || p.StartsWith(folder + "/", StringComparison.Ordinal);
     }
 
     private static string? NullIfBlank(string value)

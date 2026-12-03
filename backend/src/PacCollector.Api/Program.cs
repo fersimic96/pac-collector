@@ -220,6 +220,7 @@ try
     // plugins del usuario: dónde se guardan y cómo se revisan antes de guardarlos
     builder.Services.AddSingleton<IPluginStorage>(new FilePluginStorage(limsPluginsOverrideDir, printPluginsOverrideDir));
     builder.Services.AddSingleton<IPluginSpecValidator, PluginSpecValidator>();
+    builder.Services.AddSingleton<IFolderProbe, FolderProbe>();     // mira si una carpeta existe, sin tocarla
     builder.Services.AddSingleton<IHostInfo, HostInfo>();           // datos de la máquina (plataforma, placas de red)
     builder.Services.AddSingleton<IActivityLog>(activityLog);      // las últimas líneas del registro, para la pantalla Logs
     builder.Services.AddSingleton(TimeProvider.System);            // [.NET] el reloj, para poder reemplazarlo en los tests

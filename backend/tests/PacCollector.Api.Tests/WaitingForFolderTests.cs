@@ -37,7 +37,8 @@ public class WaitingForFolderTests : IClassFixture<ApiFixture>
     private async Task SetRoute(string serial, object route)
     {
         var resp = await Client.PatchAsJsonAsync($"/api/instruments/{serial}/route", route);
-        resp.StatusCode.Should().Be(HttpStatusCode.NoContent, "guardar la carpeta contesta enseguida, sin esperar la bajada");
+        // contesta enseguida, sin esperar la bajada: 204, o 200 si trae un aviso sobre la carpeta
+        resp.IsSuccessStatusCode.Should().BeTrue();
         await Idle();
     }
 

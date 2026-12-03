@@ -15,6 +15,10 @@ public class ConfigAndRouteEndpointTests : IClassFixture<ApiFixture>
 
     private HttpClient Client => _fixture.CreateClient();
 
+    // una carpeta escrita para el sistema donde corren los tests (en Linux empieza con "/",
+    // en Windows con la letra de la unidad). No hace falta que exista.
+    private string AFolder(string name) => Path.Combine(_fixture.DataDir, "salidas", name);
+
     private async Task<JsonElement> RouteOf(string serial)
     {
         var cfg = await Client.GetFromJsonAsync<JsonElement>("/api/config");
@@ -25,8 +29,8 @@ public class ConfigAndRouteEndpointTests : IClassFixture<ApiFixture>
     public async Task PatchRoute_WithOnlyAlias_KeepsFormatAndDir()
     {
         var first = await Client.PatchAsJsonAsync("/api/instruments/SN-A/route",
-            new { hotFolderFormat = "csv_all", hotFolderDir = "D:\\lims\\entrada", alias = "uno" });
-        first.StatusCode.Should().Be(HttpStatusCode.NoContent);
+            new { hotFolderFormat = "csv_all", hotFolderDir = AFolder("entrada"), alias = "uno" });
+        first.IsSuccessStatusCode.Should().BeTrue();
 
         var second = await Client.PatchAsJsonAsync("/api/instruments/SN-A/route", new { alias = "dos" });
         second.StatusCode.Should().Be(HttpStatusCode.NoContent);
@@ -34,19 +38,19 @@ public class ConfigAndRouteEndpointTests : IClassFixture<ApiFixture>
         var route = await RouteOf("SN-A");
         route.GetProperty("alias").GetString().Should().Be("dos");
         route.GetProperty("hotFolderFormat").GetString().Should().Be("csv_all");
-        route.GetProperty("hotFolderDir").GetString().Should().Be("D:\\lims\\entrada");
+        route.GetProperty("hotFolderDir").GetString().Should().Be(AFolder("entrada"));
     }
 
     [Fact]
     public async Task PatchRoute_AcceptsShortNamesFormatAndDir()
     {
         var resp = await Client.PatchAsJsonAsync("/api/instruments/SN-B/route",
-            new { format = "csv", dir = "D:\\salida" });
-        resp.StatusCode.Should().Be(HttpStatusCode.NoContent);
+            new { format = "csv", dir = AFolder("salida") });
+        resp.IsSuccessStatusCode.Should().BeTrue();
 
         var route = await RouteOf("SN-B");
         route.GetProperty("hotFolderFormat").GetString().Should().Be("csv");
-        route.GetProperty("hotFolderDir").GetString().Should().Be("D:\\salida");
+        route.GetProperty("hotFolderDir").GetString().Should().Be(AFolder("salida"));
     }
 
     [Fact]
@@ -58,6 +62,49 @@ public class ConfigAndRouteEndpointTests : IClassFixture<ApiFixture>
         resp.StatusCode.Should().Be(HttpStatusCode.BadRequest);
         var cfg = await Client.GetFromJsonAsync<JsonElement>("/api/config");
         cfg.GetProperty("instrumentRoutes").TryGetProperty("SN-C", out _).Should().BeFalse();
+    }
+
+    // ── como esta escrita la carpeta ─────────────────────────────────────────
+
+    [Theory]
+    [InlineData("LB_706")]
+    [InlineData("export/LB_706")]
+    public async Task PatchRoute_WithAFolderThatIsNotAFullPath_Returns400WithTheReason_AndSavesNothing(string folder)
+    {
+        var resp = await Client.PatchAsJsonAsync("/api/instruments/SN-D/route",
+            new { hotFolderFormat = "csv_all", hotFolderDir = folder });
+
+        resp.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        var errors = (await resp.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("errors");
+        errors[0].GetString().Should().Contain(folder).And.Contain("no es una ruta completa");
+        var cfg = await Client.GetFromJsonAsync<JsonElement>("/api/config");
+        cfg.GetProperty("instrumentRoutes").TryGetProperty("SN-D", out _).Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task PatchRoute_WithAFolderThatDoesNotExist_SavesIt_AndWarns()
+    {
+        var folder = AFolder("LB_70-con-error-de-tipeo");
+
+        var resp = await Client.PatchAsJsonAsync("/api/instruments/SN-E/route",
+            new { hotFolderFormat = "csv_all", hotFolderDir = folder });
+
+        resp.StatusCode.Should().Be(HttpStatusCode.OK);
+        var warnings = (await resp.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("warnings")
+            .EnumerateArray().Select(w => w.GetString()!).ToList();
+        warnings.Should().Contain(w => w.Contains(folder) && w.Contains("no existía"));
+        (await RouteOf("SN-E")).GetProperty("hotFolderDir").GetString().Should().Be(folder, "un aviso no impide guardar");
+    }
+
+    [Fact]
+    public async Task PatchRoute_WithAFolderThatExists_SavesItWithoutWarnings()
+    {
+        var folder = Directory.CreateDirectory(AFolder("ya-existe")).FullName;
+
+        var resp = await Client.PatchAsJsonAsync("/api/instruments/SN-F/route",
+            new { hotFolderFormat = "csv_all", hotFolderDir = folder });
+
+        resp.StatusCode.Should().Be(HttpStatusCode.NoContent, "sin avisos la respuesta va sin cuerpo");
     }
 
     [Fact]
