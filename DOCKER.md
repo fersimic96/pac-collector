@@ -15,6 +15,22 @@ docker compose down               detener (los datos quedan guardados)
 
 La pantalla queda en <http://127.0.0.1:5174>, solo desde esta PC.
 
+## Carpetas de esta PC
+
+| Carpeta | Qué queda ahí | Cómo se cambia |
+|---|---|---|
+| `export` | Los archivos que bajan a la carpeta de cada equipo. En la pantalla se escriben como `/export/...` | Variable `PAC_EXPORT_DIR` |
+| `logs` | Los registros del programa: un archivo por día, `pac-collector-AAAAMMDD.log` | Variable `PAC_LOGS_DIR` |
+
+Las dos están al lado de `docker-compose.yml` y se crean solas al arrancar.
+
+El programa conserva los últimos 30 archivos de registro y borra los más viejos.
+La carpeta `logs` no es una copia: es la misma carpeta que usa el programa, así
+que lo que el programa borra también desaparece de ahí.
+
+La base de datos, la configuración y los equipos no están en una carpeta de la
+PC: quedan en el volumen `pac-data` de Docker.
+
 Para correr los tests dentro de Docker:
 
 ```
