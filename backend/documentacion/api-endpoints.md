@@ -43,10 +43,10 @@ Estados: `received`, `processed`, `unknown`, `parse_failed`, `duplicate`,
 
 | Método | Dirección | Caso de uso | Qué hace |
 |---|---|---|---|
-| GET | `/api/instruments` | `ListInstrumentsUseCase` | Lista el catálogo. `online` lo calcula el backend |
+| GET | `/api/instruments` | `ListInstrumentsUseCase` | Lista el catálogo. `online` lo calcula el backend. `waitingForFolder` dice cuántas muestras del equipo esperan su carpeta destino |
 | PUT | `/api/instruments/{serial}` | `SaveInstrumentUseCase` | Alta manual (201) o cambio de datos de catálogo (200) |
 | PATCH | `/api/instruments/{serial}/alias` | `UpdateInstrumentAliasUseCase` | Cambia el alias |
-| PATCH | `/api/instruments/{serial}/route` | `SetInstrumentRouteUseCase` | Cambia la ruta de exportación |
+| PATCH | `/api/instruments/{serial}/route` | `SetInstrumentRouteUseCase` | Cambia la ruta de exportación. Si el equipo queda con carpeta, bajan ahí, por detrás, las muestras que la esperaban |
 
 En `PUT` y en `route`, un campo que no viene (o viene `null`) no se toca. En
 `route`, un texto vacío borra ese campo.
@@ -57,6 +57,10 @@ consulta, `pollPort`, `pollIntervalMs` y `pollReadResults`.
 
 El alias de un equipo es uno solo y vive en el catálogo. Si se manda `alias` en
 `route` para un equipo que está en el catálogo, se guarda ahí.
+
+`route` contesta `204` enseguida, sin esperar la bajada. Cuando la bajada
+termina llega el aviso `folder_delivery_finished`. Explicado en
+[muestras-esperando-carpeta.md](./muestras-esperando-carpeta.md).
 
 ## Configuración
 
