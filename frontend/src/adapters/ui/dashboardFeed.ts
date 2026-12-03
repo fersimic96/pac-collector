@@ -71,6 +71,19 @@ export function handleEvent(
       };
       refresh();
       break;
+    case "folder_delivery_finished":
+      entry = {
+        time,
+        color: e.data.failed > 0 ? "var(--amber)" : "var(--green)",
+        title:
+          e.data.written === 1
+            ? "1 muestra bajó a su carpeta"
+            : `${e.data.written} muestras bajaron a su carpeta`,
+        subtitle:
+          `SN ${e.data.serial}` +
+          (e.data.failed > 0 ? ` · se cortó: ${e.data.error ?? "sin detalle"} · esperan ${e.data.remaining}` : ""),
+      };
+      break;
     case "plugin_parse_failed":
       entry = {
         time,

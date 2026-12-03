@@ -27,6 +27,8 @@ public static class AppEventContract
             new { serial = e.Serial, sampleIdentifier = e.SampleIdentifier }),
         DomainEvent.SampleUpdated e => new("sample_updated",
             new { uuid = e.Uuid, serial = e.Serial, sampleIdentifier = e.SampleIdentifier }),
+        DomainEvent.FolderDeliveryFinished e => new("folder_delivery_finished",
+            new { serial = e.Serial, written = e.Written, failed = e.Failed, remaining = e.Remaining, error = e.Error }),
         DomainEvent.PluginParseFailed e => new("plugin_parse_failed",
             new { analyzerType = e.AnalyzerType, reason = e.Reason }),
         DomainEvent.UnknownPayloadReceived e => new("unknown_payload_received",

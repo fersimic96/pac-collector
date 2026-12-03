@@ -56,6 +56,16 @@ public abstract record DomainEvent
         string Serial,
         string SampleIdentifier) : DomainEvent;
 
+    // terminó de bajar a la carpeta destino de un equipo las muestras que la estaban
+    // esperando. Written = cuántas quedaron escritas; Failed = 1 si cortó por una falla
+    // (Error dice el motivo); Remaining = cuántas siguen esperando.
+    public sealed record FolderDeliveryFinished(
+        string Serial,
+        int Written,
+        int Failed,
+        int Remaining,
+        string? Error) : DomainEvent;
+
     // el plugin no pudo parsear el mensaje del equipo.
     public sealed record PluginParseFailed(
         string AnalyzerType,

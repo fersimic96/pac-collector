@@ -101,6 +101,13 @@ public static class ActivityLogging
             case DomainEvent.SampleUpdated e:
                 log.Warning("Muestra {SampleId} del equipo {Serial}: el equipo la volvió a mandar con datos distintos. Se actualizó lo guardado y no se volvió a exportar", e.SampleIdentifier, e.Serial);
                 break;
+            case DomainEvent.FolderDeliveryFinished e when e.Failed > 0:
+                log.Warning("Carpeta destino del equipo {Serial}: se bajaron {Written} muestras que esperaban y se cortó por una falla: {Error}. Siguen esperando {Remaining}",
+                    e.Serial, e.Written, e.Error ?? "sin detalle", e.Remaining);
+                break;
+            case DomainEvent.FolderDeliveryFinished e:
+                good.Information("Carpeta destino del equipo {Serial}: se bajaron {Written} muestras que esperaban", e.Serial, e.Written);
+                break;
             case DomainEvent.UnknownPayloadReceived e:
                 log.Warning("Mensaje no reconocido ({AnalyzerType}, {Bytes} bytes) desde {SourceIp}: {Reason}. Quedó guardado como mensaje original",
                     e.AnalyzerType ?? "sin tipo de equipo", e.Bytes, e.SourceIp ?? "?", e.Reason);
