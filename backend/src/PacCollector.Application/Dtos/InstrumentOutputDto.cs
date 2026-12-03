@@ -26,7 +26,10 @@ public sealed record InstrumentOutputDto(
     bool Online,
     // true si la direccion guardada no es la del equipo sino la interna compartida de
     // Docker Desktop. En ese caso LastIp viaja vacia: no hay direccion que mostrar.
-    bool AddressUnavailable = false)
+    bool AddressUnavailable = false,
+    // cuantas muestras de este equipo todavia tienen que bajar a su carpeta destino:
+    // llegaron cuando no tenia una, o fallaron. Bajan solas al configurarla.
+    int WaitingForFolder = 0)
 {
     // onlineThreshold: el equipo figura en linea si se lo vio hace menos de ese tiempo
     // (sale de la configuracion: general.onlineThresholdSeconds)

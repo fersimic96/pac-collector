@@ -366,5 +366,75 @@ public class PipelineStepsTests
             await _samples.DidNotReceiveWithAnyArgs().MarkExportedAsync(default!, default);
             _events.Received(1).Publish(Arg.Is<DomainEvent.PersistenceFailed>(e => e.Stage == "write_artifacts"));
         }
+
+        // ── la carpeta destino del equipo: va aparte, con su propio estado ───────
+
+        [Theory]
+        [InlineData(FolderWriteResult.Written, SampleFolderState.Written)]
+        [InlineData(FolderWriteResult.NoFolder, SampleFolderState.Waiting)]
+        [InlineData(FolderWriteResult.NotApplicable, SampleFolderState.None)]
+        public async Task TheFolderFile_LeavesItsResultOnTheSample(FolderWriteResult written, SampleFolderState expected)
+        {
+            var sample = NewSample();
+            _files.WriteToFolderAsync(sample, Arg.Any<CancellationToken>()).Returns(written);
+
+            (await new SampleExporter(_files, _samples, _events).ExportAsync(sample)).Should().BeTrue();
+
+            await _files.Received(1).WriteSampleArtifactsAsync(sample, Arg.Any<CancellationToken>());
+            await _samples.Received(1).MarkFolderStateAsync(sample.Uuid, expected, null, Arg.Any<CancellationToken>());
+            await _samples.Received(1).MarkExportedAsync(sample.Uuid, Arg.Any<CancellationToken>());
+        }
+
+        [Fact]
+        public async Task WhenTheFolderFails_ItDoesNotThrow_TheOwnFilesStayExported_AndTheSampleIsMarkedFailed()
+        {
+            var sample = NewSample();
+            _files.WriteToFolderAsync(default!, default).ThrowsAsyncForAnyArgs(new IOException("carpeta de red caída"));
+
+            (await new SampleExporter(_files, _samples, _events).ExportAsync(sample)).Should().BeTrue(
+                "los archivos propios del programa quedaron escritos");
+
+            await _samples.Received(1).MarkExportedAsync(sample.Uuid, Arg.Any<CancellationToken>());
+            await _samples.Received(1).MarkFolderStateAsync(sample.Uuid, SampleFolderState.Failed, "carpeta de red caída", Arg.Any<CancellationToken>());
+            _events.Received(1).Publish(Arg.Is<DomainEvent.PersistenceFailed>(e =>
+                e.Stage == "write_folder" && e.Serial == "2125" && e.Reason == "carpeta de red caída"));
+        }
+
+        [Fact]
+        public async Task WhenTheOwnFilesFail_TheFolderFileIsWrittenAnyway()
+        {
+            var sample = NewSample();
+            _files.WriteSampleArtifactsAsync(default!, default).ThrowsAsyncForAnyArgs(new IOException("disco lleno"));
+            _files.WriteToFolderAsync(sample, Arg.Any<CancellationToken>()).Returns(FolderWriteResult.Written);
+
+            (await new SampleExporter(_files, _samples, _events).ExportAsync(sample)).Should().BeFalse();
+
+            await _samples.Received(1).MarkExportFailedAsync(sample.Uuid, "disco lleno", Arg.Any<CancellationToken>());
+            await _samples.Received(1).MarkFolderStateAsync(sample.Uuid, SampleFolderState.Written, null, Arg.Any<CancellationToken>());
+        }
+
+        [Fact]
+        public async Task DeliveringToTheFolder_DoesNotWriteTheOwnFilesAgain()
+        {
+            var sample = NewSample();
+            _files.WriteToFolderAsync(sample, Arg.Any<CancellationToken>()).Returns(FolderWriteResult.Written);
+
+            var delivery = await new SampleExporter(_files, _samples, _events).DeliverToFolderAsync(sample);
+
+            delivery.Should().Be(new FolderDelivery(SampleFolderState.Written));
+            await _files.DidNotReceiveWithAnyArgs().WriteSampleArtifactsAsync(default!, default);
+            await _samples.DidNotReceiveWithAnyArgs().MarkExportedAsync(default!, default);
+        }
+
+        [Fact]
+        public async Task RetryingTheOwnFiles_DoesNotSendTheFolderFileAgain()
+        {
+            var sample = NewSample();
+
+            (await new SampleExporter(_files, _samples, _events).WriteOwnFilesAsync(sample)).Should().BeTrue();
+
+            await _files.DidNotReceiveWithAnyArgs().WriteToFolderAsync(default!, default);
+            await _samples.DidNotReceiveWithAnyArgs().MarkFolderStateAsync(default!, default, default, default);
+        }
     }
 }

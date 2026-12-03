@@ -27,7 +27,7 @@ Antes todo estaba en una sola clase de 569 líneas.
 | 4 | Anotar el equipo en el catálogo. Si está deshabilitado, cortar | `InstrumentCatalogStep` |
 | 5 | Ver si la muestra ya estaba guardada | `DuplicateCheck` |
 | 6 | Guardar la muestra. Recién acá se le confirma al equipo | `ISampleRepository` |
-| 7 | Escribir los archivos de exportación | `SampleExporter` |
+| 7 | Escribir los archivos propios del programa y el de la carpeta destino del equipo. Si el equipo todavía no tiene carpeta, la muestra queda esperándola | `SampleExporter` |
 | 8 | Avisar a la pantalla | `IEventBus` |
 
 ### Qué se le responde al equipo
@@ -80,7 +80,9 @@ public SampleProcessingService(
 | `ProcessRawMessageAsync(raw, sourceIp)` | Un mensaje que el equipo mandó por red |
 | `ProcessPrintMessageAsync(raw, sourceIp)` | Un informe que el equipo mandó a imprimir |
 | `ProcessPollResultAsync(raw, analyzerType, sourceIp)` | Un resultado pedido a un equipo. El tipo no viene en el mensaje: lo sabe el conector |
-| `ExportAsync(sample)` | Reintentar la exportación de una muestra guardada |
+| `ExportAsync(sample)` | Escribir los archivos de una muestra guardada: los propios y el de la carpeta destino |
+| `ExportOwnFilesAsync(sample)` | Reintentar solo los archivos propios de una muestra guardada |
+| `DeliverToFolderAsync(sample)` | Bajar a la carpeta destino una muestra que la esperaba |
 | `ReinterpretAsync(message)` | Volver a interpretar una muestra guardada |
 
 Las tres primeras llaman al mismo `ProcessAsync`, que recorre los ocho pasos.
@@ -150,10 +152,21 @@ completa por una versión sin curva. La comparación está en `SampleComparison`
 
 ### SampleExporter — paso 7
 
-Escribe los archivos de una muestra ya guardada y anota cómo terminó
-(`exported` o `failed`). No lanza excepciones. Tiene además `TryAsync`, que
-usan los pasos posteriores al guardado: si uno falla se avisa, pero el camino
-sigue.
+Escribe los archivos de una muestra ya guardada y anota cómo terminó. Son dos
+cosas separadas, cada una con su estado en la base:
+
+| Qué | Método | Estado |
+|---|---|---|
+| Los archivos propios del programa (su carpeta de datos) | `WriteOwnFilesAsync` | `export_state`: `exported` o `failed` |
+| El archivo de la carpeta destino del equipo (la que lee el LIMS) | `DeliverToFolderAsync` | `folder_state`: `written`, `waiting`, `failed` o vacío |
+
+`ExportAsync` hace las dos, una detrás de la otra. Una no frena a la otra: si
+falla la carpeta, los archivos propios quedan completos. Si el equipo todavía
+no tiene carpeta, la muestra queda en `waiting` y baja cuando se la configure.
+Está explicado en [muestras-esperando-carpeta.md](./muestras-esperando-carpeta.md).
+
+Ninguno lanza excepciones. Tiene además `TryAsync`, que usan los pasos
+posteriores al guardado: si uno falla se avisa, pero el camino sigue.
 
 ### SampleReinterpreter — volver a interpretar
 

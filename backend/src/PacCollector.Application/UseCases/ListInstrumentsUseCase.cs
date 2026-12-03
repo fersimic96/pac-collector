@@ -12,13 +12,15 @@ public sealed class ListInstrumentsUseCase
     private readonly IConfigStore _config;
     private readonly IListenerControl? _listeners;
     private readonly IHostInfo? _host;
+    private readonly ISampleRepository? _samples;
 
     public ListInstrumentsUseCase(
         IInstrumentRepository instruments, TimeProvider time, IConfigStore config,
-        IListenerControl? listeners = null, IHostInfo? host = null)
+        IListenerControl? listeners = null, IHostInfo? host = null, ISampleRepository? samples = null)
     {
         _listeners = listeners;
         _host = host;
+        _samples = samples;
         _instruments = instruments;
         _time = time;
         _config = config;
@@ -33,10 +35,17 @@ public sealed class ListInstrumentsUseCase
         var polls = (_listeners?.PollDevices ?? Array.Empty<PollDeviceStatus>())
             .GroupBy(p => p.Serial, StringComparer.OrdinalIgnoreCase)
             .ToDictionary(g => g.Key, g => g.First(), StringComparer.OrdinalIgnoreCase);
+        // cuantas muestras de cada equipo esperan todavia su carpeta destino
+        var waiting = _samples is null
+            ? new Dictionary<string, int>()
+            : await _samples.CountAwaitingFolderAsync(ct);
         return entities.Select(i => InstrumentOutputDto.FromEntity(
             i, now, threshold,
             polls.GetValueOrDefault(i.Serial.AsString),
-            AddressUnavailable(i))).ToList();
+            AddressUnavailable(i)) with
+        {
+            WaitingForFolder = waiting.GetValueOrDefault(i.Serial.AsString),
+        }).ToList();
     }
 
     // true si no hay una direccion del equipo para mostrar porque llega por la direccion

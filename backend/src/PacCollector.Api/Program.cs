@@ -239,6 +239,9 @@ try
     builder.Services.AddSingleton<ListSamplesUseCase>();          // lista muestras
     builder.Services.AddSingleton<UpdateInstrumentAliasUseCase>();// renombra un equipo
     builder.Services.AddSingleton<SaveInstrumentUseCase>();       // alta manual y datos de catálogo de un equipo
+    builder.Services.AddSingleton<DeliverWaitingSamplesUseCase>(); // baja a la carpeta de un equipo las muestras que la esperaban
+    builder.Services.AddSingleton(sp => new FolderDeliveryQueue(   // ...y la cola que lo corre por detrás, un equipo a la vez
+        sp.GetRequiredService<ISampleRepository>(), sp.GetRequiredService<DeliverWaitingSamplesUseCase>()));
     builder.Services.AddSingleton<RetryExportsUseCase>();         // reintenta las exportaciones pendientes
     builder.Services.AddSingleton<ReinterpretSamplesUseCase>();   // vuelve a interpretar las muestras guardadas
     builder.Services.AddSingleton<ListRawMessagesUseCase>();      // últimos mensajes recibidos y qué pasó con cada uno
@@ -369,6 +372,8 @@ try
     if (retried.Tried > 0)
         Log.Information("Exportaciones pendientes: {Tried} intentadas, {Exported} hechas, {Failing} siguen fallando",
             retried.Tried, retried.Exported, retried.StillFailing);
+    // ese reintento también pide, por detrás, que bajen a la carpeta de su equipo las muestras que
+    // quedaron esperándola o que fallaron en la corrida anterior. Cuando termina queda en el registro.
 
     // al cerrar el programa: dejar de aceptar conexiones y ESPERAR a que terminen las que
     // estaban en curso, para no dejar una muestra guardada a medias
@@ -376,6 +381,8 @@ try
     {
         Log.Information("Deteniendo la recepción…");
         app.Services.GetRequiredService<IListenerControl>().StopAll();
+        // si se estaban bajando muestras a una carpeta, se espera un momento a que termine la que está en curso
+        app.Services.GetRequiredService<FolderDeliveryQueue>().WhenIdleAsync().Wait(TimeSpan.FromSeconds(5));
         Log.Information("Recepción detenida");
     });
 

@@ -2,17 +2,21 @@
 // El panel de adentro es EquipmentRoutePanel; guardar el cambio lo hace la pantalla.
 import type { AppConfigDTO, InstrumentRouteDTO } from "@/domain/outputDTO/AppConfigOutputDTO";
 import type { InstrumentOutputDTO } from "@/domain/outputDTO/InstrumentOutputDTO";
+import type { FolderDeliveryNotice } from "@/adapters/ui/waitingForFolder";
 import { Card } from "@/presentation/components/common/FormControls";
 import { EquipmentRoutePanel } from "@/presentation/components/config/EquipmentRoutePanel";
 
 export function HotFolderCard({
   instruments,
   config,
+  deliveries,
   onChange,
   onPickFolder,
 }: {
   instruments: InstrumentOutputDTO[];
   config: AppConfigDTO;
+  // cómo terminó la última bajada de cada equipo, por número de serie
+  deliveries?: Record<string, FolderDeliveryNotice>;
   onChange: (serial: string, patch: Partial<InstrumentRouteDTO>) => void;
   onPickFolder: (serial: string, label: string) => void;
 }) {
@@ -23,7 +27,8 @@ export function HotFolderCard({
         automáticamente. Por cada equipo elegí formato de salida y carpeta destino —
         cuando llegue una muestra, el archivo se escribe ahí para que una automatización
         (script, tarea programada, LIMS) lo consuma. El histórico completo en DB siempre
-        se guarda aparte, independientemente de esta configuración.
+        se guarda aparte, independientemente de esta configuración. Si un equipo mandó
+        muestras antes de tener carpeta, quedan esperando y bajan solas cuando la cargás.
       </p>
       {instruments.length === 0 ? (
         <div style={{ color: "var(--fg-dim)", fontSize: 12, padding: "12px 0" }}>
@@ -35,6 +40,7 @@ export function HotFolderCard({
         <EquipmentRoutePanel
           instruments={instruments}
           routes={config.instrumentRoutes ?? {}}
+          deliveries={deliveries}
             onChange={onChange}
             onPickFolder={onPickFolder}
         />

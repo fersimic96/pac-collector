@@ -24,6 +24,9 @@ export interface InstrumentOutputDTO {
   // true si no hay dirección que mostrar: en Docker Desktop todos los equipos llegan
   // desde la misma dirección interna, que no es la de ninguno. lastIp viene vacía.
   addressUnavailable: boolean;
+  // cuántas muestras de este equipo todavía tienen que bajar a su carpeta destino:
+  // llegaron cuando no tenía una, o fallaron. Bajan solas al configurarla.
+  waitingForFolder: number;
 }
 
 // datos de catálogo que se pueden cargar o cambiar. Lo que no se manda no se toca.

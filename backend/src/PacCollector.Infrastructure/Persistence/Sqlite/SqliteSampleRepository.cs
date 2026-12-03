@@ -22,9 +22,9 @@ public sealed class SqliteSampleRepository : ISampleRepository
         await using var cmd = conn.CreateCommand();
         cmd.CommandText = """
             INSERT INTO samples (uuid, serial, analyzer_type, sample_identifier, program, operator,
-                                 start_at, received_at, content_hash, export_state, payload)
+                                 start_at, received_at, content_hash, export_state, folder_state, payload)
             VALUES ($uuid, $serial, $type, $sid, $program, $operator,
-                    $start, $received, $hash, 'pending', $payload);
+                    $start, $received, $hash, 'pending', 'waiting', $payload);
             """;
         cmd.Parameters.AddWithValue("$uuid", sample.Uuid);
         cmd.Parameters.AddWithValue("$serial", sample.Serial.AsString);
@@ -193,6 +193,74 @@ public sealed class SqliteSampleRepository : ISampleRepository
         };
         return (state, reader.IsDBNull(1) ? null : reader.GetString(1));
     }
+
+    public async Task MarkFolderStateAsync(string uuid, SampleFolderState state, string? error = null, CancellationToken ct = default)
+    {
+        await using var conn = _db.Connect();
+        await using var cmd = conn.CreateCommand();
+        cmd.CommandText = "UPDATE samples SET folder_state = $state, folder_error = $error, folder_written_at = $at WHERE uuid = $uuid;";
+        cmd.Parameters.AddWithValue("$state", SqliteDatabase.DbValue(FolderText(state)));
+        cmd.Parameters.AddWithValue("$error", SqliteDatabase.DbValue(state == SampleFolderState.Failed ? error : null));
+        cmd.Parameters.AddWithValue("$at", SqliteDatabase.DbValue(
+            state == SampleFolderState.Written ? SqliteDatabase.ToMs(DateTimeOffset.UtcNow) : null));
+        cmd.Parameters.AddWithValue("$uuid", uuid);
+        await cmd.ExecuteNonQueryAsync(ct);
+    }
+
+    public async Task<IReadOnlyList<string>> ListAwaitingFolderAsync(string serial, CancellationToken ct = default)
+    {
+        await using var conn = _db.Connect();
+        await using var cmd = conn.CreateCommand();
+        cmd.CommandText = """
+            SELECT uuid FROM samples
+            WHERE serial = $serial AND folder_state IN ('waiting', 'failed')
+            ORDER BY received_at, uuid;
+            """;
+        cmd.Parameters.AddWithValue("$serial", serial);
+        var list = new List<string>();
+        await using var reader = await cmd.ExecuteReaderAsync(ct);
+        while (await reader.ReadAsync(ct)) list.Add(reader.GetString(0));
+        return list;
+    }
+
+    public async Task<IReadOnlyDictionary<string, int>> CountAwaitingFolderAsync(CancellationToken ct = default)
+    {
+        await using var conn = _db.Connect();
+        await using var cmd = conn.CreateCommand();
+        cmd.CommandText = "SELECT serial, COUNT(*) FROM samples WHERE folder_state IN ('waiting', 'failed') GROUP BY serial;";
+        var counts = new Dictionary<string, int>(StringComparer.Ordinal);
+        await using var reader = await cmd.ExecuteReaderAsync(ct);
+        while (await reader.ReadAsync(ct)) counts[reader.GetString(0)] = (int)reader.GetInt64(1);
+        return counts;
+    }
+
+    // estado de la carpeta destino de una muestra; null si no existe. Para diagnostico y tests.
+    public async Task<(SampleFolderState State, string? Error)?> GetFolderStateAsync(string uuid, CancellationToken ct = default)
+    {
+        await using var conn = _db.Connect();
+        await using var cmd = conn.CreateCommand();
+        cmd.CommandText = "SELECT folder_state, folder_error FROM samples WHERE uuid = $uuid;";
+        cmd.Parameters.AddWithValue("$uuid", uuid);
+        await using var reader = await cmd.ExecuteReaderAsync(ct);
+        if (!await reader.ReadAsync(ct)) return null;
+        var state = (reader.IsDBNull(0) ? null : reader.GetString(0)) switch
+        {
+            "waiting" => SampleFolderState.Waiting,
+            "written" => SampleFolderState.Written,
+            "failed" => SampleFolderState.Failed,
+            _ => SampleFolderState.None,
+        };
+        return (state, reader.IsDBNull(1) ? null : reader.GetString(1));
+    }
+
+    // como queda escrito el estado de la carpeta destino en su columna; null = sin estado
+    private static string? FolderText(SampleFolderState state) => state switch
+    {
+        SampleFolderState.Waiting => "waiting",
+        SampleFolderState.Written => "written",
+        SampleFolderState.Failed => "failed",
+        _ => null,
+    };
 
     private static string BuildWhere(SampleQueryFilters f, SqliteCommand cmd)
     {

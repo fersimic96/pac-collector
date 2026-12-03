@@ -136,6 +136,145 @@ public class SqliteStoresTests
         Release();
     }
 
+    // ── la carpeta destino de cada muestra ───────────────────────────────────
+
+    [Fact]
+    public async Task FolderState_ANewSampleWaits_UntilItIsWrittenOrFails()
+    {
+        using var td = new TempDir();
+        var repo = new SqliteSampleRepository(SqliteDatabase.Open(td.File("pac.db")));
+        await repo.SaveReceivedSampleAsync(NewSample("u-1", hash: "1"));
+
+        (await repo.GetFolderStateAsync("u-1"))!.Value.Should().Be((SampleFolderState.Waiting, (string?)null),
+            "recien guardada todavia no se intento bajar a su carpeta");
+
+        await repo.MarkFolderStateAsync("u-1", SampleFolderState.Failed, "carpeta caida");
+        (await repo.GetFolderStateAsync("u-1"))!.Value.Should().Be((SampleFolderState.Failed, "carpeta caida"));
+
+        await repo.MarkFolderStateAsync("u-1", SampleFolderState.Written);
+        (await repo.GetFolderStateAsync("u-1"))!.Value.Should().Be((SampleFolderState.Written, (string?)null),
+            "al quedar escrita se borra el motivo de la falla anterior");
+
+        await repo.MarkFolderStateAsync("u-1", SampleFolderState.None);
+        (await repo.GetFolderStateAsync("u-1"))!.Value.State.Should().Be(SampleFolderState.None);
+        (await repo.GetFolderStateAsync("no-existe")).Should().BeNull();
+        Release();
+    }
+
+    [Fact]
+    public async Task AwaitingFolder_AreListedPerInstrument_OldestFirst_WaitingAndFailed()
+    {
+        using var td = new TempDir();
+        var repo = new SqliteSampleRepository(SqliteDatabase.Open(td.File("pac.db")));
+        // se guardan desordenadas: el orden lo da cuando llegaron
+        await repo.SaveReceivedSampleAsync(NewSample("u-3", receivedAt: T0.AddMinutes(3), hash: "3"));
+        await repo.SaveReceivedSampleAsync(NewSample("u-1", receivedAt: T0.AddMinutes(1), hash: "1"));
+        await repo.SaveReceivedSampleAsync(NewSample("u-2", receivedAt: T0.AddMinutes(2), hash: "2"));
+        await repo.SaveReceivedSampleAsync(NewSample("u-4", receivedAt: T0.AddMinutes(4), hash: "4"));
+        await repo.SaveReceivedSampleAsync(NewSample("otro-1", serial: "3145", receivedAt: T0, hash: "5"));
+
+        await repo.MarkFolderStateAsync("u-2", SampleFolderState.Failed, "sin permiso");   // una fallida tambien espera
+        await repo.MarkFolderStateAsync("u-3", SampleFolderState.Written);                 // esta ya bajo
+        await repo.MarkFolderStateAsync("u-4", SampleFolderState.None);                    // esta no lleva archivo
+
+        (await repo.ListAwaitingFolderAsync("2125")).Should().Equal("u-1", "u-2");
+        (await repo.ListAwaitingFolderAsync("3145")).Should().Equal("otro-1");
+        (await repo.ListAwaitingFolderAsync("9999")).Should().BeEmpty();
+
+        var counts = await repo.CountAwaitingFolderAsync();
+        counts.Should().HaveCount(2);
+        counts["2125"].Should().Be(2);
+        counts["3145"].Should().Be(1);
+        Release();
+    }
+
+    [Fact]
+    public async Task FolderState_IsKept_WhenTheSampleIsReplaced()
+    {
+        using var td = new TempDir();
+        var repo = new SqliteSampleRepository(SqliteDatabase.Open(td.File("pac.db")));
+        var sample = NewSample("u-1", hash: "1");
+        await repo.SaveReceivedSampleAsync(sample);
+        await repo.MarkFolderStateAsync("u-1", SampleFolderState.Written);
+
+        // el equipo reenvia el ensayo con un dato distinto: se actualiza la muestra guardada
+        await repo.ReplaceAsync(sample with { Operator = "OTRO" });
+
+        (await repo.FindByUuidAsync("u-1"))!.Operator.Should().Be("OTRO");
+        (await repo.GetFolderStateAsync("u-1"))!.Value.State.Should().Be(SampleFolderState.Written,
+            "actualizar los datos no vuelve a mandar el archivo a la carpeta");
+        Release();
+    }
+
+    [Fact]
+    public async Task ADatabaseFromThePreviousVersion_IsUpgraded_WithoutLosingSamples()
+    {
+        using var td = new TempDir();
+        var path = td.File("pac.db");
+        var repo = new SqliteSampleRepository(SqliteDatabase.Open(path));
+        await repo.SaveReceivedSampleAsync(NewSample("ya-exportada", hash: "1"));
+        await repo.MarkExportedAsync("ya-exportada");
+        await repo.SaveReceivedSampleAsync(NewSample("fallida", receivedAt: T0.AddMinutes(1), hash: "2"));
+        await repo.MarkExportFailedAsync("fallida", "carpeta caida");
+        await repo.SaveReceivedSampleAsync(NewSample("pendiente", receivedAt: T0.AddMinutes(2), hash: "3"));
+        Release();
+
+        // se deja la base como la dejaba la version anterior del programa (esquema 3):
+        // sin las columnas de la carpeta destino
+        using (var conn = new Microsoft.Data.Sqlite.SqliteConnection($"Data Source={path}"))
+        {
+            conn.Open();
+            using var cmd = conn.CreateCommand();
+            cmd.CommandText = """
+                DROP INDEX ix_samples_folder;
+                ALTER TABLE samples DROP COLUMN folder_state;
+                ALTER TABLE samples DROP COLUMN folder_error;
+                ALTER TABLE samples DROP COLUMN folder_written_at;
+                PRAGMA user_version = 3;
+                """;
+            cmd.ExecuteNonQuery();
+        }
+        Release();
+
+        var upgraded = new SqliteSampleRepository(SqliteDatabase.Open(path));
+
+        (await upgraded.CountAsync(new SampleQueryFilters())).Should().Be(3UL, "no se pierde ninguna muestra");
+        (await upgraded.FindByUuidAsync("ya-exportada"))!.Operator.Should().Be("LUCAS");
+        (await upgraded.GetFolderStateAsync("ya-exportada"))!.Value.State.Should().Be(SampleFolderState.None,
+            "las muestras anteriores no se bajan al configurar una carpeta");
+        (await upgraded.GetFolderStateAsync("fallida"))!.Value.State.Should().Be(SampleFolderState.Waiting,
+            "una que nunca termino de exportarse sigue pendiente");
+        (await upgraded.GetFolderStateAsync("pendiente"))!.Value.State.Should().Be(SampleFolderState.Waiting);
+        (await upgraded.ListAwaitingFolderAsync("2125")).Should().Equal("fallida", "pendiente");
+
+        // y sigue funcionando: una muestra nueva entra y queda en espera
+        await upgraded.SaveReceivedSampleAsync(NewSample("nueva", receivedAt: T0.AddMinutes(3), hash: "4"));
+        (await upgraded.GetFolderStateAsync("nueva"))!.Value.State.Should().Be(SampleFolderState.Waiting);
+        Release();
+    }
+
+    [Fact]
+    public void ADatabaseFromANewerVersion_IsNotOpened()
+    {
+        using var td = new TempDir();
+        var path = td.File("pac.db");
+        SqliteDatabase.Open(path);
+        Release();
+        using (var conn = new Microsoft.Data.Sqlite.SqliteConnection($"Data Source={path}"))
+        {
+            conn.Open();
+            using var cmd = conn.CreateCommand();
+            cmd.CommandText = "PRAGMA user_version = 99;";
+            cmd.ExecuteNonQuery();
+        }
+        Release();
+
+        var open = () => SqliteDatabase.Open(path);
+
+        open.Should().Throw<InvalidOperationException>().WithMessage("*version mas nueva*");
+        Release();
+    }
+
     [Fact]
     public async Task RawMessage_KeepsTheExactBytes_AndItsStatus()
     {

@@ -23,6 +23,8 @@ public class EventContractTests
         new DomainEvent.SampleReceived("u-2", "2125", "30", null, null),
         new DomainEvent.SampleDuplicateSkipped("2125", "29"),
         new DomainEvent.SampleUpdated("u-4", "15003", "D7"),
+        new DomainEvent.FolderDeliveryFinished("15003", 3, 0, 0, null),
+        new DomainEvent.FolderDeliveryFinished("15003", 1, 1, 2, "write hot folder: sin permiso"),
         new DomainEvent.PluginParseFailed("OptiPMD", "missing AnalyzerSerialNumber"),
         new DomainEvent.UnknownPayloadReceived(null, "192.168.1.20", 120, "invalid JSON", "/data/db/_unknown/x.bin"),
         new DomainEvent.PersistenceFailed("write_artifacts", "2125", "29", "disco lleno"),

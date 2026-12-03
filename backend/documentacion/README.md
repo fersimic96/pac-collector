@@ -34,6 +34,9 @@ Si querés entender un área concreta, andá directo al archivo correspondiente.
   documentación están en la rama `caso-de-uso-correcciones-optifuel`.
 - [application-services.md](./application-services.md) — el corazón del
   sistema: `SampleProcessingService` función por función.
+- [muestras-esperando-carpeta.md](./muestras-esperando-carpeta.md) — las
+  muestras que llegan antes de que el equipo tenga carpeta destino quedan
+  esperando y bajan solas al configurarla.
 
 ### Infrastructure (la tecnología)
 

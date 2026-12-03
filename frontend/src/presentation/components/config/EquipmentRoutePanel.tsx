@@ -3,17 +3,21 @@ import { useEffect, useState } from "react";
 import type { HotFolderFormat, InstrumentRouteDTO } from "@/domain/outputDTO/AppConfigOutputDTO";
 import type { InstrumentOutputDTO } from "@/domain/outputDTO/InstrumentOutputDTO";
 import { useInstrumentTypes } from "@/adapters/ui/instrumentTypes";
+import { deliveryLine, waitingLine, type FolderDeliveryNotice, type NoticeLine } from "@/adapters/ui/waitingForFolder";
 import { CommitInput, FolderInput } from "@/presentation/components/config/inputs";
 import { inputStyle } from "@/presentation/components/common/FormControls";
 
 export function EquipmentRoutePanel({
   instruments,
   routes,
+  deliveries = {},
   onChange,
   onPickFolder,
 }: {
   instruments: InstrumentOutputDTO[];
   routes: Record<string, InstrumentRouteDTO>;
+  // cómo terminó la última bajada de cada equipo, por número de serie
+  deliveries?: Record<string, FolderDeliveryNotice>;
   onChange: (serial: string, patch: Partial<InstrumentRouteDTO>) => void;
   onPickFolder: (serial: string, label: string) => void;
 }) {
@@ -45,6 +49,9 @@ export function EquipmentRoutePanel({
     ? routes[inst.serial] ?? { hotFolderFormat: null, hotFolderDir: null, alias: null }
     : null;
   const active = route?.hotFolderFormat != null;
+  // las muestras de este equipo que esperan carpeta, y cómo terminó la última bajada
+  const waiting = inst ? waitingLine(inst.waitingForFolder, isConfigured(inst.serial)) : null;
+  const delivered = inst && deliveries[inst.serial] ? deliveryLine(deliveries[inst.serial]) : null;
 
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 12, fontSize: 12 }}>
@@ -60,9 +67,10 @@ export function EquipmentRoutePanel({
             const r = routes[i.serial];
             const tag = isConfigured(i.serial) ? "✓" : "·";
             const alias = r?.alias ? ` · ${r.alias}` : "";
+            const waitingTag = i.waitingForFolder > 0 ? ` · ${i.waitingForFolder} esperando carpeta` : "";
             return (
               <option key={i.serial} value={i.serial}>
-                {tag}  {i.serial} · {i.analyzerType}{alias}
+                {tag}  {i.serial} · {i.analyzerType}{alias}{waitingTag}
               </option>
             );
           })}
@@ -143,8 +151,27 @@ export function EquipmentRoutePanel({
               )}
             </span>
           </div>
+
+          {waiting && <Notice line={waiting} />}
+          {delivered && <Notice line={delivered} />}
         </div>
       ) : null}
+    </div>
+  );
+}
+
+// una línea de aviso debajo de la carpeta: verde si salió bien, ámbar si hay algo pendiente
+function Notice({ line }: { line: NoticeLine }) {
+  return (
+    <div
+      role="status"
+      style={{
+        marginLeft: 122,
+        fontSize: 11,
+        color: line.tone === "ok" ? "var(--green)" : "var(--amber)",
+      }}
+    >
+      {line.text}
     </div>
   );
 }

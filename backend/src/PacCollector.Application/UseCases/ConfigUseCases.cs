@@ -1,4 +1,5 @@
 using PacCollector.Application.Dtos;
+using PacCollector.Application.Services;
 using PacCollector.Domain.Config;
 using PacCollector.Domain.Ports;
 
@@ -21,15 +22,19 @@ public sealed class GetConfigUseCase
 //   2) guardarla
 //   3) reiniciar la recepcion que estaba corriendo, si cambio algo de lo que
 //      la recepcion lee solo al arrancar (direccion anunciada, puertos, tiempos)
+//   4) pedir que bajen a su carpeta las muestras que la estaban esperando: aca se
+//      puede haber cargado la carpeta de un tipo de equipo
 public sealed class UpdateConfigUseCase
 {
     private readonly IConfigStore _config;
     private readonly IListenerControl _listeners;
+    private readonly FolderDeliveryQueue? _deliveries;
 
-    public UpdateConfigUseCase(IConfigStore config, IListenerControl listeners)
+    public UpdateConfigUseCase(IConfigStore config, IListenerControl listeners, FolderDeliveryQueue? deliveries = null)
     {
         _config = config;
         _listeners = listeners;
+        _deliveries = deliveries;
     }
 
     // lo que manda la pantalla. Se pasa a la forma de adentro y sigue por el camino de siempre.
@@ -97,21 +102,30 @@ public sealed class UpdateConfigUseCase
         else if (after.PollEnabled && !_listeners.PollRunning) _listeners.StartPoll();
         else if (after.PollEnabled && pollTimesChanged) _listeners.RefreshPoll();
 
+        // por detras: no se espera a que termine (y no lanza excepciones)
+        _ = _deliveries?.RequestAllAsync();
+
         return OperationResult.Success();
     }
 }
 
 // cambia la ruta de exportacion de un equipo sin perder lo que ya tenia cargado:
-// solo se modifican los campos que vienen en el pedido
+// solo se modifican los campos que vienen en el pedido.
+//
+// Despues de guardar pide que bajen a esa carpeta las muestras del equipo que la
+// estaban esperando: las que llegaron cuando todavia no tenia una. Eso corre por
+// detras; este caso de uso contesta enseguida.
 public sealed class SetInstrumentRouteUseCase
 {
     private readonly IConfigStore _config;
     private readonly IInstrumentRepository _instruments;
+    private readonly FolderDeliveryQueue? _deliveries;
 
-    public SetInstrumentRouteUseCase(IConfigStore config, IInstrumentRepository instruments)
+    public SetInstrumentRouteUseCase(IConfigStore config, IInstrumentRepository instruments, FolderDeliveryQueue? deliveries = null)
     {
         _config = config;
         _instruments = instruments;
+        _deliveries = deliveries;
     }
 
     public async Task<OperationResult> ExecuteAsync(SetInstrumentRouteInput input, CancellationToken ct = default)
@@ -151,6 +165,11 @@ public sealed class SetInstrumentRouteUseCase
 
             cfg.InstrumentRoutes[serial] = route;
         });
+
+        // si el equipo quedo con carpeta, bajan las que esperaban. Si todavia no la
+        // tiene (se cargo solo el formato, o el alias), la bajada no encuentra a donde
+        // escribir y no hace nada.
+        _deliveries?.Request(serial);
         return OperationResult.Success();
     }
 
