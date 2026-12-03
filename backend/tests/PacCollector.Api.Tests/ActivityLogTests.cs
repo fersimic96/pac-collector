@@ -43,6 +43,22 @@ public class ActivityLogTests
     }
 
     [Fact]
+    public void WhenTheSamplesThatWereWaiting_GoDownToTheirFolder_ItIsWritten()
+    {
+        var (logger, activity) = NewLog();
+
+        ActivityLogging.Write(new DomainEvent.FolderDeliveryFinished("15003", 3, 0, 0, null), logger);
+        ActivityLogging.Write(new DomainEvent.PersistenceFailed("write_folder", "15003", "D2", "write hot folder: sin permiso"), logger);
+        ActivityLogging.Write(new DomainEvent.FolderDeliveryFinished("15003", 1, 1, 2, "write hot folder: sin permiso"), logger);
+
+        var lines = activity.ListAfter(0, 100);
+        lines.Select(l => l.Level).Should().Equal("ok", "error", "warn");
+        lines[0].Text.Should().Be("Carpeta destino del equipo 15003: se bajaron 3 muestras que esperaban");
+        lines[1].Text.Should().Contain("write_folder").And.Contain("15003").And.Contain("D2").And.Contain("sin permiso");
+        lines[2].Text.Should().Contain("15003").And.Contain("se cortó por una falla").And.Contain("sin permiso").And.Contain("Siguen esperando 2");
+    }
+
+    [Fact]
     public void ThePeriodicBeacon_IsNotWritten()
     {
         var (logger, activity) = NewLog();

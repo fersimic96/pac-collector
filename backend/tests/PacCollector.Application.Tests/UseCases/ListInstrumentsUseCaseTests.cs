@@ -31,6 +31,26 @@ public class ListInstrumentsUseCaseTests
     }
 
     [Fact]
+    public async Task TellsHowManySamplesOfEachInstrument_AreStillWaitingForTheirFolder()
+    {
+        var repo = Substitute.For<IInstrumentRepository>();
+        var now = DateTimeOffset.UtcNow;
+        repo.ListAllAsync(Arg.Any<CancellationToken>()).Returns(new List<Instrument>
+        {
+            Instrument.NewDiscovered(AnalyzerSerial.Create("15003"), "OptiDist", null, now),
+            Instrument.NewDiscovered(AnalyzerSerial.Create("05593"), "OptiDist", null, now),
+        });
+        var samples = Substitute.For<ISampleRepository>();
+        samples.CountAwaitingFolderAsync(Arg.Any<CancellationToken>()).Returns(new Dictionary<string, int> { ["15003"] = 3 });
+        var sut = new ListInstrumentsUseCase(repo, TimeProvider.System, TestConfig.Default(), samples: samples);
+
+        var result = await sut.ExecuteAsync();
+
+        result.Single(i => i.Serial == "15003").WaitingForFolder.Should().Be(3);
+        result.Single(i => i.Serial == "05593").WaitingForFolder.Should().Be(0, "no tiene ninguna esperando");
+    }
+
+    [Fact]
     public async Task Execute_EmptyRepo_ReturnsEmptyList()
     {
         var repo = Substitute.For<IInstrumentRepository>();

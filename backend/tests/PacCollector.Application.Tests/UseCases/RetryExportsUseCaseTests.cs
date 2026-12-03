@@ -42,6 +42,29 @@ public class RetryExportsUseCaseTests
         // el archivo de la carpeta destino tiene su propio reintento: aca no se manda de nuevo
         await files.DidNotReceiveWithAnyArgs().WriteToFolderAsync(default!, default);
     }
+
+    [Fact]
+    public async Task AfterRetrying_AsksToBringDownTheSamplesStillWaitingForTheirFolder()
+    {
+        var samples = Substitute.For<ISampleRepository>();
+        samples.ListNotExportedAsync(Arg.Any<uint>(), Arg.Any<CancellationToken>()).Returns(Array.Empty<Sample>());
+        samples.CountAwaitingFolderAsync(Arg.Any<CancellationToken>()).Returns(new Dictionary<string, int> { ["15003"] = 4 });
+        var processing = new SampleProcessingService(
+            Substitute.For<IPluginRegistry>(), samples, Substitute.For<IInstrumentRepository>(),
+            Substitute.For<IRawMessageStore>(), Substitute.For<IFileWriter>(), Substitute.For<IEventBus>(), TimeProvider.System);
+        var asked = new List<string>();
+        var queue = new FolderDeliveryQueue(samples, (serial, _) =>
+        {
+            lock (asked) asked.Add(serial);
+            return Task.CompletedTask;
+        });
+
+        var result = await new RetryExportsUseCase(samples, processing, queue).ExecuteAsync();
+        await queue.WhenIdleAsync();
+
+        result.Should().Be(new RetryExportsResult(Tried: 0, Exported: 0, StillFailing: 0));
+        asked.Should().Equal("15003");
+    }
 }
 
 // que se le contesta a un equipo que manda un informe a imprimir

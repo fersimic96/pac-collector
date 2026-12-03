@@ -1,6 +1,7 @@
 using FluentAssertions;
 using NSubstitute;
 using PacCollector.Application.Dtos;
+using PacCollector.Application.Services;
 using PacCollector.Application.UseCases;
 using PacCollector.Domain.Config;
 using PacCollector.Domain.Ports;
@@ -120,6 +121,62 @@ public class UpdateConfigUseCaseTests
 public class SetInstrumentRouteUseCaseTests
 {
     private readonly IInstrumentRepository _instruments = Substitute.For<IInstrumentRepository>();
+
+    // una cola que solo anota para que equipos se pidio la bajada
+    private static (FolderDeliveryQueue Queue, List<string> Asked) RecordingQueue(ISampleRepository? samples = null)
+    {
+        var asked = new List<string>();
+        var queue = new FolderDeliveryQueue(samples ?? Substitute.For<ISampleRepository>(), (serial, _) =>
+        {
+            lock (asked) asked.Add(serial);
+            return Task.CompletedTask;
+        });
+        return (queue, asked);
+    }
+
+    [Fact]
+    public async Task SavingARoute_AsksToBringDownTheSamplesThatWereWaitingForThatInstrument()
+    {
+        var store = new FakeConfigStore(new AppConfig());
+        var (queue, asked) = RecordingQueue();
+        var sut = new SetInstrumentRouteUseCase(store, _instruments, queue);
+
+        var result = await sut.ExecuteAsync(new SetInstrumentRouteInput("15003", HotFolderFormat: "lims_ethernet", HotFolderDir: "/export/LB_706"));
+        await queue.WhenIdleAsync();
+
+        result.Ok.Should().BeTrue();
+        asked.Should().Equal("15003");
+    }
+
+    [Fact]
+    public async Task ARouteThatIsRejected_DoesNotAskForAnything()
+    {
+        var store = new FakeConfigStore(new AppConfig());
+        var (queue, asked) = RecordingQueue();
+        var sut = new SetInstrumentRouteUseCase(store, _instruments, queue);
+
+        var result = await sut.ExecuteAsync(new SetInstrumentRouteInput("15003", HotFolderFormat: "xml"));
+        await queue.WhenIdleAsync();
+
+        result.Ok.Should().BeFalse();
+        asked.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task SavingTheWholeConfig_AsksForEveryInstrumentThatHasSamplesWaiting()
+    {
+        // al guardar la configuracion completa se puede haber cargado la carpeta de un tipo de equipo
+        var samples = Substitute.For<ISampleRepository>();
+        samples.CountAwaitingFolderAsync(Arg.Any<CancellationToken>())
+            .Returns(new Dictionary<string, int> { ["15003"] = 2, ["23I-0256"] = 1 });
+        var (queue, asked) = RecordingQueue(samples);
+        var sut = new UpdateConfigUseCase(new FakeConfigStore(), Substitute.For<IListenerControl>(), queue);
+
+        sut.Execute(new AppConfig()).Ok.Should().BeTrue();
+        await queue.WhenIdleAsync();
+
+        asked.Should().BeEquivalentTo(new[] { "15003", "23I-0256" });
+    }
 
     private SetInstrumentRouteUseCase Route(FakeConfigStore store) => new(store, _instruments);
 
