@@ -24,6 +24,10 @@ En el panel del emulador:
 - **Terminar ensayo** en un equipo: ese equipo termina un ensayo. A los pocos
   segundos la muestra aparece en la copia de prueba, y su archivo en la carpeta
   `emulador\salida`.
+- **Repetir el último**: el equipo entrega otra vez el resultado de su último
+  ensayo, sin cambiarle nada. El programa lo reconoce y no lo guarda de nuevo:
+  en la pantalla Logs el mensaje figura como repetido y en Muestras sigue
+  habiendo una sola. En el panel, la columna "Ensayos" pasa a `1 (+1 repetido)`.
 - **Terminar un ensayo en TODOS los equipos**: lo mismo, en los 13 a la vez.
 - **Apagar / Encender**: como desenchufar el equipo.
 - En el OptiFlash, las **fallas simuladas** de la confirmación.

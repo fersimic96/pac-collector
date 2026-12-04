@@ -254,6 +254,13 @@ En el panel, por cada equipo:
 
 - **Terminar ensayo**: el equipo termina un ensayo. Se puede escribir el nombre
   de la muestra.
+- **Repetir el último**: el equipo entrega otra vez el resultado de su último
+  ensayo, igual byte por byte. Sirve para comprobar que el programa lo reconoce
+  como repetido y no lo guarda de nuevo. Un equipo por red lo vuelve a mandar,
+  uno por impresión vuelve a imprimir el informe y uno por consulta lo vuelve a
+  ofrecer. El botón se habilita cuando el equipo ya terminó un ensayo. En un
+  equipo por consulta no se puede repetir mientras quede un resultado en
+  espera: el aviso del equipo no cambiaría y el programa no lo volvería a pedir.
 - **Apagar / Encender**: como desenchufar el equipo. Un equipo por consulta
   apagado deja de contestar; el programa lo marca desconectado y lo vuelve a
   leer cuando se enciende.
