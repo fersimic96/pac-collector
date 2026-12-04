@@ -24,6 +24,8 @@
     <ProjectReference Include="..\..\src\PacCollector.Infrastructure\PacCollector.Infrastructure.csproj" />
     <ProjectReference Include="..\..\src\PacCollector.Domain\PacCollector.Domain.csproj" />
     <ProjectReference Include="..\..\src\PacCollector.Application\PacCollector.Application.csproj" />
+    <!-- el emulador de equipos: las pruebas lo enfrentan con los conectores reales -->
+    <ProjectReference Include="..\..\src\PacCollector.MockDevice\PacCollector.MockDevice.csproj" />
   </ItemGroup>
 
   <ItemGroup>

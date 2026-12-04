@@ -172,6 +172,9 @@
           "xunit.extensibility.core": "[2.9.3]"
         }
       },
+      "pac-mock": {
+        "type": "Project"
+      },
       "paccollector.application": {
         "type": "Project",
         "dependencies": {
