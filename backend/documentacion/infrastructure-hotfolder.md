@@ -20,7 +20,8 @@ nuevos drop-eando un `.json` en `DataDir/hotfolder-templates/`.
 |---|---|---|
 | `Name` | `string` | Nombre único. Por este nombre se lo referencia desde InstrumentRoute. |
 | `FilenameTemplate` | `string` | Template del nombre del archivo (acepta tokens). |
-| `Encoding` | `string` | `"utf-8"` por default. |
+| `Encoding` | `string` | Con qué codificación se escribe: `"utf-8"` (por default, sin marca al principio), `"utf-8-bom"` o `"windows-1252"` (la de IRIS: una `ñ` es un byte). Otro valor hace que la plantilla se rechace al cargar. |
+| `KeepSpacesInFilename` | `bool` | Si true, el nombre del archivo conserva los espacios (`Tk 110.txt`, como IRIS). Por default pasan a `_` (`Tk_110.txt`). |
 | `LineEnding` | `string` | `"LF"` o `"CRLF"`. |
 | `TrimEmptyLines` | `bool` | Si true, líneas vacías resultantes no emiten EOL. |
 | `ValueEscaping` | `string` | Cómo se protege cada valor del equipo: `"csv"` (entre comillas si trae el separador, comillas o un salto de línea), `"line"` (los saltos de línea pasan a ser un espacio; es el valor por defecto) o `"none"`. No toca el texto fijo de la plantilla. |
@@ -254,6 +255,15 @@ del laboratorio (`LB_701_DEST_OPTIDIST`): 146 líneas fijas (encabezado,
 `Barom. Correction:` con la curva corregida completa, un valor por línea, y
 tres líneas vacías. EOL: CRLF.
 
+- **Nombre del archivo:** `{SampleIdentifier|Serial}.txt`, con los espacios
+  conservados. Es el nombre de la muestra, igual que en IRIS (`1009602.txt`,
+  `Tk 110-20260512.txt`). Si la muestra no trae nombre, se usa el número de
+  serie del equipo. Si ya hay un archivo con ese nombre y otro contenido (se
+  repitió el ensayo de la misma muestra) no se pisa: el segundo queda
+  `1035933_2.txt`. Las opciones "Naming de archivos" de la pantalla
+  Configuración no se aplican a este archivo.
+- **Codificación:** `windows-1252`, la que usa IRIS. Con letras sin acento da
+  los mismos bytes que UTF-8.
 - Declara `limsDefaultFor: ["OptiDist"]`: es lo que se escribe cuando un
   OptiDist tiene elegido el formato "LIMS". No hace falta nombrarla en la ruta.
 - Declara `onlyIf: "{Extra.CommonResultData.chSerialNumber}"`: solo sirve para
@@ -290,10 +300,25 @@ Replica el formato Csv (solo curva). Header `AnalyzerSN`, `SampleID`,
   engine y escribe.
 - Si no, y el formato elegido es "LIMS" (`LimsEthernet`): busca una plantilla
   que declare el tipo de equipo de la muestra en `LimsDefaultFor` y cuya
-  condición `OnlyIf` se cumpla. Si la hay, la plantilla pone el contenido y el
-  nombre del archivo sigue siendo el de siempre.
+  condición `OnlyIf` se cumpla. Si la hay, la plantilla pone el contenido, el
+  nombre del archivo y la codificación.
 - Si no → fallback al enum `HotFolderFormat` con los métodos de format
   hardcoded.
+
+### El nombre y los bytes del archivo
+- Cada valor del equipo que entra en el nombre se limpia antes
+  (`SafeFilename.ReplaceForbiddenChars`): una muestra `TK 110/20` queda
+  `TK 110_20`. Sin eso, la barra dejaba solo `20.txt`.
+- `HotFolderExporter.SafeTarget` termina de limpiar el nombre, comprueba que
+  quede dentro de la carpeta y, si ya existe con otro contenido, agrega `_2`,
+  `_3`… La comparación es por bytes, no por texto, para que funcione con
+  cualquier codificación.
+- Los bytes salen de `TemplateEncoding.GetBytes(template.Encoding, texto)`.
+  Los formatos clásicos (sin plantilla) siguen en UTF-8.
+
+Para cambiar el nombre o la codificación sin recompilar: copiar la plantilla a
+`DataDir/hotfolder-templates/` con el mismo `name` y editar `filenameTemplate`,
+`keepSpacesInFilename` o `encoding`.
 
 El integrador puede agregar templates custom sin recompilar:
 1. Crea un `.json` con la estructura `HotfolderTemplate`.
