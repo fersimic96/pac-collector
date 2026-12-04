@@ -71,6 +71,12 @@ export function FileNamingCard({ config, updateGeneral }: { config: AppConfigDTO
           Ejemplo: <code style={{ color: "var(--fg)" }}>2125_29_20260425_1445.txt</code>
         </span>
       </Row>
+      <Row label="">
+        <span style={{ fontSize: 11, color: "var(--fg-muted)" }}>
+          El archivo de LIMS de un OptiDist no usa estas opciones: se llama como la muestra, igual que en IRIS.
+          Ejemplo: <code style={{ color: "var(--fg)" }}>1009602.txt</code>
+        </span>
+      </Row>
     </Card>
   );
 }

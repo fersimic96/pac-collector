@@ -110,6 +110,8 @@ public static class HotfolderTemplateLoader
             errors.Add($"valueEscaping must be 'csv', 'line' or 'none' (got '{tpl.ValueEscaping}')");
         if (escaping == "csv" && (tpl.CsvDelimiter ?? "").Length != 1)
             errors.Add($"csvDelimiter must be a single character (got '{tpl.CsvDelimiter}')");
+        if (!TemplateEncoding.IsKnown(tpl.Encoding))
+            errors.Add($"encoding must be one of {TemplateEncoding.KnownNames} (got '{tpl.Encoding}')");
         if (errors.Count > 0)
             throw new ConfigInvalidException("hotfolder_template", $"{source}: {string.Join("; ", errors)}");
     }

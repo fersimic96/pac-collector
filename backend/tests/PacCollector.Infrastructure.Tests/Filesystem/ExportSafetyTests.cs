@@ -29,6 +29,7 @@ public class HotFolderSafeTargetTests
     [InlineData("")]
     [InlineData("..")]
     [InlineData("carpeta/")]
+    [InlineData(".txt")]          // solo la extension: a la plantilla le falto el dato del nombre
     public void NameWithoutAFile_IsRejected(string templateFilename)
     {
         using var td = new TempDir();
@@ -120,5 +121,29 @@ public class ExportPathsUniqueNameTests
         ExportPaths.KeepNewest(td.Path, 0);
 
         File.Exists(td.File("a.txt")).Should().BeTrue();
+    }
+
+    [Fact]
+    public void Spaces_BecomeUnderscores_UnlessTheTemplateKeepsThem()
+    {
+        using var td = new TempDir();
+        var content = "x"u8.ToArray();
+
+        Path.GetFileName(HotFolderExporter.SafeTarget(td.Path, "Tk 110.txt", content, keepSpaces: false)).Should().Be("Tk_110.txt");
+        Path.GetFileName(HotFolderExporter.SafeTarget(td.Path, "Tk 110.txt", content, keepSpaces: true)).Should().Be("Tk 110.txt");
+        // con espacios tampoco se sale de la carpeta
+        Path.GetFileName(HotFolderExporter.SafeTarget(td.Path, "../Tk 110.txt", content, keepSpaces: true)).Should().Be("Tk 110.txt");
+    }
+
+    [Fact]
+    public void SameContentIsComparedByBytes_NotByText()
+    {
+        // "ñ" en windows-1252 es el byte F1. Leido como UTF-8 no es una letra valida: comparando
+        // textos, el mismo archivo pareceria distinto y se escribiria una copia "_2".
+        using var td = new TempDir();
+        var content = new byte[] { 0x53, 0x65, 0xF1, 0x61, 0x6C };   // "Señal"
+        File.WriteAllBytes(td.File("m.txt"), content);
+
+        HotFolderExporter.SafeTarget(td.Path, "m.txt", content, keepSpaces: false).Should().EndWith("m.txt");
     }
 }

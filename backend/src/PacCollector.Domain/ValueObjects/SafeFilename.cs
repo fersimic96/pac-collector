@@ -33,24 +33,41 @@ public readonly struct SafeFilename : IEquatable<SafeFilename>
 
     private SafeFilename(string value) => _value = value;
 
-    public static SafeFilename Sanitize(string input)
+    // Cambia por "_" solo los caracteres que no pueden ir en un nombre (y los de control).
+    // Es para un VALOR del equipo que va a formar parte de un nombre de archivo: una
+    // muestra "TK 110/20" queda "TK 110_20" y no puede abrir una carpeta.
+    public static string ReplaceForbiddenChars(string? input)
+    {
+        if (string.IsNullOrEmpty(input)) return string.Empty;
+        var sb = new StringBuilder(input.Length);
+        foreach (var c in input)
+            sb.Append(Forbidden.Contains(c) || char.IsControl(c) ? '_' : c);
+        return sb.ToString();
+    }
+
+    // keepSpaces: deja los espacios del medio como estan en lugar de pasarlos a "_". IRIS
+    // nombra el archivo de LIMS con el nombre de la muestra tal cual ("Tk 110.txt").
+    public static SafeFilename Sanitize(string input, bool keepSpaces = false)
     {
         if (string.IsNullOrEmpty(input))
             return new SafeFilename(string.Empty);
 
-        var sb = new StringBuilder(input.Length);
-        foreach (var c in input)
-            sb.Append(Forbidden.Contains(c) || char.IsControl(c) ? '_' : c);
+        var s = ReplaceForbiddenChars(input);
+        if (keepSpaces)
+        {
+            s = s.Trim();
+        }
+        else
+        {
+            while (s.Contains("  ", StringComparison.Ordinal))
+                s = s.Replace("  ", " ", StringComparison.Ordinal);
 
-        var s = sb.ToString();
-        while (s.Contains("  ", StringComparison.Ordinal))
-            s = s.Replace("  ", " ", StringComparison.Ordinal);
-
-        s = s.Trim().Replace(' ', '_');
+            s = s.Trim().Replace(' ', '_');
+        }
 
         if (s.Length > MaxLength) s = s[..MaxLength];
         // Windows descarta los puntos del final: "informe." y "informe" serian el mismo archivo
-        s = s.TrimEnd('.');
+        s = keepSpaces ? s.TrimEnd('.', ' ') : s.TrimEnd('.');
         // "." y ".." (y cualquier nombre hecho solo de puntos) nombran carpetas, no archivos
         if (s.Length == 0 && input.Trim().Length > 0) s = "_";
         // CON, NUL, COM1... no se pueden usar, ni solos ni con extension ("NUL.txt")

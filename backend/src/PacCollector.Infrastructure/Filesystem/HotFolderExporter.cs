@@ -57,12 +57,16 @@ internal sealed class HotFolderExporter
         // seteado y el template existe, se usa. Si esta seteado pero no existe, log
         // y cae al enum fallback (no rompe el flow).
         (string filename, string body)? payload = null;
+        // la plantilla que arma el archivo, si es una plantilla: ella dice el nombre, la
+        // codificacion y si el nombre conserva los espacios
+        HotfolderTemplate? usedTemplate = null;
         if (!string.IsNullOrEmpty(templateName))
         {
             if (_templates.TryGetValue(templateName, out var template))
             {
                 var rendered = HotfolderTemplateRenderer.Render(template, sample, routeAlias);
                 payload = (rendered.Filename, rendered.Body);
+                usedTemplate = template;
             }
             else
             {
@@ -71,12 +75,14 @@ internal sealed class HotFolderExporter
         }
 
         // El formato "LIMS" de un equipo cuyo tipo tiene plantilla propia (hoy el OptiDist:
-        // el archivo igual al que escribia IRIS). La plantilla pone el contenido; el nombre
-        // del archivo sigue siendo el de siempre.
+        // el archivo igual al que escribia IRIS). La plantilla pone el contenido y tambien
+        // el nombre: para el OptiDist, el nombre de la muestra ("1009602.txt"), como IRIS.
         if (payload is null && fmt == HotFolderFormat.LimsEthernet && isDistillation
             && LimsTemplateFor(sample, routeAlias) is { } limsTemplate)
         {
-            payload = ($"{baseName}.txt", HotfolderTemplateRenderer.Render(limsTemplate, sample, routeAlias).Body);
+            var rendered = HotfolderTemplateRenderer.Render(limsTemplate, sample, routeAlias);
+            payload = (rendered.Filename, rendered.Body);
+            usedTemplate = limsTemplate;
         }
 
         // enum fallback (legacy path): si no hay template o no se encontro, usar el switch
@@ -98,8 +104,10 @@ internal sealed class HotFolderExporter
 
         try
         {
-            var target = SafeTarget(dir, payload.Value.filename, payload.Value.body);
-            await AtomicWriter.WriteAllTextAsync(target, payload.Value.body, ct);
+            // los formatos clasicos (sin plantilla) se escriben en UTF-8, como siempre
+            var bytes = TemplateEncoding.GetBytes(usedTemplate?.Encoding, payload.Value.body);
+            var target = SafeTarget(dir, payload.Value.filename, bytes, usedTemplate?.KeepSpacesInFilename ?? false);
+            await AtomicWriter.WriteAllBytesAsync(target, bytes, ct);
             return FolderWriteResult.Written;
         }
         catch (Exception e) when (e is not OutOfMemoryException)
@@ -124,15 +132,23 @@ internal sealed class HotFolderExporter
     // las carpetas y los caracteres prohibidos, y se comprueba que el resultado
     // quede DENTRO de la carpeta. Asi una plantilla no puede escribir en otro lado.
     // Si ya existe un archivo con ese nombre y otro contenido, no se pisa: se
-    // agrega un numero.
+    // agrega un numero ("1035933.txt", "1035933_2.txt"). Pasa cuando se repite el
+    // ensayo de una misma muestra y el primer archivo sigue en la carpeta.
     internal static string SafeTarget(string dir, string filename, string body)
+        => SafeTarget(dir, filename, TemplateEncoding.GetBytes("utf-8", body), keepSpaces: false);
+
+    // "content" son los bytes que se van a escribir: se compara con ellos, no con el
+    // texto, para que de lo mismo en cualquier codificacion.
+    internal static string SafeTarget(string dir, string filename, byte[] content, bool keepSpaces)
     {
         // Una plantilla cuyo nombre queda vacio, "." o ".." esta mal armada: se rechaza con
         // el motivo en lugar de escribir un archivo con un nombre inventado. Se mira antes de
         // limpiar, porque la limpieza convierte esos nombres en "_".
         var asked = Path.GetFileName(filename.Replace('\\', '/')).Trim();
-        var name = SafeFilename.Sanitize(asked).AsString;
-        if (name.Length == 0 || asked.Trim('.').Length == 0)
+        var name = SafeFilename.Sanitize(asked, keepSpaces).AsString;
+        // tampoco sirve un nombre que es solo la extension (".txt"): pasa cuando la plantilla
+        // arma el nombre con un dato que la muestra no trae
+        if (name.Length == 0 || asked.Trim('.').Length == 0 || Path.GetFileNameWithoutExtension(name).Length == 0)
             throw new ConfigInvalidException("hot_folder_template", $"nombre de archivo invalido: '{filename}'");
 
         var root = Path.GetFullPath(dir);
@@ -147,7 +163,7 @@ internal sealed class HotFolderExporter
         {
             try
             {
-                if (File.ReadAllText(target) == body) return target;   // la misma muestra, reintentada
+                if (File.ReadAllBytes(target).AsSpan().SequenceEqual(content)) return target;   // la misma muestra, reintentada
             }
             catch (Exception e) when (e is IOException or UnauthorizedAccessException) { /* se trata como distinto */ }
             target = Path.Combine(root, $"{stem}_{n}{ext}");
