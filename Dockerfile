@@ -63,6 +63,24 @@ COPY backend/tests/ tests/
 COPY frontend/src/domain/events/events.contract.json /src/frontend/src/domain/events/events.contract.json
 RUN dotnet test PacCollector.slnx --configuration Release
 
+# ── Etapa opcional: el emulador de equipos (pac-mock) ─────────────────────────
+# Hace de equipo para probar el programa sin ir al laboratorio. La usa
+# docker-compose.emulador.yml. Va antes de la etapa final para que "docker build ."
+# siga construyendo el programa.
+FROM build AS emulador-build
+COPY backend/src/PacCollector.MockDevice/ src/PacCollector.MockDevice/
+RUN dotnet publish src/PacCollector.MockDevice/PacCollector.MockDevice.csproj         --configuration Release --output /emulador
+
+FROM mcr.microsoft.com/dotnet/aspnet:${ASPNET_VERSION} AS emulador
+WORKDIR /emulador
+COPY --from=emulador-build /emulador ./
+# la misma hora local que el programa: los equipos informan la hora de su reloj
+ENV TZ=America/Argentina/Buenos_Aires
+# 5185/tcp el panel del emulador
+EXPOSE 5185/tcp
+USER app
+ENTRYPOINT ["dotnet", "pac-mock.dll", "lab"]
+
 # ── Etapa final: lo que se ejecuta ────────────────────────────────────────────
 FROM mcr.microsoft.com/dotnet/aspnet:${ASPNET_VERSION} AS runtime
 WORKDIR /app
