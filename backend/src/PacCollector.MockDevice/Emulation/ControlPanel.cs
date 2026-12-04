@@ -114,6 +114,9 @@ internal sealed class ControlPanel : IAsyncDisposable
                     case "run":
                         await WriteOutcomeAsync(response, await _lab.FinishRunAsync(serial, request.QueryString["sample"], _cts.Token));
                         return;
+                    case "repeat":
+                        await WriteOutcomeAsync(response, await _lab.RepeatLastRunAsync(serial, _cts.Token));
+                        return;
                     case "power":
                         var on = !string.Equals(request.QueryString["on"], "false", StringComparison.OrdinalIgnoreCase);
                         await instrument.SetPowerAsync(on);
@@ -208,7 +211,7 @@ internal static class PanelPage
 <main>
   <div class="bar">
     <button id="all">Terminar un ensayo en TODOS los equipos</button>
-    <span class="chico">Cada ensayo sale con una muestra nueva (EMU-0001, EMU-0002...). Tambien se puede escribir el nombre de la muestra.</span>
+    <span class="chico">Cada ensayo sale con una muestra nueva (EMU-0001, EMU-0002...). Tambien se puede escribir el nombre de la muestra. "Repetir el ultimo" entrega otra vez el mismo resultado: el programa lo tiene que descartar.</span>
   </div>
   <table>
     <thead><tr>
@@ -225,10 +228,11 @@ let lastId = 0;
 const rows = document.getElementById("rows");
 const logBox = document.getElementById("log");
 
-async function post(path) {
+async function post(path, showFailure) {
   try {
     const r = await fetch(path, { method: "POST" });
     if (!r.ok) alert(await r.text());
+    else if (showFailure) { const o = await r.json(); if (!o.ok) alert("No se pudo: " + o.detail); }
   } catch (e) { alert("El emulador no responde"); }
   refresh();
 }
@@ -248,10 +252,15 @@ function render(list) {
       const run = document.createElement("button");
       run.textContent = "Terminar ensayo";
       run.onclick = () => { post(`/api/instruments/${encodeURIComponent(i.serial)}/run?sample=${encodeURIComponent(sample.value)}`); sample.value = ""; };
+      const repeat = document.createElement("button");
+      repeat.textContent = "Repetir el ultimo";
+      repeat.dataset.role = "repeat";
+      repeat.title = "El equipo entrega otra vez el resultado de su ultimo ensayo, sin cambiarle nada. El programa no deberia guardarlo de nuevo.";
+      repeat.onclick = () => post(`/api/instruments/${encodeURIComponent(i.serial)}/repeat`, true);
       const power = document.createElement("button");
       power.className = "gris"; power.dataset.role = "power";
       power.onclick = () => post(`/api/instruments/${encodeURIComponent(i.serial)}/power?on=${power.dataset.next}`);
-      actions.append(sample, " ", run, " ", power);
+      actions.append(sample, " ", run, " ", repeat, " ", power);
       if (i.needsAck) {
         const faults = document.createElement("div");
         faults.className = "chico";
@@ -276,7 +285,8 @@ function render(list) {
     td[3].className = i.poweredOn ? "on" : "off";
     td[4].innerHTML = "";
     if (i.kind === "consulta") { const s = document.createElement("span"); s.className = "espera" + (i.waiting > 0 ? " hay" : ""); s.textContent = i.waiting; td[4].appendChild(s); }
-    td[5].textContent = i.runsFinished;
+    td[5].textContent = i.runsFinished + (i.repeats ? " (+" + i.repeats + " repetido" + (i.repeats > 1 ? "s" : "") + ")" : "");
+    tr.querySelector("[data-role=repeat]").disabled = i.runsFinished === 0;
     td[6].textContent = i.lastSample || "";
     td[7].innerHTML = "";
     if (i.kind === "consulta") {

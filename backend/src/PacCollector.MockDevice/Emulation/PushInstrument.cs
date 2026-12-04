@@ -267,8 +267,8 @@ internal sealed class PushInstrument : IEmulatedInstrument
     private readonly EmulatorLog _log;
     private readonly object _gate = new();
     private bool _on = true;
-    private int _runs;
-    private string? _lastSample;
+    private int _runs, _repeats;
+    private RunInfo? _lastRun;
     private string? _lastError;
 
     public PushInstrument(PushModel model, string serial, string name, string collectorHost, int udpPort, EmulatorLog log, int timeoutMs = 5000)
@@ -299,14 +299,28 @@ internal sealed class PushInstrument : IEmulatedInstrument
     // el mensaje que el equipo mandaria por ese ensayo
     public byte[] BuildPayload(RunInfo run) => _model.BuildPayload(this, run);
 
-    public async Task<RunOutcome> FinishRunAsync(RunInfo run, CancellationToken ct)
+    public Task<RunOutcome> FinishRunAsync(RunInfo run, CancellationToken ct) => SendAsync(run, repeated: false, ct);
+
+    // manda otra vez el mensaje del ultimo ensayo: sale igual, porque se arma con los mismos datos
+    public Task<RunOutcome> RepeatLastRunAsync(CancellationToken ct)
+    {
+        RunInfo? run;
+        lock (_gate) run = _lastRun;
+        return run is null
+            ? Task.FromResult(new RunOutcome(false, "el equipo todavia no termino ningun ensayo"))
+            : SendAsync(run, repeated: true, ct);
+    }
+
+    private async Task<RunOutcome> SendAsync(RunInfo run, bool repeated, CancellationToken ct)
     {
         lock (_gate)
         {
             if (!_on) return new RunOutcome(false, "el equipo esta apagado");
         }
 
-        _log.Add(Serial, $"termino el ensayo de la muestra \"{run.SampleId}\": se envia al programa");
+        _log.Add(Serial, repeated
+            ? $"REPETIDO: manda otra vez el resultado de la muestra \"{run.SampleId}\". El programa no deberia guardarlo de nuevo"
+            : $"termino el ensayo de la muestra \"{run.SampleId}\": se envia al programa");
         LimsClient.Result result;
         try
         {
@@ -320,8 +334,12 @@ internal sealed class PushInstrument : IEmulatedInstrument
 
         lock (_gate)
         {
-            _runs++;
-            _lastSample = run.SampleId;
+            if (repeated) _repeats++;
+            else
+            {
+                _runs++;
+                _lastRun = run;
+            }
             _lastError = result.Code == 0 ? null : result.Detail;
         }
         _log.Add(Serial, result.Code == 0 ? $"muestra \"{run.SampleId}\": {result.Detail}" : $"FALLO el envio de \"{run.SampleId}\": {result.Detail}");
@@ -331,7 +349,7 @@ internal sealed class PushInstrument : IEmulatedInstrument
     public InstrumentSnapshot Snapshot()
     {
         lock (_gate)
-            return new InstrumentSnapshot(Serial, Model, Name, "envio", null, _on, 0, _runs, _lastSample, 0, 0, 0, 0, _lastError);
+            return new InstrumentSnapshot(Serial, Model, Name, "envio", null, _on, 0, _runs, _lastRun?.SampleId, 0, 0, 0, 0, _lastError, Repeats: _repeats);
     }
 
     public ValueTask DisposeAsync() => ValueTask.CompletedTask;
