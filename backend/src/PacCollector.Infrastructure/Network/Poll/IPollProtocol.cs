@@ -9,7 +9,11 @@ public sealed record PollStatusReading(
     // en que esta el equipo, como texto para mostrar
     string StatusText,
     // el equipo avisa que tiene un resultado que todavia no se leyo
-    bool HasNewResult);
+    bool HasNewResult,
+    // la "firma" del aviso: un texto que cambia cuando el equipo tiene otra cosa para
+    // entregar (termino otro ensayo). Mientras sea el mismo, el resultado que ofrece es
+    // el que ya se le pidio y no se le vuelve a pedir. Vacio = solo se mira si sigue avisando.
+    string ResultMarker = "");
 
 // LO PROPIO DE UN TIPO DE EQUIPO en la conexion por consulta.
 //
@@ -18,7 +22,7 @@ public sealed record PollStatusReading(
 // del equipo. Eso, que es comun, lo hace el conector (PollConnector, DevicePoller
 // y XmlPollClient). Lo que cambia de un equipo a otro esta aca:
 //   - la etiqueta que envuelve cada mensaje
-//   - el texto de los dos pedidos
+//   - el texto de los dos pedidos, y si el equipo necesita que se le confirme el resultado
 //   - donde viene el numero de serie y como avisa que hay un resultado nuevo
 //   - como se convierte el resultado en una muestra
 //
@@ -35,9 +39,18 @@ public interface IPollProtocol
     string RootTag { get; }
 
     // los DOS pedidos que se le mandan al equipo. Tienen que ser de lectura: el
-    // conector rechaza un protocolo que traiga cualquier otra cosa (ver PollProtocols.EnsureReadOnly).
+    // conector rechaza un protocolo que traiga cualquier otra cosa (ver PollProtocols.EnsureKnownRequests).
     string StatusRequest { get; }
     string ResultRequest { get; }
+
+    // LA CONFIRMACION: "Set ResultAck". Es lo unico que se le manda a un equipo que no
+    // es una pregunta. Le dice "el resultado que me diste ya esta guardado": el equipo
+    // deja de ofrecerlo y pasa al siguiente. null = este tipo de equipo no la usa (el
+    // OptiDist da el resultado por entregado cuando se lo piden).
+    //
+    // Se manda solo si el equipo tiene encendida la opcion "confirmar los resultados" y
+    // solo despues de que la muestra quedo guardada. Es lo mismo que hace IRIS.
+    string? AckRequest => null;
 
     // lee la respuesta de estado. Lanza MalformedMessageException si no se entiende.
     PollStatusReading ReadStatus(string statusXml);
@@ -59,24 +72,28 @@ public static class PollProtocols
         .Concat(PollSpecLoader.LoadBuiltin().Select(spec => (IPollProtocol)new ConfigurablePollProtocol(spec)))
         .ToArray();
 
-    // A un equipo solo se le pregunta: "Get PollStatus" y "Get Result". Cualquier
-    // otro pedido (un "Set", otro argumento) podria cambiar algo en el equipo, asi
-    // que un protocolo que lo traiga no se acepta. La regla queda escrita en el
-    // codigo para que valga tambien para los equipos que se agreguen despues.
-    public static void EnsureReadOnly(IPollProtocol protocol)
+    // LO QUE SE LE PUEDE MANDAR A UN EQUIPO. Son tres mensajes y ninguno mas:
+    //   "Get PollStatus"  pregunta el estado
+    //   "Get Result"      pide el resultado
+    //   "Set ResultAck"   confirma el resultado guardado (solo los equipos que lo necesitan)
+    // Cualquier otro pedido (otro "Set", otro argumento) podria cambiar algo en el
+    // equipo, asi que un protocolo que lo traiga no se acepta. La regla queda escrita
+    // en el codigo para que valga tambien para los equipos que se agreguen despues.
+    public static void EnsureKnownRequests(IPollProtocol protocol)
     {
-        Check(protocol, protocol.StatusRequest, "PollStatus");
-        Check(protocol, protocol.ResultRequest, "Result");
+        Check(protocol, protocol.StatusRequest, "Get", "PollStatus");
+        Check(protocol, protocol.ResultRequest, "Get", "Result");
+        if (protocol.AckRequest is { } ack) Check(protocol, ack, "Set", "ResultAck");
     }
 
-    private static void Check(IPollProtocol protocol, string request, string argument)
+    private static void Check(IPollProtocol protocol, string request, string command, string argument)
     {
-        var expected = $"<{protocol.RootTag} version=\"1\"><Request><command>Get</command><argument>{argument}</argument></Request></{protocol.RootTag}>";
+        var expected = $"<{protocol.RootTag} version=\"1\"><Request><command>{command}</command><argument>{argument}</argument></Request></{protocol.RootTag}>";
         var body = request.StartsWith("<?xml", StringComparison.Ordinal) && request.Contains("?>", StringComparison.Ordinal)
             ? request[(request.IndexOf("?>", StringComparison.Ordinal) + 2)..]
             : request;
         if (!string.Equals(body.Trim(), expected, StringComparison.Ordinal))
             throw new ArgumentException(
-                $"el protocolo de consulta de {protocol.AnalyzerType} trae un pedido que no es \"Get {argument}\": al equipo solo se le pregunta, no se le manda nada mas");
+                $"el protocolo de consulta de {protocol.AnalyzerType} trae un pedido que no es \"{command} {argument}\": al equipo solo se le pregunta el estado, se le pide el resultado y, si lo necesita, se le confirma");
     }
 }

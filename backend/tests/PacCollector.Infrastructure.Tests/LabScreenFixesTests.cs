@@ -285,7 +285,7 @@ public class LabScreenFixesTests
             new OptiDistPollProtocol(),
             new PollDevice("15003", "127.0.0.1", port, ReadResults: false, IntervalMs: 200),
             connectTimeoutMs: 500, receiveTimeoutMs: 500, reconnectDelayMs: 200,
-            onResult: (_, _, _) => Task.FromResult(true),
+            onResult: (_, _, _) => Task.FromResult(PacCollector.Application.Services.ProcessOutcome.Saved),
             state: new PollDeviceState("15003", "127.0.0.1", null),
             log: (text, level) => { lock (lines) lines.Add((text, level)); });
 

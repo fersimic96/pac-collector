@@ -69,15 +69,23 @@ public sealed class SampleProcessingService
         _reinterpreter = new SampleReinterpreter(_interpretation, samples, rawMessages);
     }
 
-    public Task<bool> ProcessRawMessageAsync(ReadOnlyMemory<byte> raw, string? sourceIp, CancellationToken ct = default)
-        => ProcessAsync(RawMessageChannel.Lims, raw, sourceIp, ct);
+    public async Task<bool> ProcessRawMessageAsync(ReadOnlyMemory<byte> raw, string? sourceIp, CancellationToken ct = default)
+        => await ProcessAsync(RawMessageChannel.Lims, raw, sourceIp, ct) == ProcessOutcome.Saved;
 
-    public Task<bool> ProcessPrintMessageAsync(ReadOnlyMemory<byte> raw, string? sourceIp, CancellationToken ct = default)
-        => ProcessAsync(RawMessageChannel.Print, raw, sourceIp, ct);
+    public async Task<bool> ProcessPrintMessageAsync(ReadOnlyMemory<byte> raw, string? sourceIp, CancellationToken ct = default)
+        => await ProcessAsync(RawMessageChannel.Print, raw, sourceIp, ct) == ProcessOutcome.Saved;
 
     // un resultado que entrego un equipo al que se le pregunto. El tipo de equipo
     // no viene en el mensaje: lo sabe el conector por el catalogo.
-    public Task<bool> ProcessPollResultAsync(
+    // Devuelve true si se guardo una muestra nueva.
+    public async Task<bool> ProcessPollResultAsync(
+        ReadOnlyMemory<byte> raw, string analyzerType, string? sourceIp, CancellationToken ct = default)
+        => await ProcessPollResultOutcomeAsync(raw, analyzerType, sourceIp, ct) == ProcessOutcome.Saved;
+
+    // lo mismo, pero diciendo en que quedo el resultado. El conector por consulta lo
+    // necesita para saber si le puede confirmar el resultado al equipo: se confirma
+    // lo que quedo guardado, sea recien o de antes.
+    public Task<ProcessOutcome> ProcessPollResultOutcomeAsync(
         ReadOnlyMemory<byte> raw, string analyzerType, string? sourceIp, CancellationToken ct = default)
         => ProcessAsync(RawMessageChannel.Poll, raw, sourceIp, ct, analyzerType);
 
@@ -98,7 +106,7 @@ public sealed class SampleProcessingService
     public Task<ReinterpretResult> ReinterpretAsync(RawMessage message, CancellationToken ct = default)
         => _reinterpreter.ReinterpretAsync(message, ct);
 
-    private async Task<bool> ProcessAsync(
+    private async Task<ProcessOutcome> ProcessAsync(
         RawMessageChannel channel,
         ReadOnlyMemory<byte> raw,
         string? sourceIp,
@@ -116,7 +124,7 @@ public sealed class SampleProcessingService
         if (interpreted.IsUnknown)
         {
             await _journal.UnknownAsync(rawId, raw, interpreted.AnalyzerType, sourceIp, interpreted.UnknownReason!, now, ct);
-            return false;
+            return ProcessOutcome.NotStored;
         }
         if (interpreted.Failure is { } failure)
         {
@@ -141,19 +149,25 @@ public sealed class SampleProcessingService
         if (!await _catalog.RegisterContactAsync(sample, analyzerType, channel, sourceIp, now, ct))
         {
             await _journal.InstrumentDisabledAsync(rawId, sample.Serial.AsString, ct);
-            return false;
+            return ProcessOutcome.NotStored;
         }
 
         // 5) repetida
         var stored = await _duplicates.FindAsync(sample, ct);
         if (stored.Incomplete is not null)
-            return await CompleteStoredAsync(rawId, stored.Incomplete, sample, ct);
+        {
+            await CompleteStoredAsync(rawId, stored.Incomplete, sample, ct);
+            return ProcessOutcome.Saved;
+        }
         if (stored.Changed is not null)
-            return await UpdateStoredAsync(rawId, stored.Changed, sample, now, ct);
+        {
+            await UpdateStoredAsync(rawId, stored.Changed, sample, now, ct);
+            return ProcessOutcome.Saved;
+        }
         if (stored.Duplicate)
         {
             await _journal.DuplicateAsync(rawId, sample, ct);
-            return false;
+            return ProcessOutcome.AlreadyStored;
         }
 
         // 6) guardar la muestra
@@ -177,13 +191,13 @@ public sealed class SampleProcessingService
 
         // 8) avisar
         Announce(sample);
-        return true;
+        return ProcessOutcome.Saved;
     }
 
     // Completa una muestra guardada con el mismo ensayo recibido entero por otro
     // camino (ver DuplicateCheck). La muestra conserva su identidad (uuid) y cuando
     // se recibio por primera vez; no se cuenta como una muestra mas del equipo.
-    private async Task<bool> CompleteStoredAsync(long rawId, Sample stored, Sample complete, CancellationToken ct)
+    private async Task CompleteStoredAsync(long rawId, Sample stored, Sample complete, CancellationToken ct)
     {
         var merged = complete with { Uuid = stored.Uuid, ReceivedAt = stored.ReceivedAt };
         try
@@ -200,7 +214,6 @@ public sealed class SampleProcessingService
         // se exporta de nuevo: los archivos anteriores salieron del ensayo incompleto
         await _exporter.ExportAsync(merged, ct);
         Announce(merged);
-        return true;
     }
 
     // El equipo volvio a mandar un ensayo que ya estaba guardado, con algun dato distinto
@@ -208,7 +221,7 @@ public sealed class SampleProcessingService
     // vuelve a exportar, para que al LIMS no le llegue dos veces el mismo ensayo. Ademas
     // queda un aviso en la muestra y en el registro, porque lo que ya se exporto puede
     // tener los datos anteriores. La muestra conserva su identidad y cuando se recibio.
-    private async Task<bool> UpdateStoredAsync(long rawId, Sample stored, Sample resent, DateTimeOffset now, CancellationToken ct)
+    private async Task UpdateStoredAsync(long rawId, Sample stored, Sample resent, DateTimeOffset now, CancellationToken ct)
     {
         var merged = resent with { Uuid = stored.Uuid, ReceivedAt = stored.ReceivedAt };
         merged = SampleComparison.WithResentNote(merged, now);
@@ -224,7 +237,6 @@ public sealed class SampleProcessingService
 
         await _exporter.TryAsync("mark_raw_processed", merged, () => _journal.ProcessedAsync(rawId, merged));
         _events.Publish(new DomainEvent.SampleUpdated(merged.Uuid, merged.Serial.AsString, merged.SampleIdentifier));
-        return true;
     }
 
     private void Announce(Sample sample)

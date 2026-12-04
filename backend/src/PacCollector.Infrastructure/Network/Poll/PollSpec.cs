@@ -9,7 +9,8 @@ namespace PacCollector.Infrastructure.Network.Poll;
 // propio y se leen con codigo (OptiDistProtocol).
 //
 // Lo que una ficha NO puede cambiar: los pedidos. Al equipo solo se le manda
-// "Get PollStatus" y "Get Result"; la ficha da la etiqueta que los envuelve y nada mas.
+// "Get PollStatus", "Get Result" y, si la ficha dice que lo necesita, la confirmacion
+// "Set ResultAck". La ficha da la etiqueta que los envuelve y nada mas.
 public sealed class PollSpec
 {
     public string PluginId { get; set; } = "";
@@ -37,6 +38,10 @@ public sealed class PollMessageSpec
     public string RootTag { get; set; } = "";
     public PollStatusSpec Status { get; set; } = new();
     public PollResultSpec Result { get; set; } = new();
+    // true: el equipo sigue ofreciendo el mismo resultado hasta que se le confirma
+    // ("Set ResultAck"). La confirmacion se manda solo si ademas el equipo tiene
+    // encendida la opcion "confirmar los resultados" en el catalogo.
+    public bool ResultAck { get; set; }
 }
 
 // como leer la respuesta de estado
@@ -52,6 +57,10 @@ public sealed class PollStatusSpec
     // quiere decir "hay un resultado sin leer" (0 = el primero)
     public string NewDataField { get; set; } = "ulNewData";
     public int NewResultBit { get; set; }
+    // campos del estado que cambian cuando el equipo termina otro ensayo (la muestra,
+    // la hora de fin). Junto con el numero de novedades forman la "firma" del aviso:
+    // mientras no cambie, no se vuelve a pedir un resultado que ya se pidio.
+    public List<string> ResultMarkerFields { get; set; } = new();
 }
 
 // como leer el resultado y armar la muestra

@@ -79,6 +79,19 @@ public class PollProtocolTests
         public IPollResultInterpreter CreateInterpreter() => new TestInterpreter();
     }
 
+    // un protocolo con una "confirmacion" que puede ser cualquier cosa
+    private sealed class AckProtocol(string command, string argument) : IPollProtocol
+    {
+        public string AnalyzerType => "OptiTest";
+        public string RootTag => "OptiTest";
+        public string StatusRequest => "<?xml version=\"1.0\" encoding=\"UTF-8\"?><OptiTest version=\"1\"><Request><command>Get</command><argument>PollStatus</argument></Request></OptiTest>";
+        public string ResultRequest => "<?xml version=\"1.0\" encoding=\"UTF-8\"?><OptiTest version=\"1\"><Request><command>Get</command><argument>Result</argument></Request></OptiTest>";
+        public string? AckRequest => $"<?xml version=\"1.0\" encoding=\"UTF-8\"?><OptiTest version=\"1\"><Request><command>{command}</command><argument>{argument}</argument></Request></OptiTest>";
+        public PollStatusReading ReadStatus(string statusXml) => new("1", "", false);
+        public string ReadSampleId(string resultXml) => "";
+        public IPollResultInterpreter CreateInterpreter() => new TestInterpreter();
+    }
+
     private static string Tag(string xml, string name)
         => Regex.Match(xml, $"<{name}>([^<]*)</{name}>").Groups[1].Value;
 
@@ -237,14 +250,34 @@ public class PollProtocolTests
         act.Should().Throw<ArgumentException>().WithMessage("*solo se le pregunta*");
     }
 
+    [Theory]
+    [InlineData("Set", "SendAllResult")]     // otra orden
+    [InlineData("Set", "ClaimedByClient")]
+    [InlineData("Get", "ResultAck")]
+    [InlineData("Set", "ResultAck><x")]
+    public void AProtocolWhoseConfirmationIsNotSetResultAck_IsRejected(string command, string argument)
+    {
+        var act = () => NewConnector(new IPollProtocol[] { new AckProtocol(command, argument) });
+
+        act.Should().Throw<ArgumentException>().WithMessage("*Set ResultAck*");
+    }
+
+    [Fact]
+    public void TheOnlyOrderAProtocolCanCarry_IsTheConfirmation()
+    {
+        var act = () => PollProtocols.EnsureKnownRequests(new AckProtocol("Set", "ResultAck"));
+
+        act.Should().NotThrow();
+    }
+
     [Fact]
     public void EveryBuiltinProtocol_OnlyAsks()
     {
         PollProtocols.Builtin.Should().NotBeEmpty();
         foreach (var protocol in PollProtocols.Builtin)
         {
-            var check = () => PollProtocols.EnsureReadOnly(protocol);
-            check.Should().NotThrow($"el protocolo de {protocol.AnalyzerType} solo puede traer Get PollStatus y Get Result");
+            var check = () => PollProtocols.EnsureKnownRequests(protocol);
+            check.Should().NotThrow($"el protocolo de {protocol.AnalyzerType} solo puede traer Get PollStatus, Get Result y la confirmacion");
         }
     }
 
@@ -258,6 +291,7 @@ public class PollProtocolTests
         optidist.ResultRequest.Should().Be(OptiDistProtocol.ResultRequest);
         Encoding.UTF8.GetByteCount(optidist.StatusRequest).Should().Be(143, "el pedido no cambio ni un byte");
         Encoding.UTF8.GetByteCount(optidist.ResultRequest).Should().Be(139);
+        optidist.AckRequest.Should().BeNull("al OptiDist no se le confirma nada");
 
         var status = optidist.ReadStatus(File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "Fixtures", "optidist-status.xml")));
         status.SerialNumber.Should().Be("15003");
