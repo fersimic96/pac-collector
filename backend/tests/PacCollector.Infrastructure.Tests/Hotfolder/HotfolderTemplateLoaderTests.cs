@@ -6,12 +6,12 @@ namespace PacCollector.Infrastructure.Tests.Hotfolder;
 public class HotfolderTemplateLoaderTests
 {
     [Fact]
-    public void LoadAll_EmbeddedOnly_ReturnsThreeBuiltins()
+    public void LoadAll_EmbeddedOnly_ReturnsTheBuiltins()
     {
         var templates = HotfolderTemplateLoader.LoadAll();
-        templates.Should().HaveCount(3);
+        templates.Should().HaveCount(4);
         templates.Select(t => t.Name).Should()
-            .BeEquivalentTo(new[] { "lims-ethernet-txt", "csv-all", "curve-csv" });
+            .BeEquivalentTo(new[] { "lims-ethernet-txt", "csv-all", "curve-csv", "optidist-iris-txt" });
     }
 
     [Fact]
@@ -19,7 +19,7 @@ public class HotfolderTemplateLoaderTests
     {
         var fake = Path.Combine(Path.GetTempPath(), "nonexistent-" + Guid.NewGuid().ToString("N"));
         var templates = HotfolderTemplateLoader.LoadAll(fake);
-        templates.Should().HaveCount(3);
+        templates.Should().HaveCount(4);
     }
 
     [Fact]
@@ -32,7 +32,7 @@ public class HotfolderTemplateLoaderTests
 
             var templates = HotfolderTemplateLoader.LoadAll(dir);
 
-            templates.Should().HaveCount(3);
+            templates.Should().HaveCount(4);
             templates.Should().NotContain(t => t.Name == "broken");
         }
         finally { TryDelete(dir); }
@@ -55,10 +55,43 @@ public class HotfolderTemplateLoaderTests
 
             var templates = HotfolderTemplateLoader.LoadAll(dir);
 
-            templates.Should().HaveCount(4);
+            templates.Should().HaveCount(5);
             templates.Should().Contain(t => t.Name == "my-custom");
         }
         finally { TryDelete(dir); }
+    }
+
+    [Fact]
+    public void LoadAll_OverrideWithUnknownEncoding_IsSkipped()
+    {
+        var dir = CreateTempDir();
+        try
+        {
+            File.WriteAllText(Path.Combine(dir, "raro.json"), """
+            {
+              "name": "raro",
+              "filenameTemplate": "{Serial}.txt",
+              "encoding": "ebcdic",
+              "lines": ["x"]
+            }
+            """);
+
+            HotfolderTemplateLoader.LoadAll(dir).Should().NotContain(t => t.Name == "raro");
+        }
+        finally { TryDelete(dir); }
+    }
+
+    [Fact]
+    public void OptiDistIrisTemplate_NamesTheFileAsTheSample_InWindows1252()
+    {
+        var tpl = HotfolderTemplateLoader.LoadAll().Single(t => t.Name == "optidist-iris-txt");
+
+        tpl.FilenameTemplate.Should().Be("{SampleIdentifier|Serial}.txt");
+        tpl.KeepSpacesInFilename.Should().BeTrue();
+        tpl.Encoding.Should().Be("windows-1252");
+        // las demas plantillas siguen en UTF-8 y con "_" en lugar de espacios
+        HotfolderTemplateLoader.LoadAll().Where(t => t.Name != "optidist-iris-txt")
+            .Should().OnlyContain(t => t.Encoding == "utf-8" && !t.KeepSpacesInFilename);
     }
 
     [Fact]

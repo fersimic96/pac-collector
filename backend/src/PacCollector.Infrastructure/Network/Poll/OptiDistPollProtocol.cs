@@ -19,7 +19,9 @@ public sealed class OptiDistPollProtocol : IPollProtocol
     {
         var status = OptiDistProtocol.ParseStatus(statusXml);
         // el OptiDist avisa "hay un resultado" con el primer bit de ulNewData
-        return new PollStatusReading(status.SerialNumber, status.DistillationStatusText, status.HasNewResult);
+        // la firma del aviso: el numero de novedades y la muestra que el equipo tiene en pantalla
+        return new PollStatusReading(status.SerialNumber, status.DistillationStatusText, status.HasNewResult,
+            ResultMarker: $"{status.NewData}|{status.SampleNo}");
     }
 
     public string ReadSampleId(string resultXml) => OptiDistProtocol.ParseResult(resultXml).SampleNo;

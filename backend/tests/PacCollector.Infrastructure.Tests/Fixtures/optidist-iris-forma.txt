@@ -1,0 +1,146 @@
+^Status:\ .*$
+^Instrument:\ .*$
+^Probe\ serial\ number:\ .*$
+^$
+^Sample:\ .*$
+^Description:\ .*$
+^Start\ of\ distillation:\ (\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3})?$
+^End\ of\ distillation:\ (\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3})?$
+^Standard:\ .*$
+^Group:\ (-?\d+)$
+^Temp\.\ unit:\ .*$
+^Product:\ .*$
+^$
+^Percent\ recovery:\ (-?\d+\.\d|NaN)$
+^Corr\.\ recovery:\ (-?\d+\.\d|NaN)$
+^Residue:\ (-?\d+\.\d|NaN)$
+^Barom\.\ pressure:\ (-?\d+\.\d|NaN)$
+^Total\ recovery:\ (-?\d+\.\d|NaN)$
+^Corr\.\ total\ recovery:\ (-?\d+\.\d|NaN)$
+^Observed\ loss:\ (-?\d+\.\d|NaN)$
+^Corr\.\ loss:\ (-?\d+\.\d|NaN)$
+^Condenser\ temp\.:\ (-?\d+\.\d|NaN)$
+^Receiver\ temp\.:\ (-?\d+\.\d|NaN)$
+^Ambient\ temp\.:\ (-?\d+\.\d|NaN)$
+^$
+^User\(Instrument\):\ .*$
+^Heating\ mode:\ (-?\d+)$
+^FBP\ .*$
+^Final\ heating\ adjustment:\ (-?\d+\.\d|NaN)$
+^Stop\ condition:\ (-?\d+)$
+^Temp\.\ stop:\ (-?\d+\.\d|NaN)$
+^$
+^PRODUCT$
+^========$
+^Sample:\ .*$
+^Product\ name:\ .*$
+^Date:\ (\d{4}-\d\d-\d\d)?$
+^Heater\ temp\.\ 1:\ (-?\d+\.\d|NaN)$
+^Heater\ temp\.\ 2:\ (-?\d+\.\d|NaN)$
+^Condenser\ temp\.\ start:\ (-?\d+\.\d|NaN)$
+^Condenser\ temp\.\ end:\ (-?\d+\.\d|NaN)$
+^Condenser\ temp\.\ delta:\ (NaN)$
+^Receiver\ temp\.\ start:\ (-?\d+\.\d|NaN)$
+^Receiver\ temp\.\ end:\ (-?\d+\.\d|NaN)$
+^Distillation\ rate:\ (-?\d+\.\d|NaN)$
+^FBP\ .*$
+^Final\ power\ adjustment\ at:\ (NaN)$
+^Dry\ point\ delay:\ (NaN)$
+^FBP\ .*$
+^FBP\ .*$
+^Initial\ heat\ switch\ time:\ (-?\d+\.\d|NaN)$
+^$
+^STANDARD$
+^========$
+^Standard\ name:\ .*$
+^Thermometer:\ (-?\d+)$
+^Distillation\ group:\ (-?\d+)$
+^Min\.\ distillation\ rate:\ (NaN)$
+^Max\.\ distillation\ rate:\ (NaN)$
+^Min\.\ condenser\ temp\.:\ (-?\d+\.\d|NaN)$
+^Max\.\ condenser\ temp\.:\ (-?\d+\.\d|NaN)$
+^Min\.\ receiver\ temp\.:\ (-?\d+\.\d|NaN)$
+^Max\.\ receiver\ temp\.:\ (-?\d+\.\d|NaN)$
+^Min\.\ IBP\ time:\ (-?\d+)$
+^Max\.\ IBP\ time:\ (-?\d+)$
+^Min\.\ 5%\ time:\ (-?\d+|NaN)$
+^Max\.\ 5%\ time:\ (-?\d+|NaN)$
+^Min\.\ FBP\ time:\ (-?\d+)$
+^Max\.\ FBP\ time:\ (-?\d+)$
+^$
+^Corrected$
+^=========\ $
+^IBP\ (-?\d+\.\d|NaN)$
+^5%\ (-?\d+\.\d|NaN)$
+^10%\ (-?\d+\.\d|NaN)$
+^15%\ (-?\d+\.\d|NaN)$
+^20%\ (-?\d+\.\d|NaN)$
+^30%\ (-?\d+\.\d|NaN)$
+^40%\ (-?\d+\.\d|NaN)$
+^50%\ (-?\d+\.\d|NaN)$
+^60%\ (-?\d+\.\d|NaN)$
+^70%\ (-?\d+\.\d|NaN)$
+^80%\ (-?\d+\.\d|NaN)$
+^85%\ (-?\d+\.\d|NaN)$
+^90%\ (-?\d+\.\d|NaN)$
+^95%\ (-?\d+\.\d|NaN)$
+^FBP\ (-?\d+\.\d|NaN)$
+^$
+^RECUPERADO\ A\ 250\ C\ (-?\d+\.\d|NaN)$
+^RECUPERADO\ A\ 350\ C\ (-?\d+\.\d|NaN)$
+^$
+^Evaporated$
+^==========$
+^IBP\ (-?\d+\.\d|NaN)$
+^5%\ (-?\d+\.\d|NaN)$
+^10%\ (-?\d+\.\d|NaN)$
+^15%\ (-?\d+\.\d|NaN)$
+^20%\ (-?\d+\.\d|NaN)$
+^30%\ (-?\d+\.\d|NaN)$
+^40%\ (-?\d+\.\d|NaN)$
+^50%\ (-?\d+\.\d|NaN)$
+^60%\ (-?\d+\.\d|NaN)$
+^70%\ (-?\d+\.\d|NaN)$
+^80%\ (-?\d+\.\d|NaN)$
+^85%\ (-?\d+\.\d|NaN)$
+^90%\ (-?\d+\.\d|NaN)$
+^95%\ (-?\d+\.\d|NaN)$
+^FBP\ (-?\d+\.\d|NaN)$
+^$
+^EVAPORADO\ A\ 70\ C\ (-?\d+\.\d|NaN)$
+^EVAPORADO\ A\ 100\ C\ (-?\d+\.\d|NaN)$
+^EVAPORADO\ A\ 150\ C\ (-?\d+\.\d|NaN)$
+^$
+^Heating$
+^=======$
+^(-?\d+\.\d|NaN)$
+^(-?\d+\.\d|NaN)$
+^(-?\d+\.\d|NaN)$
+^(-?\d+\.\d|NaN)$
+^(-?\d+\.\d|NaN)$
+^(-?\d+\.\d|NaN)$
+^(-?\d+\.\d|NaN)$
+^(-?\d+\.\d|NaN)$
+^(-?\d+\.\d|NaN)$
+^(-?\d+\.\d|NaN)$
+^(-?\d+\.\d|NaN)$
+^(-?\d+\.\d|NaN)$
+^(-?\d+\.\d|NaN)$
+^$
+^Rate$
+^====$
+^(-?\d+|NaN)\ seg$
+^(-?\d+\.\d)\ ml/min$
+^(-?\d+\.\d)\ ml/min$
+^(-?\d+\.\d)\ ml/min$
+^(-?\d+\.\d)\ ml/min$
+^(-?\d+\.\d)\ ml/min$
+^(-?\d+\.\d)\ ml/min$
+^(-?\d+\.\d)\ ml/min$
+^(-?\d+\.\d)\ ml/min$
+^(-?\d+\.\d)\ ml/min$
+^(-?\d+\.\d)\ ml/min$
+^(-?\d+\.\d)\ ml/min$
+^\ $
+^Barom\.\ Correction:$
+^==================$

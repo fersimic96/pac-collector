@@ -1,0 +1,51 @@
+# EL EMULADOR DE EQUIPOS, con una COPIA DE PRUEBA del programa.
+#
+# Levanta dos cosas, separadas del programa instalado:
+#
+#   programa   una copia de PAC Collector construida con el codigo de esta carpeta.
+#              Pantalla: http://localhost:5184
+#   equipos    el emulador (pac-mock lab): un equipo de cada tipo.
+#              Panel:    http://localhost:5185
+#
+# No comparte nada con el programa instalado: otro nombre de proyecto, otros puertos,
+# otra base de datos (volumen pac-emulador-data) y otra carpeta de salida
+# (emulador/salida). Los puertos de los equipos (3000, 9980, 631, 9100) no se publican
+# en la PC: el emulador le habla a la copia por la red interna de Docker.
+#
+#   encender:  docker compose -f docker-compose.emulador.yml up -d --build
+#   apagar:    docker compose -f docker-compose.emulador.yml down
+name: pac-emulador
+
+services:
+  programa:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: pac-emulador-programa:prueba
+    container_name: pac-emulador-programa
+    environment:
+      TZ: ${TZ:-America/Argentina/Buenos_Aires}
+    ports:
+      - "127.0.0.1:5184:5174/tcp"
+    volumes:
+      - pac-emulador-data:/data
+      - ./emulador/salida:/export
+
+  equipos:
+    build:
+      context: .
+      dockerfile: Dockerfile
+      target: emulador
+    image: pac-emulador-equipos:prueba
+    container_name: pac-emulador-equipos
+    environment:
+      TZ: ${TZ:-America/Argentina/Buenos_Aires}
+    # --setup-collector deja cargados en la copia de prueba todos los equipos emulados
+    command: ["--collector", "programa", "--setup-collector", "http://programa:5174"]
+    ports:
+      - "127.0.0.1:5185:5185/tcp"
+    depends_on:
+      - programa
+
+volumes:
+  pac-emulador-data:

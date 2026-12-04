@@ -26,6 +26,7 @@ export interface Draft {
   pollPort: string;
   pollIntervalMs: string;
   pollReadResults: boolean;
+  pollAckResults: boolean;
 }
 
 export const EMPTY_DRAFT: Draft = {
@@ -40,6 +41,7 @@ export const EMPTY_DRAFT: Draft = {
   pollPort: "8825",
   pollIntervalMs: "1000",
   pollReadResults: false,
+  pollAckResults: false,
 };
 
 export function draftOf(i: InstrumentOutputDTO): Draft {
@@ -55,6 +57,7 @@ export function draftOf(i: InstrumentOutputDTO): Draft {
     pollPort: String(i.pollPort),
     pollIntervalMs: String(i.pollIntervalMs),
     pollReadResults: i.pollReadResults,
+    pollAckResults: i.pollAckResults,
   };
 }
 
@@ -71,6 +74,8 @@ export function inputOf(d: Draft): SaveInstrumentInputDTO {
     input.pollPort = Number.parseInt(d.pollPort, 10);
     input.pollIntervalMs = Number.parseInt(d.pollIntervalMs, 10);
     input.pollReadResults = d.pollReadResults;
+    // sin leer resultados no hay nada que confirmar
+    input.pollAckResults = d.pollReadResults && d.pollAckResults;
   }
   return input;
 }

@@ -25,6 +25,7 @@ const optiDist: InstrumentOutputDTO = {
   pollPort: 8825,
   pollIntervalMs: 1000,
   pollReadResults: true,
+  pollAckResults: false,
   online: true,
   addressUnavailable: false,
   waitingForFolder: 0,

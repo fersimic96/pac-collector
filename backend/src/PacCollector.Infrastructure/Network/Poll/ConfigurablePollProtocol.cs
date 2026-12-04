@@ -10,7 +10,7 @@ namespace PacCollector.Infrastructure.Network.Poll;
 
 // UN PROTOCOLO DE CONSULTA ARMADO DESDE UNA FICHA (PollSpec). Hace para cualquier
 // equipo lo que OptiDistPollProtocol hace para el OptiDist: da la etiqueta y los
-// dos pedidos, lee el estado y convierte el resultado en una muestra. Que campo es
+// pedidos, lee el estado y convierte el resultado en una muestra. Que campo es
 // cada cosa lo dice la ficha; aca no se nombra a ningun equipo.
 public sealed class ConfigurablePollProtocol : IPollProtocol
 {
@@ -29,23 +29,31 @@ public sealed class ConfigurablePollProtocol : IPollProtocol
     public string AnalyzerType => _spec.AnalyzerType;
     public string RootTag => _spec.Poll.RootTag;
 
-    // Los dos pedidos se arman aca, siempre iguales: lo unico que pone la ficha es la
+    // Los pedidos se arman aca, siempre iguales: lo unico que pone la ficha es la
     // etiqueta, y ya se reviso que sea una sola palabra.
-    public string StatusRequest => Request("PollStatus");
-    public string ResultRequest => Request("Result");
+    public string StatusRequest => Request("Get", "PollStatus");
+    public string ResultRequest => Request("Get", "Result");
 
-    private string Request(string argument)
-        => $"<?xml version=\"1.0\" encoding=\"UTF-8\"?><{RootTag} version=\"1\"><Request><command>Get</command><argument>{argument}</argument></Request></{RootTag}>";
+    // la confirmacion del resultado guardado. La ficha solo dice si el equipo la
+    // necesita ("resultAck": true); el texto del mensaje no se puede cambiar.
+    public string? AckRequest => _spec.Poll.ResultAck ? Request("Set", "ResultAck") : null;
+
+    private string Request(string command, string argument)
+        => $"<?xml version=\"1.0\" encoding=\"UTF-8\"?><{RootTag} version=\"1\"><Request><command>{command}</command><argument>{argument}</argument></Request></{RootTag}>";
 
     public PollStatusReading ReadStatus(string statusXml)
     {
         var status = Section(statusXml, _spec.Poll.Status.Element);
         var s = _spec.Poll.Status;
-        var newData = ulong.TryParse(Text(status, s.NewDataField), NumberStyles.Integer, Inv, out var bits) ? bits : 0UL;
+        var newDataText = Text(status, s.NewDataField);
+        var newData = ulong.TryParse(newDataText, NumberStyles.Integer, Inv, out var bits) ? bits : 0UL;
+        // la firma del aviso: el numero de novedades y los campos que nombre la ficha
+        var marker = string.Join("|", new[] { newDataText }.Concat(s.ResultMarkerFields.Select(field => Text(status, field))));
         return new PollStatusReading(
             SerialNumber: Text(status, s.SerialField),
             StatusText: s.StatusTextField.Length > 0 ? Text(status, s.StatusTextField) : string.Empty,
-            HasNewResult: (newData & (1UL << s.NewResultBit)) != 0);
+            HasNewResult: (newData & (1UL << s.NewResultBit)) != 0,
+            ResultMarker: marker);
     }
 
     public string ReadSampleId(string resultXml)

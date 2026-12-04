@@ -4,3 +4,5 @@
 *.ico binary
 *.jpg binary
 *.pdf binary
+# los .bat se abren con doble clic en Windows
+*.bat text eol=crlf

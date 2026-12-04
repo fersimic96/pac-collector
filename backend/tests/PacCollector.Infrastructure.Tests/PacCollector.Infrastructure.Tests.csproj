@@ -24,12 +24,15 @@
     <ProjectReference Include="..\..\src\PacCollector.Infrastructure\PacCollector.Infrastructure.csproj" />
     <ProjectReference Include="..\..\src\PacCollector.Domain\PacCollector.Domain.csproj" />
     <ProjectReference Include="..\..\src\PacCollector.Application\PacCollector.Application.csproj" />
+    <!-- el emulador de equipos: las pruebas lo enfrentan con los conectores reales -->
+    <ProjectReference Include="..\..\src\PacCollector.MockDevice\PacCollector.MockDevice.csproj" />
   </ItemGroup>
 
   <ItemGroup>
     <Content Include="Fixtures\*.bin" CopyToOutputDirectory="PreserveNewest" />
     <Content Include="Fixtures\*.xml" CopyToOutputDirectory="PreserveNewest" />
     <Content Include="Fixtures\*.json" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="Fixtures\*.txt" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 
 </Project>

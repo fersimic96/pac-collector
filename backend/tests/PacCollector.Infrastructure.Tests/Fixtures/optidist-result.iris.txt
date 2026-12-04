@@ -1,0 +1,247 @@
+Status: C
+Instrument: 00001
+Probe serial number: 
+
+Sample: TemplateResult
+Description: Template result for LIMS configuration
+Start of distillation: 2010-11-25T18:02:21.000
+End of distillation: 2010-11-25T18:38:24.000
+Standard: ASTM D 86 - G2
+Group: 2
+Temp. unit: C
+Product: NAPH
+
+Percent recovery: 97.3
+Corr. recovery: 97.6
+Residue: 1.0
+Barom. pressure: 99.0
+Total recovery: 98.3
+Corr. total recovery: 98.6
+Observed loss: 1.7
+Corr. loss: 1.4
+Condenser temp.: 2.2
+Receiver temp.: 15.4
+Ambient temp.: 22.0
+
+User(Instrument): PAC
+Heating mode: 0
+FBP detection mode: 0
+Final heating adjustment: 0.2
+Stop condition: 2
+Temp. stop: 198.0
+
+PRODUCT
+========
+Sample: TemplateResult
+Product name: NAPH
+Date: 2010-11-25
+Heater temp. 1: 362.3
+Heater temp. 2: 445.0
+Condenser temp. start: 2.2
+Condenser temp. end: 2.2
+Condenser temp. delta: NaN
+Receiver temp. start: 15.6
+Receiver temp. end: 15.6
+Distillation rate: 4.5
+FBP detection at: NaN
+Final power adjustment at: NaN
+Dry point delay: NaN
+FBP time max.: 300
+FBP temp. drop: 2.0
+Initial heat switch time: 0.0
+
+STANDARD
+========
+Standard name: ASTM D 86 - G2
+Thermometer: 0
+Distillation group: 2
+Min. distillation rate: NaN
+Max. distillation rate: NaN
+Min. condenser temp.: 0.0
+Max. condenser temp.: 5.0
+Min. receiver temp.: 13.0
+Max. receiver temp.: 18.0
+Min. IBP time: 5
+Max. IBP time: 10
+Min. 5% time: 60
+Max. 5% time: 100
+Min. FBP time: 0
+Max. FBP time: 5
+
+Corrected
+========= 
+IBP 100.9
+5% 104.4
+10% 105.4
+15% 105.8
+20% 106.3
+30% 107.6
+40% 109.0
+50% 111.1
+60% 113.7
+70% 117.2
+80% 122.5
+85% 126.0
+90% 130.5
+95% 138.6
+FBP 149.5
+
+RECUPERADO A 250 C 0.7
+RECUPERADO A 350 C 1.7
+
+Evaporated
+==========
+IBP 100.9
+5% 103.8
+10% 105.2
+15% 105.6
+20% 106.1
+30% 107.5
+40% 108.7
+50% 110.7
+60% 113.2
+70% 116.5
+80% 121.4
+85% 124.7
+90% 128.9
+95% 135.0
+FBP 149.5
+
+EVAPORADO A 70 C 2.6
+EVAPORADO A 100 C 3.5
+EVAPORADO A 150 C 5.4
+
+Heating
+=======
+524.4
+472.4
+423.2
+403.3
+412.4
+411.2
+413.6
+422.9
+427.0
+441.3
+455.2
+468.6
+490.5
+
+Rate
+====
+392 seg
+7.1 ml/min
+5.8 ml/min
+4.3 ml/min
+4.2 ml/min
+4.5 ml/min
+4.5 ml/min
+4.4 ml/min
+4.5 ml/min
+4.4 ml/min
+4.4 ml/min
+4.2 ml/min
+ 
+Barom. Correction:
+==================
+100.9
+102.4
+103.2
+103.7
+104.1
+104.4
+104.7
+104.9
+105.1
+105.4
+105.4
+105.5
+105.6
+105.6
+105.7
+105.8
+105.8
+106.0
+106.1
+106.2
+106.3
+106.4
+106.6
+106.7
+106.8
+107.0
+107.2
+107.4
+107.5
+107.5
+107.6
+107.6
+107.8
+107.9
+108.0
+108.2
+108.3
+108.5
+108.7
+108.8
+109.0
+109.2
+109.3
+109.5
+109.7
+110.0
+110.2
+110.4
+110.6
+110.8
+111.1
+111.3
+111.6
+111.8
+112.0
+112.3
+112.6
+112.9
+113.2
+113.4
+113.7
+114.0
+114.3
+114.6
+114.9
+115.3
+115.6
+116.0
+116.4
+116.8
+117.2
+117.7
+118.1
+118.6
+119.1
+119.7
+120.1
+120.7
+121.3
+121.8
+122.5
+123.2
+123.9
+124.5
+125.2
+126.0
+126.8
+127.7
+128.5
+129.5
+130.5
+131.7
+132.9
+134.5
+136.2
+138.6
+142.5
+148.2
+
+
+

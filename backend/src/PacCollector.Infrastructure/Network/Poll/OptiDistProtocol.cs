@@ -186,6 +186,36 @@ public static class OptiDistProtocol
         return values;
     }
 
+    /// <summary>
+    /// Las listas de valores del resultado: las etiquetas que terminan en "_bin"
+    /// (curvas de temperatura, de calentamiento, de caudal, resultados de las
+    /// especificaciones). Cada lista queda con su nombre completo, por ejemplo
+    /// "DistData.alVapTempCorrected_bin", y con los valores TAL COMO los manda el
+    /// equipo, sin dividir: 34200 son 34,2 grados. Una posicion "sin dato" queda en null.
+    ///
+    /// No se guardan con la muestra: se leen del mensaje original cuando hacen falta
+    /// (hoy, para armar el archivo de LIMS igual al de IRIS).
+    /// </summary>
+    public static IReadOnlyDictionary<string, IReadOnlyList<double?>> ReadArrays(string xml)
+    {
+        var result = RequireSection(ParseXml(xml), "Result");
+        var arrays = new SortedDictionary<string, IReadOnlyList<double?>>(StringComparer.Ordinal);
+        CollectArrays(result, string.Empty, arrays);
+        return arrays;
+    }
+
+    private static void CollectArrays(XElement element, string prefix, IDictionary<string, IReadOnlyList<double?>> target)
+    {
+        foreach (var child in element.Elements())
+        {
+            var name = child.Name.LocalName;
+            if (name.EndsWith("_bin", StringComparison.Ordinal))
+                target[$"{prefix}{name}"] = ParseHexArray(element, name, divisor: 1);
+            else if (child.HasElements)
+                CollectArrays(child, $"{prefix}{name}.", target);
+        }
+    }
+
     private static void FlattenScalars(XElement element, string prefix, IDictionary<string, string> target)
     {
         foreach (var child in element.Elements())

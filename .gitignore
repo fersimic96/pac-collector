@@ -46,3 +46,6 @@ pnpm-debug.log*
 
 # Herramientas de análisis locales
 .ua/
+
+# lo que deja la copia de prueba del emulador
+emulador/salida/

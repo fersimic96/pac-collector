@@ -11,6 +11,7 @@ using PacCollector.MockDevice;
 // Uso:
 //   pac-mock ipp send --target HOST:PORT --payload FILE
 //   pac-mock lims send --target HOST --json FILE [--udp-port 3000] [--timeout-ms 5000]
+//   pac-mock lab [--collector HOST] [--setup-collector URL]   (laboratorio emulado, ver LabCommand.cs)
 //   pac-mock --help
 
 try
@@ -27,6 +28,7 @@ try
         "ipp" => await IppCommand.RunAsync(rest),
         "lims" => await LimsCommand.RunAsync(rest),
         "optidist" => await OptiDistCommand.RunAsync(rest),
+        "lab" => await LabCommand.RunAsync(rest),
         _ => Fail($"unknown command '{args[0]}'. Try --help"),
     };
 }
@@ -51,6 +53,7 @@ static void PrintUsage()
     Console.WriteLine("    ipp send    Send an IPP print job to a target (collector as printer).");
     Console.WriteLine("    lims send   Simulate full LIMS Ethernet handshake (UDP beacon + ACK + TCP JSON).");
     Console.WriteLine("    optidist serve  Simulate an OptiDist equipment (PollStatus + Result over TCP).");
+    Console.WriteLine("    lab         Laboratorio emulado: un equipo de cada tipo, manejados desde un panel web.");
     Console.WriteLine();
     Console.WriteLine("EXAMPLES:");
     Console.WriteLine("    pac-mock ipp send --target 127.0.0.1:631 --payload optipmd.bin");

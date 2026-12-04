@@ -36,8 +36,25 @@ public class OptiFlashPollTests
         protocol.StatusRequest.Should().Be(
             "<?xml version=\"1.0\" encoding=\"UTF-8\"?><OptiFlash version=\"1\"><Request><command>Get</command><argument>PollStatus</argument></Request></OptiFlash>");
         protocol.ResultRequest.Should().EndWith("<argument>Result</argument></Request></OptiFlash>");
-        var check = () => PollProtocols.EnsureReadOnly(protocol);
-        check.Should().NotThrow("al equipo solo se le manda Get PollStatus y Get Result");
+        var check = () => PollProtocols.EnsureKnownRequests(protocol);
+        check.Should().NotThrow("al equipo solo se le manda Get PollStatus, Get Result y la confirmacion");
+    }
+
+    [Fact]
+    public void ItsConfirmation_IsTheMessageIrisSends()
+    {
+        // el OptiFlash ofrece el mismo resultado hasta que se le confirma. El mensaje
+        // es el del plugin de IRIS (Pac.OptiFlash 3.1.0): Set ResultAck, sin mas datos.
+        OptiFlash().AckRequest.Should().Be(
+            "<?xml version=\"1.0\" encoding=\"UTF-8\"?><OptiFlash version=\"1\"><Request><command>Set</command><argument>ResultAck</argument></Request></OptiFlash>");
+    }
+
+    [Fact]
+    public void TheRealStatus_GivesTheSignatureOfItsNotice()
+    {
+        // el numero de novedades, la muestra y la hora de fin: mientras no cambien, el
+        // resultado que ofrece es el que ya se le pidio
+        OptiFlash().ReadStatus(Fixture("optiflash-status.xml")).ResultMarker.Should().Be("483|go10 14hs|1795186019");
     }
 
     [Fact]
@@ -214,7 +231,8 @@ public class OptiFlashPollTests
     public void AnotherInstrumentWithTheSameProtocol_IsJustAnotherSpec()
     {
         var protocol = new ConfigurablePollProtocol(PollSpecLoader.Parse(GoodSpec, "prueba"));
-        PollProtocols.EnsureReadOnly(protocol);
+        PollProtocols.EnsureKnownRequests(protocol);
+        protocol.AckRequest.Should().BeNull("una ficha que no dice resultAck no confirma nada");
 
         var status = protocol.ReadStatus("<OptiX version=\"1\"><PollStatus><sn>77</sn><ulNewData>1</ulNewData></PollStatus></OptiX>");
         var sample = protocol.CreateInterpreter().ParseMessage(
@@ -233,6 +251,7 @@ public class OptiFlashPollTests
     [InlineData("\"primaryKeys\": [\"Valor\"]", "\"primaryKeys\": [\"Otro\"]", "primaryKeys")]
     [InlineData("\"divideBy\": 100", "\"divideBy\": 0", "divideBy")]
     [InlineData("\"field\": \"lValor\"", "\"field\": \"../lValor\"", "Valor")]
+    [InlineData("\"status\": { \"serialField\": \"sn\" }", "\"status\": { \"serialField\": \"sn\", \"resultMarkerFields\": [\"a b\"] }", "resultMarkerFields")]
     public void ABadSpec_IsRejected_SayingWhy(string good, string bad, string expectedInTheError)
     {
         GoodSpec.Should().Contain(good);

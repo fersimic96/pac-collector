@@ -73,6 +73,8 @@ public static partial class PollSpecLoader
         if (!IsPath(status.NewDataField)) errors.Add("falta poll.status.newDataField");
         if (status.NewResultBit is < 0 or > 63) errors.Add("poll.status.newResultBit tiene que estar entre 0 y 63");
         if (status.StatusTextField.Length > 0 && !IsPath(status.StatusTextField)) errors.Add("poll.status.statusTextField no es un nombre válido");
+        foreach (var field in status.ResultMarkerFields ?? new List<string>())
+            if (!IsPath(field)) errors.Add($"poll.status.resultMarkerFields nombra \"{field}\", que no es un nombre válido");
 
         var result = poll.Result ?? new PollResultSpec();
         if (!IsName(result.Element)) errors.Add("poll.result.element no es un nombre válido");

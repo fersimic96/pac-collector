@@ -106,9 +106,16 @@ public class CatalogAndPollEndpointTests : IClassFixture<ApiFixture>
         created.GetProperty("connection").GetString().Should().Be("poll");
         created.GetProperty("pollPort").GetInt32().Should().Be(8825);
         created.GetProperty("pollReadResults").GetBoolean().Should().BeFalse();
+        created.GetProperty("pollAckResults").GetBoolean().Should().BeFalse("confirmarle resultados al equipo viene apagado");
 
         var update = await Client.PutAsJsonAsync("/api/instruments/D-500", new { pollReadResults = true, pollIntervalMs = 2000 });
         update.StatusCode.Should().Be(HttpStatusCode.OK);
+        (await update.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("pollAckResults").GetBoolean().Should().BeFalse(
+            "cambiar otro dato no la enciende");
+
+        var ack = await Client.PutAsJsonAsync("/api/instruments/D-500", new { pollAckResults = true });
+        ack.StatusCode.Should().Be(HttpStatusCode.OK);
+        (await ack.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("pollAckResults").GetBoolean().Should().BeTrue();
 
         var list = await Client.GetFromJsonAsync<JsonElement>("/api/instruments");
         var device = list.EnumerateArray().Single(i => i.GetProperty("serial").GetString() == "D-500");
