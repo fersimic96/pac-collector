@@ -14,6 +14,8 @@ testear el colector sin hardware físico.
 |---|---|
 | `pac-mock ipp send` | Manda un IPP print job al colector (modo Print). |
 | `pac-mock lims send` | Hace el handshake LIMS Ethernet completo (UDP beacon + ACK + TCP JSON). |
+| `pac-mock optidist serve` | Hace de un equipo por consulta con dos archivos fijos (estado y resultado). |
+| `pac-mock lab` | **Laboratorio emulado**: un equipo de cada tipo, manejados desde un panel web. Ver la sección al final. |
 
 ---
 
@@ -208,3 +210,116 @@ Para 2 comandos chicos con 4-5 args cada uno, los args parseados a mano son
 ~30 líneas por comando. Agregar `System.CommandLine` (paquete beta) suma
 una dependencia, complejidad de versionado, y no aporta nada que justifique
 esos costos. `pac-mock` y `pac-tool` siguen el mismo patrón.
+
+---
+
+## El laboratorio emulado (`pac-mock lab`)
+
+Hace de **todos los equipos a la vez**, para probar el programa sin ir al
+laboratorio. Prende un equipo de cada tipo que el programa sabe recibir y los
+deja andando. Desde un panel web se le pide a cada uno que termine un ensayo.
+
+### Qué equipos trae
+
+| Serie | Modelo (`model`) | Cómo entrega | Qué hace al terminar un ensayo |
+|---|---|---|---|
+| 90101 | `optidist` | Consulta, puerto 8825 | Deja el resultado en espera. Lo da por entregado cuando se lo piden (`Get Result`). |
+| 90201 | `optiflash` | Consulta, puerto 8826 | Lo suma a su cola. Lo da por entregado cuando llega `Set ResultAck`. |
+| 90301 | `optifuel` | Red (UDP 3000 + TCP 9980) | Manda el JSON `MetadataLst`/`DataLst`, sin el byte 00 final. |
+| 90401 a 90406 | `optipmd`, `opticpp`, `optifzp`, `optifpp`, `optimpp`, `optimvd` | Red | Manda el JSON `DataDictionary` terminado en byte 00. |
+| 90102 | `optidist-print` | Impresión en crudo (9100) | Imprime el informe del OptiDist. La serie tiene que tener 5 dígitos. |
+| 90501 a 90503 | `optipmd-print`, `opticpp-print`, `optifzp-print` | Impresión IPP (631) | Imprime el informe por `POST /ipp`. |
+
+Cada ensayo sale con una muestra nueva (`EMU041530-0001`, `-0002`...: día y hora
+en que arrancó el emulador, y un número) y con la hora del momento. Por eso el
+programa nunca la toma como repetida.
+
+Los mensajes salen de **moldes**: mensajes reales de cada equipo, guardados en
+`Templates/`, a los que se les cambian la serie, la muestra, el operador y las
+horas. No llevan nombres de muestras ni de operadores del laboratorio (hay una
+prueba que lo revisa).
+
+### Cómo se usa
+
+Con doble clic en `emulador\1-encender-emulador.bat` (ver `emulador/LEEME.md`).
+Levanta dos cosas, separadas del programa instalado:
+
+- una **copia de prueba** del programa, en `http://localhost:5184`;
+- el **emulador**, con su panel en `http://localhost:5185`.
+
+La copia de prueba tiene su propia base de datos y escribe en `emulador/salida`.
+No comparte nada con el programa instalado.
+
+En el panel, por cada equipo:
+
+- **Terminar ensayo**: el equipo termina un ensayo. Se puede escribir el nombre
+  de la muestra.
+- **Apagar / Encender**: como desenchufar el equipo. Un equipo por consulta
+  apagado deja de contestar; el programa lo marca desconectado y lo vuelve a
+  leer cuando se enciende.
+- **Fallas simuladas** (solo OptiFlash): que ignore la confirmación, o que no
+  la conteste.
+- **Pedidos del programa**: cuántas veces el programa le pidió el estado, el
+  resultado y la confirmación. Si aparece "DESCONOCIDOS", el programa mandó
+  algo que no debía.
+
+### Opciones
+
+```
+pac-mock lab [--collector HOST] [--config ARCHIVO.json] [--control-port 5185]
+             [--setup-collector URL] [--emulator-ip IP] [--export-root /export]
+             [--run-all] [--auto SEGUNDOS]
+```
+
+| Opción | Para qué |
+|---|---|
+| `--collector` | Dónde está el programa que se prueba. Por defecto `127.0.0.1`. |
+| `--config` | Archivo JSON con la lista de equipos. Sin él, la tabla de arriba. |
+| `--control-port` | Puerto del panel. `0` = sin panel. |
+| `--setup-collector` | Dirección de la API del programa. Deja cargados en el programa todos los equipos emulados: los da de alta, les pone carpeta de salida, prende la consulta y la recepción de impresiones. **Solo para una copia de prueba**: cambia la configuración del programa. |
+| `--emulator-ip` | Dirección del emulador vista desde el programa. Se averigua sola. |
+| `--run-all` | Al arrancar, todos los equipos terminan un ensayo. |
+| `--auto N` | Cada N segundos un equipo termina un ensayo, de a uno por vez. |
+
+El panel también se maneja por HTTP, para usarlo desde un script:
+
+```
+curl http://localhost:5185/api/state
+curl -X POST -d "" "http://localhost:5185/api/instruments/90201/run?sample=PRUEBA-1"
+curl -X POST -d "" http://localhost:5185/api/run-all
+curl -X POST -d "" "http://localhost:5185/api/instruments/90201/power?on=false"
+curl -X POST -d "" "http://localhost:5185/api/instruments/90201/fault?ignoreAck=true"
+```
+
+### Lo que el emulador supone
+
+Hay cosas de los equipos reales que todavía no se pudieron ver. El emulador las
+resuelve así, y conviene tenerlo presente al leer una prueba:
+
+- **Respuesta a `Set ResultAck`.** Se sabe que el OptiFlash contesta algo, pero
+  no el texto exacto. El emulador contesta
+  `<Response><command>Set</command><argument>ResultAck</argument></Response>`.
+  El programa solo espera que llegue una respuesta completa.
+- **Cola del OptiFlash.** El emulador entrega los resultados sin confirmar del
+  más viejo al más nuevo, y en el estado muestra el último ensayo. En el equipo
+  real se vio una vez que el estado mostraba un ensayo y `Get Result` entregaba
+  otro anterior; el orden completo no está confirmado.
+- **Dos resultados sin leer en el OptiDist.** El emulador los guarda y los
+  entrega de a uno. No se sabe si el equipo real conserva los dos.
+- **Formato del archivo de salida.** `--setup-collector` pone el formato para
+  el LIMS a los equipos de destilación (OptiDist y OptiPMD) y CSV al resto,
+  porque el formato para el LIMS solo escribe ensayos de destilación.
+
+### Dónde está el código
+
+| Qué | Dónde |
+|---|---|
+| El comando | `LabCommand.cs` |
+| El laboratorio y su configuración | `Emulation/Lab.cs` |
+| Equipos por consulta | `Emulation/PollInstrument.cs` |
+| Equipos que envían por red | `Emulation/PushInstrument.cs` |
+| Equipos que imprimen | `Emulation/PrintInstrument.cs` |
+| El panel | `Emulation/ControlPanel.cs` |
+| Configurar la copia de prueba | `Emulation/CollectorSetup.cs` |
+| Los moldes | `Templates/` |
+| Las pruebas contra el programa real | `tests/PacCollector.Infrastructure.Tests/Network/EmulatedLabTests.cs` |
