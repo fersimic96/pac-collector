@@ -120,6 +120,29 @@ public class OptiDistProtocolTests
     }
 
     [Fact]
+    public void LeeLasListasDeValoresConSuNombreYSinDividir()
+    {
+        var arrays = OptiDistProtocol.ReadArrays(Fixture("optidist-result.xml"));
+
+        // la curva corregida: 101 posiciones (0 a 100 % recuperado), en milesimas de grado
+        var corrected = arrays["DistData.alVapTempCorrected_bin"];
+        corrected.Should().HaveCount(101);
+        corrected[0].Should().Be(100851);
+        corrected[5].Should().Be(104430);
+        // las tres ultimas posiciones no tienen dato
+        corrected[98].Should().BeNull();
+        corrected[100].Should().BeNull();
+
+        // la del calentador viene en decimas, y marca "sin dato" con otro numero (32768)
+        var heater = arrays["DistData.anHeatTemp_bin"];
+        heater[0].Should().Be(5244);
+        heater[100].Should().BeNull();
+
+        arrays["SpecPointResults.alResultTempSpeclimitBarom_bin"][0].Should().Be(700);
+        arrays.Keys.Should().OnlyContain(name => name.EndsWith("_bin"));
+    }
+
+    [Fact]
     public void XmlInvalidoLanzaMalformed()
     {
         Action act = () => OptiDistProtocol.ParseStatus("<OptiDist><PollStatus>");
