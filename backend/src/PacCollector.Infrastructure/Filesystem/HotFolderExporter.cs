@@ -70,6 +70,15 @@ internal sealed class HotFolderExporter
             }
         }
 
+        // El formato "LIMS" de un equipo cuyo tipo tiene plantilla propia (hoy el OptiDist:
+        // el archivo igual al que escribia IRIS). La plantilla pone el contenido; el nombre
+        // del archivo sigue siendo el de siempre.
+        if (payload is null && fmt == HotFolderFormat.LimsEthernet && isDistillation
+            && LimsTemplateFor(sample, routeAlias) is { } limsTemplate)
+        {
+            payload = ($"{baseName}.txt", HotfolderTemplateRenderer.Render(limsTemplate, sample, routeAlias).Body);
+        }
+
         // enum fallback (legacy path): si no hay template o no se encontro, usar el switch
         if (payload is null && fmt is not null)
         {
@@ -98,6 +107,16 @@ internal sealed class HotFolderExporter
             throw new ConfigInvalidException("hot_folder_dir", $"write hot folder: {e.Message}");
         }
     }
+
+    // La plantilla que hace de archivo de LIMS para el tipo de equipo de la muestra, si hay
+    // alguna que lo declare ("limsDefaultFor") y que sirva para esta muestra ("onlyIf").
+    // Si hay mas de una, gana la primera por nombre, para que el resultado no dependa del
+    // orden en que se cargaron.
+    private HotfolderTemplate? LimsTemplateFor(Sample sample, string? alias)
+        => _templates.Values
+            .Where(t => t.LimsDefaultFor.Any(type => string.Equals(type, sample.AnalyzerType, StringComparison.OrdinalIgnoreCase)))
+            .OrderBy(t => t.Name, StringComparer.Ordinal)
+            .FirstOrDefault(t => HotfolderTemplateRenderer.Applies(t, sample, alias));
 
     // arma la ruta final dentro de la carpeta de exportacion.
     //
