@@ -227,10 +227,22 @@ la pantalla, como los plugins de red y de impresión.
 
 ## El simulador
 
-`pac-mock optidist serve` sirve también para un OptiFlash: contesta con los
-archivos de estado y de resultado que se le pasan, cualquiera sea la etiqueta.
-Todavía no entiende la confirmación (`Set ResultAck`): para probarla hay que
-agregársela.
+Para probar la consulta sin el equipo está el **laboratorio emulado**
+(`pac-mock lab`, ver `ejecutable-pac-mock.md`). Trae un OptiDist y un OptiFlash
+que se comportan como los reales:
+
+- el OptiDist deja de ofrecer el resultado cuando se lo piden;
+- el OptiFlash guarda una cola de resultados y pasa al siguiente recién cuando
+  le llega la confirmación (`Set ResultAck`). Se le pueden simular dos fallas:
+  que ignore la confirmación o que no la conteste.
+
+Cada equipo emulado cuenta los pedidos que recibe (estado, resultado,
+confirmación y desconocidos). Con eso se comprueba que el programa pide cada
+resultado una sola vez y que no manda nada fuera de los tres pedidos permitidos.
+
+`pac-mock optidist serve` es el simulador anterior: contesta con los archivos
+de estado y de resultado que se le pasan, cualquiera sea la etiqueta, y no
+entiende la confirmación.
 
 ```
 pac-mock optidist serve --status pollstatus.xml --result result.xml --host 0.0.0.0 --new-data

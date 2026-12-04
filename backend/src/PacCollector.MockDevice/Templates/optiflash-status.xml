@@ -1,0 +1,59 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<OptiFlash version="1">
+	<Response>
+		<command>Get</command>
+		<argument>PollStatus</argument>
+	</Response>
+	<PollStatus>
+		<nFirmwareVersion>526</nFirmwareVersion>
+		<achInstrumentSN>100164</achInstrumentSN>
+		<achInstrumentName>OptiFlash</achInstrumentName>
+		<achInstrumentType>OptiFlash PM arm</achInstrumentType>
+		<eTestStatus>2</eTestStatus>
+		<ProgressBar>
+			<verticalLine1>0</verticalLine1>
+			<verticalLine2>100</verticalLine2>
+			<progress>99</progress>
+			<color>1</color>
+			<shown>false</shown>
+			<description>Ready</description>
+		</ProgressBar>
+		<PopUpWindow>
+			<winNo>0</winNo>
+			<progress>100</progress>
+		</PopUpWindow>
+		<achOperator>EMULADOR</achOperator>
+		<achSampleID>MUESTRA</achSampleID>
+		<achProductName>Product ASTM D93A °C</achProductName>
+		<lExpectedFp>-2147483648</lExpectedFp>
+		<achSampleDescr />
+		<achNote />
+		<nPretest>0</nPretest>
+		<nTmpUnit>0</nTmpUnit>
+		<nAtmPressureUnit>2</nAtmPressureUnit>
+		<lSampleTmp>20900</lSampleTmp>
+		<lCellTmp>26000</lCellTmp>
+		<lPeltierTmp>0</lPeltierTmp>
+		<lAmbientPressure>89189</lAmbientPressure>
+		<lAmbientPressureConv>89.2kPa</lAmbientPressureConv>
+		<nValve1>0</nValve1>
+		<nValve2>0</nValve2>
+		<nFan1>0</nFan1>
+		<nHeatOn>0</nHeatOn>
+		<nIgniter>0</nIgniter>
+		<lThermocouple1>3586</lThermocouple1>
+		<lThermocouple2>13466</lThermocouple2>
+		<lIgniterCurrent>11</lIgniterCurrent>
+		<l24VCurrent>12</l24VCurrent>
+		<lNetVoltage>217244</lNetVoltage>
+		<lBoardTemperature>38200</lBoardTemperature>
+		<nCurrentAlarmStatus>0</nCurrentAlarmStatus>
+		<nCurrentWarningStatus>0</nCurrentWarningStatus>
+		<ulCalibrationOutOfDate>0</ulCalibrationOutOfDate>
+		<bOKtoStart>false</bOKtoStart>
+		<achButtonStatus>FillInParams</achButtonStatus>
+		<ulNewData>483</ulNewData>
+		<tTimeAtStart>1795185563</tTimeAtStart>
+		<tTimeAtEnd>1795186019</tTimeAtEnd>
+	</PollStatus>
+</OptiFlash>

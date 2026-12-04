@@ -9,4 +9,14 @@
     <AssemblyName>pac-mock</AssemblyName>
   </PropertyGroup>
 
+  <!-- los mensajes reales que el emulador usa como molde viajan adentro del ejecutable -->
+  <ItemGroup>
+    <EmbeddedResource Include="Templates\**\*" LogicalName="PacCollector.MockDevice.Templates.%(Filename)%(Extension)" />
+  </ItemGroup>
+
+  <!-- las pruebas usan el emulador contra los conectores reales del programa -->
+  <ItemGroup>
+    <InternalsVisibleTo Include="PacCollector.Infrastructure.Tests" />
+  </ItemGroup>
+
 </Project>
