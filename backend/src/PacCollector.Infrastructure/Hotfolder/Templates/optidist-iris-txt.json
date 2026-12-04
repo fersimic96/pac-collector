@@ -1,7 +1,8 @@
 {
   "name": "optidist-iris-txt",
-  "filenameTemplate": "{Serial}_{SampleIdentifier}_{StartAt:yyyyMMdd_HHmm}.txt",
-  "encoding": "utf-8",
+  "filenameTemplate": "{SampleIdentifier|Serial}.txt",
+  "keepSpacesInFilename": true,
+  "encoding": "windows-1252",
   "lineEnding": "CRLF",
   "valueEscaping": "line",
   "limsDefaultFor": [

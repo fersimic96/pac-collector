@@ -41,8 +41,11 @@ public static class HotfolderTemplateRenderer
 
     public static RenderResult Render(HotfolderTemplate template, Sample sample, string? alias)
     {
-        // el nombre del archivo no se protege aca: lo limpia quien lo escribe
-        var filename = SubstituteTokens(template.FilenameTemplate, new RenderContext(sample, alias, static v => v));
+        // En el nombre del archivo, a cada valor del equipo se le cambian por "_" los
+        // caracteres que no pueden ir en un nombre: una muestra "TK 110/20" no abre una
+        // carpeta ni pierde lo que esta antes de la barra. El nombre completo lo termina
+        // de limpiar quien lo escribe.
+        var filename = SubstituteTokens(template.FilenameTemplate, new RenderContext(sample, alias, SafeFilename.ReplaceForbiddenChars));
         var ctx = new RenderContext(sample, alias, EscaperFor(template));
         var eol = string.Equals(template.LineEnding, "CRLF", StringComparison.OrdinalIgnoreCase) ? "\r\n" : "\n";
 

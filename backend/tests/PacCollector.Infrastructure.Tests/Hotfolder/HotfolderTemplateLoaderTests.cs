@@ -62,6 +62,39 @@ public class HotfolderTemplateLoaderTests
     }
 
     [Fact]
+    public void LoadAll_OverrideWithUnknownEncoding_IsSkipped()
+    {
+        var dir = CreateTempDir();
+        try
+        {
+            File.WriteAllText(Path.Combine(dir, "raro.json"), """
+            {
+              "name": "raro",
+              "filenameTemplate": "{Serial}.txt",
+              "encoding": "ebcdic",
+              "lines": ["x"]
+            }
+            """);
+
+            HotfolderTemplateLoader.LoadAll(dir).Should().NotContain(t => t.Name == "raro");
+        }
+        finally { TryDelete(dir); }
+    }
+
+    [Fact]
+    public void OptiDistIrisTemplate_NamesTheFileAsTheSample_InWindows1252()
+    {
+        var tpl = HotfolderTemplateLoader.LoadAll().Single(t => t.Name == "optidist-iris-txt");
+
+        tpl.FilenameTemplate.Should().Be("{SampleIdentifier|Serial}.txt");
+        tpl.KeepSpacesInFilename.Should().BeTrue();
+        tpl.Encoding.Should().Be("windows-1252");
+        // las demas plantillas siguen en UTF-8 y con "_" en lugar de espacios
+        HotfolderTemplateLoader.LoadAll().Where(t => t.Name != "optidist-iris-txt")
+            .Should().OnlyContain(t => t.Encoding == "utf-8" && !t.KeepSpacesInFilename);
+    }
+
+    [Fact]
     public void LoadAll_OverrideDirCanReplaceEmbedded()
     {
         var dir = CreateTempDir();

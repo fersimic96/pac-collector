@@ -336,4 +336,30 @@ public class HotfolderTemplateRendererTests
         tpl.OnlyIf = "{Extra.noEsta}";
         HotfolderTemplateRenderer.Applies(tpl, sample, alias: null).Should().BeFalse();
     }
+
+    // ── el nombre del archivo ──────────────────────────────────────────
+
+    [Theory]
+    [InlineData("TK 110/20", "TK 110_20.txt")]          // sin esto, la barra dejaba solo "20.txt"
+    [InlineData("..\\..\\fuera", ".._.._fuera.txt")]
+    [InlineData("1009602", "1009602.txt")]
+    public void Render_ElNombreDelArchivoLimpiaCadaValorDelEquipo(string sampleId, string expected)
+    {
+        var tpl = MakeTemplate("x");
+        tpl.FilenameTemplate = "{SampleIdentifier}.txt";
+
+        var r = HotfolderTemplateRenderer.Render(tpl, MakeSample() with { SampleIdentifier = sampleId }, alias: null);
+
+        r.Filename.Should().Be(expected);
+    }
+
+    [Fact]
+    public void Render_ElTextoDelArchivoNoSeLimpiaComoElNombre()
+    {
+        var tpl = MakeTemplate("Sample: {SampleIdentifier}");
+
+        var r = HotfolderTemplateRenderer.Render(tpl, MakeSample() with { SampleIdentifier = "TK 110/20" }, alias: null);
+
+        r.Body.Should().Be("Sample: TK 110/20\n");
+    }
 }

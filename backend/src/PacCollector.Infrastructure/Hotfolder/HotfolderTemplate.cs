@@ -37,7 +37,17 @@ public sealed class HotfolderTemplate
 {
     public string Name { get; set; } = "";
     public string FilenameTemplate { get; set; } = "{Serial}_{SampleIdentifier}_{StartAt:yyyyMMdd_HHmm}.txt";
+
+    // Con que codificacion se escribe el archivo:
+    //   "utf-8"        -> UTF-8 sin marca al principio (lo de siempre)
+    //   "utf-8-bom"    -> UTF-8 con la marca de tres bytes al principio
+    //   "windows-1252" -> la de Windows en español, la que usa IRIS. Una "ñ" ocupa un byte.
+    // Solo cambia el resultado cuando hay acentos, eñes o el simbolo de grados.
     public string Encoding { get; set; } = "utf-8";
+
+    // true: el nombre del archivo conserva los espacios ("Tk 110.txt", como IRIS).
+    // false (lo de siempre): los espacios pasan a ser "_" ("Tk_110.txt").
+    public bool KeepSpacesInFilename { get; set; }
 
     // CRLF | LF (default LF)
     public string LineEnding { get; set; } = "LF";

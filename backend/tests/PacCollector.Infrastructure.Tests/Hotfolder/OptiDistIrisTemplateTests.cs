@@ -1,3 +1,4 @@
+using System.Text;
 using System.Text.RegularExpressions;
 using FluentAssertions;
 using PacCollector.Domain.Config;
@@ -136,33 +137,134 @@ public class OptiDistIrisTemplateTests
 
     // ── cuando se usa ────────────────────────────────────────────────
 
-    private static async Task<string> ExportAsync(Sample sample, TempDir dir, InstrumentRoute route, string baseName = "muestra")
+    private static readonly Encoding Windows1252 = CodePagesEncodingProvider.Instance.GetEncoding(1252)!;
+
+    private static InstrumentRoute LimsRoute() => new() { HotFolderFormat = HotFolderFormat.LimsEthernet };
+
+    // escribe la muestra en la carpeta, como cuando llega, con el formato LIMS elegido
+    private static async Task WriteAsync(Sample sample, TempDir dir, InstrumentRoute? route = null)
     {
+        route ??= LimsRoute();
         var cfg = new AppConfig();
         route.HotFolderDir = dir.Path;
         cfg.InstrumentRoutes[sample.Serial.AsString] = route;
 
         var result = await new HotFolderExporter(AllTemplates())
-            .WriteAsync(sample, cfg, baseName, sample.IsDistillation, catalogAlias: "LB_703_DEST_OPTIDIST", CancellationToken.None);
+            .WriteAsync(sample, cfg, "nombre_clasico", sample.IsDistillation, catalogAlias: "LB_703_DEST_OPTIDIST", CancellationToken.None);
 
         result.Should().Be(FolderWriteResult.Written);
-        return File.ReadAllText(dir.File($"{baseName}.txt"));
     }
+
+    private static string[] FileNames(TempDir dir)
+        => Directory.GetFiles(dir.Path).Select(p => Path.GetFileName(p)!).Order(StringComparer.Ordinal).ToArray();
+
+    // escribe la muestra y devuelve el texto del unico archivo que quedo en la carpeta
+    private static async Task<string> ExportAsync(Sample sample, TempDir dir, InstrumentRoute? route = null)
+    {
+        await WriteAsync(sample, dir, route);
+        var written = Directory.GetFiles(dir.Path).Should().ContainSingle().Subject;
+        return Windows1252.GetString(File.ReadAllBytes(written));
+    }
+
+    private static string WithSampleNo(string sampleNo)
+        => FixtureText("optidist-result.xml").Replace("<chSampleNo>TemplateResult</chSampleNo>", $"<chSampleNo>{sampleNo}</chSampleNo>");
 
     [Fact]
     public async Task ElFormatoLimsDeUnOptiDistConsultadoEscribeElArchivoComoIris()
     {
         using var dir = new TempDir();
 
-        var text = await ExportAsync(PolledSample(), dir, new InstrumentRoute { HotFolderFormat = HotFolderFormat.LimsEthernet });
+        var text = await ExportAsync(PolledSample(), dir);
 
-        // el contenido es el de la plantilla; el nombre del archivo no cambia
         var lines = text.Split("\r\n");
         ShouldMatchIrisShape(lines);
         lines[1].Should().Be("Instrument: LB_703_DEST_OPTIDIST");
         lines[32].Should().Be("PRODUCT");
         lines[144].Should().Be("Barom. Correction:");
-        Directory.GetFiles(dir.Path).Should().ContainSingle();
+        // el archivo se llama como la muestra, igual que en IRIS
+        FileNames(dir).Should().Equal("TemplateResult.txt");
+    }
+
+    // ── el nombre del archivo ──────────────────────────────────────────
+
+    [Theory]
+    [InlineData("1009602", "1009602.txt")]                    // como el archivo real de IRIS
+    [InlineData("Tk 110-20260512", "Tk 110-20260512.txt")]    // los espacios se conservan
+    [InlineData("NAFTA CV1", "NAFTA CV1.txt")]
+    [InlineData("TK 110/20", "TK 110_20.txt")]                // una barra no abre una carpeta
+    [InlineData("a:b*c?", "a_b_c_.txt")]                      // caracteres que Windows no acepta
+    [InlineData("", "00001.txt")]                             // sin nombre de muestra: la serie del equipo
+    [InlineData("   ", "00001.txt")]
+    public async Task ElArchivoSeLlamaComoLaMuestra(string sampleNo, string expectedName)
+    {
+        using var dir = new TempDir();
+
+        await WriteAsync(PolledSample(WithSampleNo(sampleNo)), dir);
+
+        FileNames(dir).Should().Equal(expectedName);
+    }
+
+    [Fact]
+    public async Task SiSeRepiteElEnsayoDeUnaMuestraElSegundoArchivoLlevaNumero()
+    {
+        // dos ensayos distintos de la muestra 1035933 (en IRIS quedaron 1035933.txt,
+        // 10359330..txt y 10359331..txt). Ninguno pisa al otro.
+        using var dir = new TempDir();
+        var first = WithSampleNo("1035933");
+        var second = first.Replace("<lRecovery>97300</lRecovery>", "<lRecovery>96100</lRecovery>");
+        var third = first.Replace("<lRecovery>97300</lRecovery>", "<lRecovery>95800</lRecovery>");
+
+        await WriteAsync(PolledSample(first), dir);
+        await WriteAsync(PolledSample(second), dir);
+        await WriteAsync(PolledSample(third), dir);
+
+        FileNames(dir).Should().Equal("1035933.txt", "1035933_2.txt", "1035933_3.txt");
+        File.ReadAllText(dir.File("1035933.txt")).Should().Contain("Percent recovery: 97.3");
+        File.ReadAllText(dir.File("1035933_2.txt")).Should().Contain("Percent recovery: 96.1");
+    }
+
+    [Fact]
+    public async Task LaMismaMuestraEscritaDosVecesNoDejaDosArchivos()
+    {
+        using var dir = new TempDir();
+        var xml = WithSampleNo("1035933").Replace(
+            "<chNotes>Template result for LIMS configuration</chNotes>", "<chNotes>Señal 25 °C</chNotes>");
+
+        await WriteAsync(PolledSample(xml), dir);
+        await WriteAsync(PolledSample(xml), dir);
+
+        FileNames(dir).Should().Equal("1035933.txt");
+    }
+
+    // ── la codificacion ──────────────────────────────────────────────
+
+    [Fact]
+    public async Task ElArchivoSeEscribeEnWindows1252ComoIris()
+    {
+        using var dir = new TempDir();
+        var xml = FixtureText("optidist-result.xml").Replace(
+            "<chNotes>Template result for LIMS configuration</chNotes>", "<chNotes>Señal 25 °C</chNotes>");
+
+        await WriteAsync(PolledSample(xml), dir);
+
+        var bytes = File.ReadAllBytes(dir.File("TemplateResult.txt"));
+        // "ñ" es un solo byte (F1) y "°" tambien (B0); en UTF-8 serian dos cada uno (C3 B1, C2 B0)
+        bytes.Should().Contain((byte)0xF1).And.Contain((byte)0xB0);
+        bytes.Should().NotContain((byte)0xC3).And.NotContain((byte)0xC2);
+        bytes[..3].Should().NotEqual(new byte[] { 0xEF, 0xBB, 0xBF }, "no lleva marca al principio");
+        Windows1252.GetString(bytes).Split("\r\n")[5].Should().Be("Description: Señal 25 °C");
+    }
+
+    [Fact]
+    public async Task UnArchivoSinAcentosEsIgualEnCualquierCodificacion()
+    {
+        using var dir = new TempDir();
+
+        await WriteAsync(PolledSample(), dir);
+
+        var bytes = File.ReadAllBytes(dir.File("TemplateResult.txt"));
+        bytes.Should().OnlyContain(b => b < 128);
+        Encoding.UTF8.GetString(bytes).Should().Be(HotfolderTemplateRenderer.Render(Template(), PolledSample(), "LB_703_DEST_OPTIDIST").Body);
     }
 
     [Fact]
@@ -187,10 +289,12 @@ public class OptiDistIrisTemplateTests
             IsDistillation = true,
         };
 
-        var text = await ExportAsync(printed, dir, new InstrumentRoute { HotFolderFormat = HotFolderFormat.LimsEthernet });
+        var text = await ExportAsync(printed, dir);
 
         text.Should().NotContain("PRODUCT").And.NotContain("Barom. Correction:");
         text.Should().Contain("Sample: 1012965");
+        // y con el nombre de siempre
+        FileNames(dir).Should().Equal("nombre_clasico.txt");
     }
 
     [Fact]
@@ -209,9 +313,10 @@ public class OptiDistIrisTemplateTests
             IsDistillation = true,
         };
 
-        var text = await ExportAsync(pmd, dir, new InstrumentRoute { HotFolderFormat = HotFolderFormat.LimsEthernet });
+        var text = await ExportAsync(pmd, dir);
 
         text.Should().NotContain("PRODUCT");
+        FileNames(dir).Should().Equal("nombre_clasico.txt");
     }
 
     [Fact]
@@ -221,16 +326,11 @@ public class OptiDistIrisTemplateTests
         // IRIS), la ruta nombra la suya y esa es la que se usa
         using var dir = new TempDir();
         var route = new InstrumentRoute { HotFolderFormat = HotFolderFormat.LimsEthernet, HotFolderTemplate = "csv-all" };
-        var sample = PolledSample();
-        var cfg = new AppConfig();
-        route.HotFolderDir = dir.Path;
-        cfg.InstrumentRoutes[sample.Serial.AsString] = route;
 
-        await new HotFolderExporter(AllTemplates())
-            .WriteAsync(sample, cfg, "muestra", sample.IsDistillation, catalogAlias: null, CancellationToken.None);
+        var text = await ExportAsync(PolledSample(), dir, route);
 
-        var written = Directory.GetFiles(dir.Path).Should().ContainSingle().Subject;
-        File.ReadAllText(written).Should().NotContain("Barom. Correction:");
+        text.Should().NotContain("Barom. Correction:");
+        FileNames(dir).Should().NotContain("TemplateResult.txt");
     }
 
     [Fact]
