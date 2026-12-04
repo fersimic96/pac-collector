@@ -233,4 +233,107 @@ public class HotfolderTemplateRendererTests
         r.Body.Should().Contain("IBP;50.5\r\n");
         r.Body.Should().Contain("FBP;200.7\r\n");
     }
+
+    // ── valores del equipo: division, "sin dato" y listas ──────────────────────
+
+    // una muestra de OptiDist con dos listas en su mensaje original: una de 32 bits
+    // (1000; 2000; sin dato; 34450) y otra de 16 bits (51; sin dato)
+    private static Sample MakeOptiDistSample(IDictionary<string, string>? extra = null) => MakeSample(extra: extra) with
+    {
+        AnalyzerType = "OptiDist",
+        RawFormat = "xml",
+        RawJson = "<OptiDist><Result><DistData>"
+            + "<alTemp_bin>3E8;7D0;80000000;8692;</alTemp_bin><anRate_bin>33;8000;</anRate_bin>"
+            + "</DistData></Result></OptiDist>",
+    };
+
+    private static string RenderOne(string line, Sample sample)
+        => HotfolderTemplateRenderer.Render(MakeTemplate(line), sample, alias: null).Body;
+
+    [Theory]
+    [InlineData("96600", "F1/1000", "96.6")]     // milesimas con un decimal
+    [InlineData("89619", "F1/1000", "89.6")]     // pascales a kilopascales
+    [InlineData("300", "F0/60", "5")]            // segundos a minutos
+    [InlineData("4.94795", "F1/10", "0.5")]      // un valor con decimales
+    [InlineData("0", "F1", "0.0")]               // sin division
+    [InlineData("3", "F0", "3")]
+    [InlineData("34450", "F1/1000", "34.5")]     // 34,45 redondea para arriba, como en IRIS
+    [InlineData("34350", "F1/1000", "34.4")]
+    [InlineData("-40", "F1/1000", "0.0")]        // no se escribe "-0.0"
+    [InlineData("-1250", "F1/1000", "-1.3")]
+    public void Render_ExtraConFormato_DivideYRedondea(string raw, string format, string expected)
+    {
+        var sample = MakeSample(extra: new Dictionary<string, string> { ["k"] = raw });
+
+        RenderOne($"v={{Extra.k:{format}|NaN}}", sample).Should().Be($"v={expected}\n");
+    }
+
+    [Theory]
+    [InlineData("-2147483648")]
+    [InlineData("2147483648")]
+    [InlineData("-32768")]
+    [InlineData("32768")]
+    public void Render_ExtraSinDato_UsaElReemplazo(string noData)
+    {
+        var sample = MakeSample(extra: new Dictionary<string, string> { ["k"] = noData });
+
+        RenderOne("v={Extra.k:F1/1000|NaN}", sample).Should().Be("v=NaN\n");
+    }
+
+    [Fact]
+    public void Render_ExtraSinFormato_SeEscribeTalCual()
+    {
+        var sample = MakeSample(extra: new Dictionary<string, string> { ["k"] = "96600", ["texto"] = "QC SUPER" });
+
+        RenderOne("{Extra.k};{Extra.texto};{Extra.texto:F1}", sample).Should().Be("96600;QC SUPER;QC SUPER\n");
+    }
+
+    [Fact]
+    public void Render_ArrayPorPosicion()
+    {
+        var sample = MakeOptiDistSample();
+
+        RenderOne("{Array.DistData.alTemp_bin[1]:F1/1000|NaN}", sample).Should().Be("2.0\n");
+        RenderOne("{Array.DistData.alTemp_bin[3]:F1/1000|NaN}", sample).Should().Be("34.5\n");
+        RenderOne("{Array.DistData.anRate_bin[0]:F1/10|0.0} ml/min", sample).Should().Be("5.1 ml/min\n");
+        // sin dato, fuera de la lista o una lista que no existe: el reemplazo
+        RenderOne("{Array.DistData.alTemp_bin[2]:F1/1000|NaN}", sample).Should().Be("NaN\n");
+        RenderOne("{Array.DistData.anRate_bin[1]:F1/10|0.0} ml/min", sample).Should().Be("0.0 ml/min\n");
+        RenderOne("{Array.DistData.alTemp_bin[50]:F1/1000|NaN}", sample).Should().Be("NaN\n");
+        RenderOne("{Array.DistData.noExiste_bin[0]:F1/1000|NaN}", sample).Should().Be("NaN\n");
+    }
+
+    [Fact]
+    public void Render_ArrayForEach_UnaLineaPorCadaValorConDato()
+    {
+        var tpl = MakeTemplate("antes", "{Array.ForEach.DistData.alTemp_bin:{Index}={Value:F1/1000}}", "despues");
+
+        var r = HotfolderTemplateRenderer.Render(tpl, MakeOptiDistSample(), alias: null);
+
+        // la posicion 2 no tiene dato y se saltea
+        r.Body.Should().Be("antes\n0=1.0\n1=2.0\n3=34.5\ndespues\n");
+    }
+
+    [Fact]
+    public void Render_ArrayForEach_SinValoresNoEscribeNingunaLinea()
+    {
+        var tpl = MakeTemplate("antes", "{Array.ForEach.DistData.noExiste_bin:{Value:F1/1000}}", "despues");
+
+        HotfolderTemplateRenderer.Render(tpl, MakeOptiDistSample(), alias: null).Body.Should().Be("antes\ndespues\n");
+        // un equipo que no manda listas (no es un OptiDist consultado)
+        HotfolderTemplateRenderer.Render(tpl, MakeSample(), alias: null).Body.Should().Be("antes\ndespues\n");
+    }
+
+    [Fact]
+    public void Applies_SinCondicionSirveSiempre_ConCondicionSoloSiDaTexto()
+    {
+        var sample = MakeSample(extra: new Dictionary<string, string> { ["k"] = "1" });
+        var tpl = MakeTemplate("x");
+
+        HotfolderTemplateRenderer.Applies(tpl, sample, alias: null).Should().BeTrue();
+        tpl.OnlyIf = "{Extra.k}";
+        HotfolderTemplateRenderer.Applies(tpl, sample, alias: null).Should().BeTrue();
+        tpl.OnlyIf = "{Extra.noEsta}";
+        HotfolderTemplateRenderer.Applies(tpl, sample, alias: null).Should().BeFalse();
+    }
 }
