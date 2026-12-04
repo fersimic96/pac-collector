@@ -31,6 +31,7 @@ const sends: InstrumentOutputDTO = {
   pollPort: 8825,
   pollIntervalMs: 1000,
   pollReadResults: false,
+  pollAckResults: false,
   online: false,
   addressUnavailable: false,
   waitingForFolder: 0,

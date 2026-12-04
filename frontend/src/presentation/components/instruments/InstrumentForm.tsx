@@ -86,6 +86,18 @@ export function InstrumentForm({
               </span>
             </span>
           </label>
+          <label style={{ gridColumn: "1 / -1", display: "flex", gap: 8, alignItems: "flex-start", fontSize: 12 }}>
+            <input type="checkbox" checked={draft.pollReadResults && draft.pollAckResults} disabled={!draft.pollReadResults}
+              onChange={(e) => set("pollAckResults", e.target.checked)} />
+            <span>
+              Confirmarle al equipo cada resultado guardado (solo OptiFlash).
+              <span style={{ display: "block", color: "var(--amber)" }}>
+                El OptiFlash ofrece siempre el mismo resultado hasta que se le confirma. Al confirmarlo pasa al
+                siguiente, y ese resultado ya no le llega a IRIS. Encender solo cuando el equipo deje de usarse con IRIS.
+                En los demás equipos esta opción no hace nada.
+              </span>
+            </span>
+          </label>
         </>
       )}
 

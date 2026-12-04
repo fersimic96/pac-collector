@@ -18,6 +18,8 @@ export interface InstrumentOutputDTO {
   pollPort: number;
   pollIntervalMs: number;
   pollReadResults: boolean;
+  // si se le confirma al equipo cada resultado guardado (solo equipos que lo necesitan, como el OptiFlash)
+  pollAckResults: boolean;
   // lo calcula el backend. Equipo que envía: dio señales de vida hace poco.
   // Equipo en consulta: está contestando ahora.
   online: boolean;
@@ -40,4 +42,5 @@ export interface SaveInstrumentInputDTO {
   pollPort?: number;
   pollIntervalMs?: number;
   pollReadResults?: boolean;
+  pollAckResults?: boolean;
 }
