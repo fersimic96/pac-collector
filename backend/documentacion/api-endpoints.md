@@ -53,7 +53,8 @@ En `PUT` y en `route`, un campo que no viene (o viene `null`) no se toca. En
 
 Campos de `PUT`: `analyzerType`, `alias`, `enabled`, `connection`
 (`lims_ethernet`, `print` o `poll`), `notes`, `ip` y, para la conexión por
-consulta, `pollPort`, `pollIntervalMs` y `pollReadResults`.
+consulta, `pollPort`, `pollIntervalMs`, `pollReadResults` y `pollAckResults`
+(confirmarle al equipo cada resultado guardado; apagado de fábrica).
 
 El alias de un equipo es uno solo y vive en el catálogo. Si se manda `alias` en
 `route` para un equipo que está en el catálogo, se guarda ahí.
