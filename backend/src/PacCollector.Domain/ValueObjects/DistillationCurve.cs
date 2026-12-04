@@ -22,6 +22,18 @@ public sealed class DistillationCurve
         return new DistillationCurve(list);
     }
 
+    // arma la curva con los puntos validos y devuelve cuantos se descartaron.
+    // Un punto fuera de rango ya no vacia la curva entera.
+    public static DistillationCurve CreateSkippingInvalid(IEnumerable<CurvePoint> points, out int skipped)
+    {
+        var all = points.ToList();
+        var valid = all
+            .Where(p => p.PctRecovered is >= 0.0 and <= 100.0 && double.IsFinite(p.TemperatureC))
+            .ToList();
+        skipped = all.Count - valid.Count;
+        return Create(valid);
+    }
+
     public static DistillationCurve Empty() => new(new List<CurvePoint>());
 
     public IReadOnlyList<CurvePoint> Points => _points;

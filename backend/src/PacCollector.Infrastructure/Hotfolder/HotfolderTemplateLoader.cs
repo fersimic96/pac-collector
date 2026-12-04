@@ -65,15 +65,16 @@ public static class HotfolderTemplateLoader
             try { raw = File.ReadAllText(path); }
             catch (Exception e) when (e is IOException or UnauthorizedAccessException)
             {
-                Console.Error.WriteLine($"[hotfolder-template-loader] skipping {path}: read error ({e.Message})");
+                LoadWarnings.Report($"[plantillas] se saltea {path}: no se pudo leer ({e.Message})");
                 continue;
             }
 
             HotfolderTemplate? tpl;
             try { tpl = Parse(raw, source: path); }
-            catch (ConfigInvalidException e)
+            // cualquier falla de una plantilla agregada por el usuario la saltea, sea del tipo que sea
+            catch (Exception e) when (e is not OutOfMemoryException)
             {
-                Console.Error.WriteLine($"[hotfolder-template-loader] skipping {path}: {e.Message}");
+                LoadWarnings.Report($"[plantillas] se saltea {path}: {e.Message}");
                 continue;
             }
             if (tpl is not null) yield return tpl;
@@ -104,6 +105,11 @@ public static class HotfolderTemplateLoader
         if (!string.Equals(tpl.LineEnding, "LF", StringComparison.OrdinalIgnoreCase)
             && !string.Equals(tpl.LineEnding, "CRLF", StringComparison.OrdinalIgnoreCase))
             errors.Add($"lineEnding must be 'LF' or 'CRLF' (got '{tpl.LineEnding}')");
+        var escaping = (tpl.ValueEscaping ?? "").ToLowerInvariant();
+        if (escaping is not ("csv" or "line" or "none"))
+            errors.Add($"valueEscaping must be 'csv', 'line' or 'none' (got '{tpl.ValueEscaping}')");
+        if (escaping == "csv" && (tpl.CsvDelimiter ?? "").Length != 1)
+            errors.Add($"csvDelimiter must be a single character (got '{tpl.CsvDelimiter}')");
         if (errors.Count > 0)
             throw new ConfigInvalidException("hotfolder_template", $"{source}: {string.Join("; ", errors)}");
     }

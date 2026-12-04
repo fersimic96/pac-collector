@@ -18,7 +18,7 @@ export class Sample {
   
   static displayLabel(sample: SampleOutputDTO): string {
     const date = sample.startAt
-      ? new Date(sample.startAt).toLocaleString("es-AR", { dateStyle: "short", timeStyle: "short" })
+      ? new Date(sample.startAt).toLocaleString("es-AR", { dateStyle: "short", timeStyle: "short", hourCycle: "h23" })
       : "sin fecha";
     return `${sample.sampleIdentifier} — ${sample.operator ?? "?"} (${date})`;
   }

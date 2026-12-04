@@ -54,4 +54,17 @@ public class IppResponseBuilderTests
         }
         return -1;
     }
+
+    [Fact]
+    public void BuildError_CarriesServerErrorStatus_AndTheRequestId()
+    {
+        var response = IppResponseBuilder.BuildError(new byte[] { 0, 0, 0, 9 });
+        var text = System.Text.Encoding.ASCII.GetString(response);
+        var bodyStart = text.IndexOf("\r\n\r\n", StringComparison.Ordinal) + 4;
+
+        response[bodyStart + 2].Should().Be(0x05);
+        response[bodyStart + 3].Should().Be(0x00);
+        response.Skip(bodyStart + 4).Take(4).Should().Equal(0, 0, 0, 9);
+        text.Should().Contain($"Content-Length: {response.Length - bodyStart}");
+    }
 }

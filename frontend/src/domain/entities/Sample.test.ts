@@ -24,6 +24,8 @@ const baseSample: SampleOutputDTO = {
   extra: {},
   sourceIp: "192.168.50.10",
   receivedAt: "2026-05-06T19:08:03Z",
+  warnings: [],
+  units: {},
 };
 
 describe("Sample.isComplete", () => {

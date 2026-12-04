@@ -7,7 +7,7 @@ namespace PacCollector.Infrastructure.EventBus;
 // implementacion del IEventBus para fanout a multiples consumidores (WebSocket).
 // cada Subscribe() crea un Channel<DomainEvent> dedicado. Publish() escribe a todos.
 // si un consumidor lee lento se descartan eventos viejos para no bloquear el productor.
-public sealed class ChannelEventBus : IEventBus
+public sealed class ChannelEventBus : IEventBus, IEventSubscriber
 {
     private const int PerSubscriberCapacity = 256;
     private readonly ConcurrentDictionary<Guid, Channel<DomainEvent>> _subscribers = new();

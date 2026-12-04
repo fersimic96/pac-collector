@@ -45,9 +45,9 @@ internal static class DistillationTableParser
             var recoveryMatch = PrintRegex.RecoveryResidue().Match(line);
             if (recoveryMatch.Success)
             {
-                if (double.TryParse(recoveryMatch.Groups[1].Value, NumberStyles.Float, Inv, out var r))
+                if (PacNumber.TryParse(recoveryMatch.Groups[1].Value, out var r))
                     recoveryPct = r;
-                if (double.TryParse(recoveryMatch.Groups[2].Value, NumberStyles.Float, Inv, out var rr))
+                if (PacNumber.TryParse(recoveryMatch.Groups[2].Value, out var rr))
                     residuePct = rr;
                 continue;
             }
@@ -56,7 +56,7 @@ internal static class DistillationTableParser
             if (!rowMatch.Success) continue;
 
             var label = rowMatch.Groups[1].Value.Trim();
-            if (!double.TryParse(rowMatch.Groups[2].Value, NumberStyles.Float, Inv, out var temp))
+            if (!PacNumber.TryParse(rowMatch.Groups[2].Value, out var temp))
                 continue;
 
             if (label == "IBP") ibp = temp;
@@ -64,7 +64,7 @@ internal static class DistillationTableParser
             else if (label.EndsWith('%'))
             {
                 var pctDigits = new string(label.TrimEnd('%').Where(char.IsAsciiDigit).ToArray());
-                if (double.TryParse(pctDigits, NumberStyles.Float, Inv, out var pct))
+                if (PacNumber.TryParse(pctDigits, out var pct))
                     points.Add(new CurvePoint(pct, temp));
             }
         }

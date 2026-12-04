@@ -1,8 +1,9 @@
 using System.Net.WebSockets;
 using System.Text;
 using System.Text.Json;
+using PacCollector.Application.Dtos;
 using PacCollector.Domain.Ports;
-using PacCollector.Infrastructure.EventBus;
+
 
 namespace PacCollector.Api.Endpoints;
 
@@ -10,7 +11,7 @@ public static class WebSocketEndpoints
 {
     public static void MapWebSocketEndpoints(this IEndpointRouteBuilder app)
     {
-        app.Map("/api/events", async (HttpContext ctx, ChannelEventBus bus, CancellationToken serverShutdown) =>
+        app.Map("/api/events", async (HttpContext ctx, IEventSubscriber bus, CancellationToken serverShutdown) =>
         {
             if (!ctx.WebSockets.IsWebSocketRequest)
             {
@@ -48,18 +49,15 @@ public static class WebSocketEndpoints
         });
     }
 
-    // serializa { type: "<EventName>", payload: {...} } para que el cliente JS pueda discriminar
-    private static byte[] SerializeEvent(DomainEvent evt)
-    {
-        var typeName = evt.GetType().Name;
-        var envelope = new { type = typeName, payload = (object)evt };
-        var json = JsonSerializer.Serialize(envelope, JsonOptions);
-        return Encoding.UTF8.GetBytes(json);
-    }
+    // arma el aviso tal como viaja a la pantalla. Los nombres salen del contrato
+    // (AppEventContract), no del nombre de las clases internas.
+    public static byte[] SerializeEvent(DomainEvent evt)
+        => JsonSerializer.SerializeToUtf8Bytes(AppEventContract.ToWire(evt), JsonOptions);
 
     private static readonly JsonSerializerOptions JsonOptions = new()
     {
         PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
-        DefaultIgnoreCondition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull,
+        // los campos sin valor viajan como null, no se omiten: la forma del aviso es siempre la misma
+        DefaultIgnoreCondition = System.Text.Json.Serialization.JsonIgnoreCondition.Never,
     };
 }

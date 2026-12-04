@@ -21,31 +21,20 @@ internal static class LabelMappingExtractor
     private static string? ExtractByLabel(string label, string text)
     {
         if (string.IsNullOrEmpty(label)) return null;
-        var pat = $@"(?m)^\s*{Regex.Escape(label)}\s*:\s*(.+?)\s*$";
-        Regex re;
-        try { re = new Regex(pat); }
-        catch (ArgumentException) { return null; }
-        var m = re.Match(text);
+        // solo espacios y tabulaciones alrededor del valor: un campo vacio no captura la linea siguiente
+        var pat = $@"(?m)^[ \t]*{Regex.Escape(label)}[ \t]*:[ \t]*([^\r\n]+?)[ \t\r]*$";
+        if (SpecRegex.Get(pat) is not { } re) return null;
+        var m = SpecRegex.Match(re, text);
         if (!m.Success) return null;
         return TwoColumnFieldCollector.CleanValue(m.Groups[1].Value);
     }
 
     private static string? ExtractByRegex(string pattern, int groupIndex, string text)
     {
-        Regex re;
-        try
-        {
-            // Multiline ON por default — patterns suelen usar ^/$ por linea.
-            re = new Regex(pattern, RegexOptions.Multiline);
-        }
-        catch (ArgumentException)
-        {
-            // pattern invalido en el spec: tratado igual que un no-match para
-            // que no rompa el procesamiento de la muestra entera. El integrador
-            // detecta el error via `spec test` (CLI).
-            return null;
-        }
-        var m = re.Match(text);
+        // Multiline: las expresiones de una ficha suelen usar ^ y $ por linea. Una
+        // expresion invalida no llega aca: la ficha se rechaza al cargarla.
+        if (SpecRegex.Get(pattern, RegexOptions.Multiline) is not { } re) return null;
+        var m = SpecRegex.Match(re, text);
         if (!m.Success) return null;
         if (groupIndex < 0 || groupIndex >= m.Groups.Count) return null;
         var v = m.Groups[groupIndex].Value;

@@ -1,7 +1,5 @@
-
-
 import type { SampleOutputDTO } from "@/domain/outputDTO/SampleOutputDTO";
-import type { SampleFiltersInput } from "@/application/inputDTO/SampleFiltersInput";
+import type { SampleFiltersInputDTO } from "@/application/inputDTO/SampleFiltersInputDTO";
 
 export interface SamplePage {
   items: SampleOutputDTO[];
@@ -11,9 +9,8 @@ export interface SamplePage {
 }
 
 export interface ISampleRepository {
-  listPaginated(filters: SampleFiltersInput, offset: number, limit: number): Promise<SamplePage>;
-  getByUuid(uuid: string): Promise<SampleOutputDTO | null>;
-  countReceivedToday(): Promise<number>;
-  exportCsv(filters: SampleFiltersInput, destPath: string): Promise<void>;
-  openInExplorer(uuid: string): Promise<void>;
+  // signal permite cancelar el pedido si sale uno más nuevo
+  listPaginated(filters: SampleFiltersInputDTO, offset: number, limit: number, signal?: AbortSignal): Promise<SamplePage>;
+  // null si no existe una muestra con ese identificador
+  getByUuid(uuid: string, signal?: AbortSignal): Promise<SampleOutputDTO | null>;
 }

@@ -9,18 +9,18 @@ internal static partial class PrintRegex
     public static Regex BuildHeaderRegex(string marker)
         => new(
             $@"{Regex.Escape(marker)}\s+S/N:\s*(\S+)\s+V\s+(\S+)",
-            RegexOptions.Compiled);
+            RegexOptions.Compiled, SpecRegex.Timeout);
 
-    [GeneratedRegex(@"(?m)^Date\s*:\s*(\d{1,2}\s+\w{3}\s+\d{4})\s+(\d{1,2}:\d{2})")]
+    [GeneratedRegex(@"(?m)^Date[ \t]*:[ \t]*(\d{1,2}[ \t]+\w{3}[ \t]+\d{4})[ \t]+(\d{1,2}:\d{2})")]
     public static partial Regex ResultDate();
 
-    [GeneratedRegex(@"(?m)^Operator\s*:\s*(\S+(?:\s+\S+)*?)\s*$")]
+    [GeneratedRegex(@"(?m)^Operator[ \t]*:[ \t]*(\S+(?:[ \t]+\S+)*?)[ \t\r]*$")]
     public static partial Regex Operator();
 
-    [GeneratedRegex(@"(?m)^Sample ID\s*:\s*(\S+(?:\s+\S+)*?)\s*$")]
+    [GeneratedRegex(@"(?m)^Sample ID[ \t]*:[ \t]*(\S+(?:[ \t]+\S+)*?)[ \t\r]*$")]
     public static partial Regex SampleId();
 
-    [GeneratedRegex(@"(?m)^Product\s*:\s*(.+?)\s*$")]
+    [GeneratedRegex(@"(?m)^Product[ \t]*:[ \t]*([^\r\n]+?)[ \t\r]*$")]
     public static partial Regex Product();
 
     [GeneratedRegex(@"Cycle/Result\s*:\s*(\d+)\s*/\s*(\d+)")]
@@ -32,15 +32,15 @@ internal static partial class PrintRegex
     [GeneratedRegex(@"\s{2,}")]
     public static partial Regex MultipleSpaces();
 
-    [GeneratedRegex(@"^(-?\d+(?:\.\d+)?)\s*C\s*$")]
+    [GeneratedRegex(@"^(-?\d+(?:[.,]\d+)?)\s*C\s*$")]
     public static partial Regex NumericCelsius();
 
     // fila de tabla de destilacion: IBP/FBP/N% + temperatura
-    [GeneratedRegex(@"^\s*(IBP|FBP|\d+\s*%)\s+(-?\d+(?:\.\d+)?)")]
+    [GeneratedRegex(@"^\s*(IBP|FBP|\d+\s*%)\s+(-?\d+(?:[.,]\d+)?)")]
     public static partial Regex DistillationRow();
 
     // fila de recovery: %R N % %r N %
-    [GeneratedRegex(@"%R\s+(\d+(?:\.\d+)?)\s*%\s+%r\s+(\d+(?:\.\d+)?)\s*%")]
+    [GeneratedRegex(@"%R\s+(\d+(?:[.,]\d+)?)\s*%\s+%r\s+(\d+(?:[.,]\d+)?)\s*%")]
     public static partial Regex RecoveryResidue();
 
     // ── OptiDist2 (Windows printer CR-overwrite, post-render) ──────────
@@ -61,14 +61,14 @@ internal static partial class PrintRegex
     public static partial Regex OptidistSampleId();
 
     // recovery percent en la seccion Distillation results
-    [GeneratedRegex(@"Recovery\s*(\d+\.?\d*)\s*%")]
+    [GeneratedRegex(@"Recovery\s*(\d+(?:[.,]\d+)?)\s*%")]
     public static partial Regex OptidistRecovery();
 
     // residue mL en la seccion Distillation results
-    [GeneratedRegex(@"Residue\s+(\d+\.?\d*)\s*[mM][lL]")]
+    [GeneratedRegex(@"Residue\s+(\d+(?:[.,]\d+)?)\s*[mM][lL]")]
     public static partial Regex OptidistResidue();
 
     // IBP temp en la seccion Distillation table (pre-CR-render, raw)
-    [GeneratedRegex(@"IBP\s+(\d+\.?\d*)")]
+    [GeneratedRegex(@"IBP\s+(\d+(?:[.,]\d+)?)")]
     public static partial Regex OptidistIbp();
 }

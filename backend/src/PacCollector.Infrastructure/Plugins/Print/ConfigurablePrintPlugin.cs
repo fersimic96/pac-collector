@@ -12,7 +12,7 @@ namespace PacCollector.Infrastructure.Plugins.Print;
 // el "perfil" del equipo (header marker, mapping de labels, fields) viene de un
 // PrintPluginSpec cargado desde JSON. Para agregar un equipo nuevo basta con un .json,
 // no hace falta tocar este archivo salvo que necesite un parser kind nuevo.
-public sealed class ConfigurablePrintPlugin : IInstrumentPlugin
+public sealed class ConfigurablePrintPlugin : IPrintInterpreter
 {
     private static readonly CultureInfo Inv = CultureInfo.InvariantCulture;
     private static readonly string[] DateFormats =
@@ -30,7 +30,7 @@ public sealed class ConfigurablePrintPlugin : IInstrumentPlugin
         _spec = spec;
         _headerRegex = string.IsNullOrEmpty(spec.HeaderRegexOverride)
             ? PrintRegex.BuildHeaderRegex(spec.HeaderMarker)
-            : new Regex(spec.HeaderRegexOverride, RegexOptions.Compiled);
+            : new Regex(spec.HeaderRegexOverride, RegexOptions.Compiled, SpecRegex.Timeout);
 
         var fields = new Dictionary<string, FieldMeta>(StringComparer.Ordinal);
         foreach (var f in CommonPrintFields)
@@ -46,25 +46,26 @@ public sealed class ConfigurablePrintPlugin : IInstrumentPlugin
     public string Vendor => _spec.Vendor;
     public IReadOnlyList<string> SupportedTypes => new[] { _spec.AnalyzerType };
     public IReadOnlyDictionary<string, FieldMeta> FieldDescriptions => _fields;
-    public bool IsPrintPlugin => true;
-
+    public InstrumentTypePresentation Presentation => _spec.Distillation
+        ? InstrumentTypePresentation.Distillation
+        : new InstrumentTypePresentation(
+            string.IsNullOrWhiteSpace(_spec.Visualization) ? "none" : _spec.Visualization,
+            _spec.PrimaryKeys ?? new List<string>(), _spec.PrimaryLabel ?? "", _spec.PrimaryUnit ?? "");
     public bool AcceptsPrintFormat(ReadOnlyMemory<byte> raw)
     {
         var head = raw.Span[..Math.Min(raw.Length, 8192)];
-        var text = Encoding.UTF8.GetString(head);
+        var text = MessageText.Decode(head);
         return text.Contains(_spec.HeaderMarker, StringComparison.Ordinal);
     }
 
-    public Sample ParseMessage(ReadOnlyMemory<byte> raw, string? sourceIp, DateTimeOffset receivedAt)
-        => throw new MalformedMessageException(
-            $"{_spec.Id} only handles print-mode payloads, not LIMS JSON");
-
     public Sample ParsePrintMessage(ReadOnlyMemory<byte> raw, string? sourceIp, DateTimeOffset receivedAt)
     {
-        var rawText = Encoding.UTF8.GetString(raw.Span);
+        // los informes no vienen en UTF-8 (el simbolo de grado es el byte 0xB0): se leen
+        // como Latin-1 cuando no son UTF-8 valido, para no dañar acentos ni simbolos
+        var rawText = MessageText.Decode(raw.Span);
         var cleaned = PclStripper.Strip(rawText);
 
-        var headerMatch = _headerRegex.Match(cleaned);
+        var headerMatch = SpecRegex.Match(_headerRegex, cleaned);
         if (!headerMatch.Success)
             throw new MalformedMessageException(
                 $"{_spec.HeaderMarker} header not found in print payload");
@@ -156,6 +157,7 @@ public sealed class ConfigurablePrintPlugin : IInstrumentPlugin
             SourceIp = sourceIp,
             ReceivedAt = receivedAt,
             RawJson = rawText,
+            IsDistillation = _spec.Distillation,
         };
     }
 
@@ -195,9 +197,10 @@ public sealed class ConfigurablePrintPlugin : IInstrumentPlugin
         var hpglIdx = rawText.IndexOf("%1BIN;", StringComparison.Ordinal);
         if (hpglIdx >= 0) extra["hpgl_curve"] = rawText[hpglIdx..];
 
-        DistillationCurve curve;
-        try { curve = DistillationCurve.Create(table.CurvePoints); }
-        catch (InvalidCurvePointException) { curve = DistillationCurve.Empty(); }
+        var curve = DistillationCurve.CreateSkippingInvalid(table.CurvePoints, out var skippedPoints);
+        var curveWarnings = skippedPoints > 0
+            ? new List<string> { $"{skippedPoints} punto(s) de la curva estaban fuera de rango y se descartaron" }
+            : new List<string>();
 
         bool? endOfTest = (table.Ibp is not null && table.Fbp is not null) ? true : null;
 
@@ -223,6 +226,8 @@ public sealed class ConfigurablePrintPlugin : IInstrumentPlugin
             SourceIp = sourceIp,
             ReceivedAt = receivedAt,
             RawJson = rawText,
+            IsDistillation = _spec.Distillation,
+            Warnings = curveWarnings,
         };
     }
 
@@ -292,6 +297,7 @@ public sealed class ConfigurablePrintPlugin : IInstrumentPlugin
             SourceIp = sourceIp,
             ReceivedAt = receivedAt,
             RawJson = rawText,
+            IsDistillation = _spec.Distillation,
         };
     }
 
@@ -302,9 +308,9 @@ public sealed class ConfigurablePrintPlugin : IInstrumentPlugin
         var combined = $"{m.Groups[1].Value.Trim()} {m.Groups[2].Value.Trim()}";
         if (DateTime.TryParseExact(
                 combined, "dd/MM/yyyy HH:mm:ss", Inv,
-                DateTimeStyles.AssumeUniversal | DateTimeStyles.AdjustToUniversal,
+                DateTimeStyles.None,
                 out var dt))
-            return new DateTimeOffset(dt, TimeSpan.Zero);
+            return InstrumentClock.ToInstant(dt);
         return null;
     }
 
@@ -327,7 +333,7 @@ public sealed class ConfigurablePrintPlugin : IInstrumentPlugin
     {
         var m = re.Match(text);
         if (!m.Success || m.Groups.Count < 2) return null;
-        return double.TryParse(m.Groups[1].Value, NumberStyles.Float, Inv, out var v) ? v : null;
+        return PacNumber.TryParse(m.Groups[1].Value, out var v) ? v : null;
     }
 
     private static double? ExtractOptidistIbp(string cleaned)
@@ -338,7 +344,7 @@ public sealed class ConfigurablePrintPlugin : IInstrumentPlugin
         var searchIn = idx >= 0 ? cleaned[idx..] : cleaned;
         var m = PrintRegex.OptidistIbp().Match(searchIn);
         if (!m.Success || m.Groups.Count < 2) return null;
-        return double.TryParse(m.Groups[1].Value, NumberStyles.Float, Inv, out var v) ? v : null;
+        return PacNumber.TryParse(m.Groups[1].Value, out var v) ? v : null;
     }
 
     // ── helpers ──
@@ -353,11 +359,10 @@ public sealed class ConfigurablePrintPlugin : IInstrumentPlugin
 
     private static string? CaptureLabel(string text, string label)
     {
-        var pat = $@"(?m)^\s*{Regex.Escape(label)}\s*:\s*(.+?)\s*$";
-        Regex re;
-        try { re = new Regex(pat); }
-        catch (ArgumentException) { return null; }
-        var m = re.Match(text);
+        // solo espacios y tabulaciones alrededor del valor: un campo vacio no captura la linea siguiente
+        var pat = $@"(?m)^[ \t]*{Regex.Escape(label)}[ \t]*:[ \t]*([^\r\n]+?)[ \t\r]*$";
+        if (SpecRegex.Get(pat) is not { } re) return null;
+        var m = SpecRegex.Match(re, text);
         if (!m.Success) return null;
         return TwoColumnFieldCollector.CleanValue(m.Groups[1].Value);
     }
@@ -375,9 +380,9 @@ public sealed class ConfigurablePrintPlugin : IInstrumentPlugin
         var combined = $"{m.Groups[1].Value.Trim()} {m.Groups[2].Value.Trim()}";
         if (DateTime.TryParseExact(
                 combined, DateFormats, Inv,
-                DateTimeStyles.AllowInnerWhite | DateTimeStyles.AssumeUniversal | DateTimeStyles.AdjustToUniversal,
+                DateTimeStyles.AllowInnerWhite,
                 out var dt))
-            return new DateTimeOffset(dt, TimeSpan.Zero);
+            return InstrumentClock.ToInstant(dt);
         return null;
     }
 

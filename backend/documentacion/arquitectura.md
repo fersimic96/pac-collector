@@ -114,15 +114,16 @@ desde que el equipo lo manda hasta que el archivo aparece en el hotfolder:
  4. UseCase delega al SampleProcessingService
         │
         ▼
- 5. SampleProcessingService:
-    - busca el plugin via PluginRegistry
-    - parsea los bytes a un Sample (Domain entity)
-    - synthesize SampleIdentifier si vino vacío
-    - upsert del Instrument (con InstrumentDiscovered si es nuevo)
-    - dedup check
-    - guarda el sample en el SampleRepository
-    - escribe archivos vía FileWriter (json, txt, hotfolder)
-    - emite SampleReceived event
+ 5. SampleProcessingService (la receta) llama, en orden, a los pasos
+    de Services/Pipeline (ver application-services.md):
+    - guarda el mensaje original              (RawMessageJournal)
+    - busca el plugin y lo interpreta         (MessageInterpretation)
+    - termina de armar la muestra             (SampleFinisher)
+    - anota el equipo en el catálogo          (InstrumentCatalogStep)
+    - mira si ya estaba guardada              (DuplicateCheck)
+    - guarda la muestra                       (ISampleRepository)
+    - escribe los archivos                    (SampleExporter)
+    - emite el aviso SampleReceived
         │
         ▼
  6. El hotfolder queda con un archivo que el LIMS de YPF levanta

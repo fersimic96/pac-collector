@@ -15,14 +15,17 @@ public class UdpServerTests
     public async Task BeaconGetsAckedWithConfiguredIpAndTcpPort()
     {
         var bus = Substitute.For<IEventBus>();
-        var handler = new HandleBeaconUseCase(bus);
-        var port = GetFreeUdpPort();
+        var handler = new HandleBeaconUseCase(bus, Substitute.For<IInstrumentRepository>(), TimeProvider.System);
+        // se abre el puerto aca y se le pasa al servidor: antes se elegia un puerto libre,
+        // se lo cerraba y se volvia a abrir, y en el medio lo podia tomar otro
+        using var socket = new UdpClient(new IPEndPoint(IPAddress.Loopback, 0));
+        var port = ((IPEndPoint)socket.Client.LocalEndPoint!).Port;
         var bind = new IPEndPoint(IPAddress.Loopback, port);
         var server = new UdpServer(bind, configuredIp: "10.20.30.40", tcpPort: 9980, handler);
 
         using var cts = new CancellationTokenSource();
-        var serverTask = Task.Run(() => server.RunAsync(cts.Token));
-        await Task.Delay(100); // dar tiempo a bindear
+        // el puerto ya esta abierto cuando arranca el servidor: no hay que esperar a ciegas
+        var serverTask = Task.Run(() => server.RunAsync(socket, cts.Token));
 
         using var client = new UdpClient(0, AddressFamily.InterNetwork);
         await client.SendAsync(Protocol.Beacon, Protocol.Beacon.Length, "127.0.0.1", port);
@@ -46,14 +49,17 @@ public class UdpServerTests
     public async Task NonBeaconPayloadGetsNak()
     {
         var bus = Substitute.For<IEventBus>();
-        var handler = new HandleBeaconUseCase(bus);
-        var port = GetFreeUdpPort();
+        var handler = new HandleBeaconUseCase(bus, Substitute.For<IInstrumentRepository>(), TimeProvider.System);
+        // se abre el puerto aca y se le pasa al servidor: antes se elegia un puerto libre,
+        // se lo cerraba y se volvia a abrir, y en el medio lo podia tomar otro
+        using var socket = new UdpClient(new IPEndPoint(IPAddress.Loopback, 0));
+        var port = ((IPEndPoint)socket.Client.LocalEndPoint!).Port;
         var bind = new IPEndPoint(IPAddress.Loopback, port);
         var server = new UdpServer(bind, configuredIp: "127.0.0.1", tcpPort: 9980, handler);
 
         using var cts = new CancellationTokenSource();
-        var serverTask = Task.Run(() => server.RunAsync(cts.Token));
-        await Task.Delay(100);
+        // el puerto ya esta abierto cuando arranca el servidor: no hay que esperar a ciegas
+        var serverTask = Task.Run(() => server.RunAsync(socket, cts.Token));
 
         using var client = new UdpClient(0, AddressFamily.InterNetwork);
         var nonBeacon = Encoding.ASCII.GetBytes("hello there");
@@ -80,11 +86,5 @@ public class UdpServerTests
             if (predicate()) return;
             await Task.Delay(20);
         }
-    }
-
-    private static int GetFreeUdpPort()
-    {
-        using var udp = new UdpClient(0, AddressFamily.InterNetwork);
-        return ((IPEndPoint)udp.Client.LocalEndPoint!).Port;
     }
 }

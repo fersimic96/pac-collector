@@ -27,10 +27,3 @@ export class SampleNotFoundError extends Error {
     this.name = "SampleNotFoundError";
   }
 }
-
-export class IpcError extends Error {
-  constructor(public command: string, message: string) {
-    super(`IPC[${command}]: ${message}`);
-    this.name = "IpcError";
-  }
-}

@@ -1,6 +1,9 @@
 using FluentAssertions;
 using PacCollector.Domain.Entities;
+using PacCollector.Domain.Errors;
+using PacCollector.Domain.Ports;
 using PacCollector.Domain.ValueObjects;
+using PacCollector.Domain.Config;
 using PacCollector.Infrastructure.Config;
 using PacCollector.Infrastructure.Filesystem;
 
@@ -30,18 +33,22 @@ public class FileWriterPipelineTests
         SourceIp = "192.168.1.10",
         ReceivedAt = T0,
         RawJson = """{"AnalyzerType":"OptiPMD"}""",
+        IsDistillation = true,
     };
 
     private static Sample MakeOptiCppSample()
     {
-        var s = MakeOptiPmdSample("cpp-1");
-        s.AnalyzerType = "OptiCPP";
-        s.Serial = AnalyzerSerial.Create("8035");
-        s.Curve = DistillationCurve.Empty();
-        s.Ibp = null; s.Fbp = null;
-        s.Extra = new SortedDictionary<string, string>(StringComparer.Ordinal)
+        // un equipo que no destila: sin datos de destilacion
+        var s = MakeOptiPmdSample("cpp-1") with
         {
-            ["CloudPoint"] = "-5.7",
+            AnalyzerType = "OptiCPP",
+            IsDistillation = false,
+            Serial = AnalyzerSerial.Create("8035"),
+            Distillation = null,
+            Extra = new SortedDictionary<string, string>(StringComparer.Ordinal)
+            {
+                ["CloudPoint"] = "-5.7",
+            },
         };
         return s;
     }
@@ -114,7 +121,7 @@ public class FileWriterPipelineTests
         };
         cfgStore.Replace(cfg);
 
-        await writer.WriteSampleArtifactsAsync(MakeOptiPmdSample());
+        (await writer.WriteToFolderAsync(MakeOptiPmdSample())).Should().Be(FolderWriteResult.Written);
 
         var csvFiles = Directory.GetFiles(hotFolder, "*.csv");
         csvFiles.Should().HaveCount(1);
@@ -142,10 +149,117 @@ public class FileWriterPipelineTests
         };
         cfgStore.Replace(cfg);
 
-        await writer.WriteSampleArtifactsAsync(MakeOptiCppSample());
+        (await writer.WriteToFolderAsync(MakeOptiCppSample())).Should().Be(FolderWriteResult.NotApplicable,
+            "el equipo tiene salida, pero esta muestra no lleva archivo en ese formato");
 
         Directory.GetFiles(hotFolder).Should().BeEmpty(
             "LimsEthernet hot folder format aplica solo a OptiPMD");
+    }
+
+    // ── la carpeta destino va aparte de los archivos propios ─────────────────
+
+    [Fact]
+    public async Task OwnFiles_DoNotTouchTheDestinationFolder()
+    {
+        using var td = new TempDir();
+        var hotFolder = Directory.CreateDirectory(td.File("lims-inbox")).FullName;
+        var (writer, dbDir, _, cfgStore) = NewWriter(td);
+        var cfg = new AppConfig();
+        cfg.InstrumentRoutes["2125"] = new InstrumentRoute { HotFolderFormat = HotFolderFormat.CsvAll, HotFolderDir = hotFolder };
+        cfgStore.Replace(cfg);
+
+        await writer.WriteSampleArtifactsAsync(MakeOptiPmdSample());
+
+        Directory.GetFiles(hotFolder).Should().BeEmpty("los archivos propios del programa no incluyen el de la carpeta destino");
+        File.Exists(Path.Combine(dbDir, "2125_OptiPMD", "master.csv")).Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task ToFolder_WithoutAFolder_WritesNothing_AndSaysSo()
+    {
+        using var td = new TempDir();
+        var hotFolder = td.File("lims-inbox");
+        var (writer, _, _, cfgStore) = NewWriter(td);
+
+        // sin ninguna salida configurada
+        (await writer.WriteToFolderAsync(MakeOptiPmdSample())).Should().Be(FolderWriteResult.NoFolder);
+
+        // con el formato elegido, pero todavia sin carpeta
+        var cfg = new AppConfig();
+        cfg.InstrumentRoutes["2125"] = new InstrumentRoute { HotFolderFormat = HotFolderFormat.CsvAll };
+        cfgStore.Replace(cfg);
+        (await writer.WriteToFolderAsync(MakeOptiPmdSample())).Should().Be(FolderWriteResult.NoFolder);
+
+        // con la carpeta escrita, pero la salida desactivada (sin formato)
+        cfg = new AppConfig();
+        cfg.InstrumentRoutes["2125"] = new InstrumentRoute { HotFolderDir = hotFolder };
+        cfgStore.Replace(cfg);
+        (await writer.WriteToFolderAsync(MakeOptiPmdSample())).Should().Be(FolderWriteResult.NoFolder);
+
+        Directory.Exists(hotFolder).Should().BeFalse("no se crea una carpeta a la que no se va a escribir");
+    }
+
+    [Fact]
+    public async Task ToFolder_WrittenLater_GetsTheSameFileAsWrittenAtOnce()
+    {
+        // equipo A: tiene la carpeta desde el principio
+        using var tdA = new TempDir();
+        var hotA = Directory.CreateDirectory(tdA.File("lims-inbox")).FullName;
+        var (writerA, _, _, cfgA) = NewWriter(tdA);
+        var withFolder = new AppConfig();
+        withFolder.InstrumentRoutes["2125"] = new InstrumentRoute { HotFolderFormat = HotFolderFormat.CsvAll, HotFolderDir = hotA };
+        cfgA.Replace(withFolder);
+        await writerA.WriteSampleArtifactsAsync(MakeOptiPmdSample());
+        await writerA.WriteToFolderAsync(MakeOptiPmdSample());
+
+        // equipo B: la muestra llega sin carpeta, y la carpeta se configura despues
+        using var tdB = new TempDir();
+        var hotB = Directory.CreateDirectory(tdB.File("lims-inbox")).FullName;
+        var (writerB, _, _, cfgB) = NewWriter(tdB);
+        await writerB.WriteSampleArtifactsAsync(MakeOptiPmdSample());
+        (await writerB.WriteToFolderAsync(MakeOptiPmdSample())).Should().Be(FolderWriteResult.NoFolder);
+        var later = new AppConfig();
+        later.InstrumentRoutes["2125"] = new InstrumentRoute { HotFolderFormat = HotFolderFormat.CsvAll, HotFolderDir = hotB };
+        cfgB.Replace(later);
+        (await writerB.WriteToFolderAsync(MakeOptiPmdSample())).Should().Be(FolderWriteResult.Written);
+
+        var atOnce = Directory.GetFiles(hotA).Should().ContainSingle().Subject;
+        var afterwards = Directory.GetFiles(hotB).Should().ContainSingle().Subject;
+        Path.GetFileName(afterwards).Should().Be(Path.GetFileName(atOnce), "el nombre no depende de cuando se escribe");
+        (await File.ReadAllTextAsync(afterwards)).Should().Be(await File.ReadAllTextAsync(atOnce));
+    }
+
+    [Fact]
+    public async Task ToFolder_WrittenTwice_DoesNotLeaveASecondFile()
+    {
+        using var td = new TempDir();
+        var hotFolder = Directory.CreateDirectory(td.File("lims-inbox")).FullName;
+        var (writer, _, _, cfgStore) = NewWriter(td);
+        var cfg = new AppConfig();
+        cfg.InstrumentRoutes["2125"] = new InstrumentRoute { HotFolderFormat = HotFolderFormat.CsvAll, HotFolderDir = hotFolder };
+        cfgStore.Replace(cfg);
+
+        await writer.WriteToFolderAsync(MakeOptiPmdSample());
+        await writer.WriteToFolderAsync(MakeOptiPmdSample());
+
+        Directory.GetFiles(hotFolder).Should().ContainSingle("la misma muestra, escrita de nuevo, pisa su propio archivo");
+    }
+
+    [Fact]
+    public async Task ToFolder_WhenTheFolderCannotBeUsed_Fails()
+    {
+        using var td = new TempDir();
+        // la "carpeta" configurada es en realidad un archivo: no se puede escribir adentro
+        var notAFolder = td.File("ocupado.txt");
+        await File.WriteAllTextAsync(notAFolder, "x");
+        var (writer, _, _, cfgStore) = NewWriter(td);
+        var cfg = new AppConfig();
+        cfg.InstrumentRoutes["2125"] = new InstrumentRoute { HotFolderFormat = HotFolderFormat.CsvAll, HotFolderDir = notAFolder };
+        cfgStore.Replace(cfg);
+
+        var write = () => writer.WriteToFolderAsync(MakeOptiPmdSample());
+
+        await write.Should().ThrowAsync<ConfigInvalidException>();
     }
 
     [Fact]
@@ -154,8 +268,8 @@ public class FileWriterPipelineTests
         using var td = new TempDir();
         var (writer, dbDir, _, _) = NewWriter(td);
 
-        var s1 = MakeOptiPmdSample("a"); s1.SampleIdentifier = "S-1";
-        var s2 = MakeOptiPmdSample("b"); s2.SampleIdentifier = "S-2";
+        var s1 = MakeOptiPmdSample("a") with { SampleIdentifier = "S-1" };
+        var s2 = MakeOptiPmdSample("b") with { SampleIdentifier = "S-2" };
         await writer.WriteSampleArtifactsAsync(s1);
         await writer.WriteSampleArtifactsAsync(s2);
 

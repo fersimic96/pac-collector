@@ -1,0 +1,26 @@
+# todo lo que no hace falta para construir la imagen
+.git
+.vs
+.vscode
+.idea
+**/bin
+**/obj
+**/node_modules
+**/dist
+**/TestResults
+**/coverage
+**/test-results
+**/playwright-report
+**/.DS_Store
+**/._*
+backend/output
+backend/publish
+backend/releases
+data
+export
+logs
+*.log
+.env
+.env.*
+Dockerfile
+docker-compose*.yml

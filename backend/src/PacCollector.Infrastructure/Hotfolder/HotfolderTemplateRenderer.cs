@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Text;
 using PacCollector.Domain.Entities;
 using PacCollector.Domain.ValueObjects;
+using PacCollector.Infrastructure.Filesystem;
 
 namespace PacCollector.Infrastructure.Hotfolder;
 
@@ -22,8 +23,9 @@ public static class HotfolderTemplateRenderer
 
     public static RenderResult Render(HotfolderTemplate template, Sample sample, string? alias)
     {
-        var ctx = new RenderContext(sample, alias);
-        var filename = SubstituteTokens(template.FilenameTemplate, ctx);
+        // el nombre del archivo no se protege aca: lo limpia quien lo escribe
+        var filename = SubstituteTokens(template.FilenameTemplate, new RenderContext(sample, alias, static v => v));
+        var ctx = new RenderContext(sample, alias, EscaperFor(template));
         var eol = string.Equals(template.LineEnding, "CRLF", StringComparison.OrdinalIgnoreCase) ? "\r\n" : "\n";
 
         var sb = new StringBuilder();
@@ -38,6 +40,21 @@ public static class HotfolderTemplateRenderer
                 sb.Append(eol);
         }
         return new RenderResult(filename, sb.ToString());
+    }
+
+    // como se protege cada valor del equipo, segun lo que declara la plantilla
+    private static Func<string, string> EscaperFor(HotfolderTemplate template)
+    {
+        switch ((template.ValueEscaping ?? "line").ToLowerInvariant())
+        {
+            case "none":
+                return static v => v;
+            case "csv":
+                var delimiter = string.IsNullOrEmpty(template.CsvDelimiter) ? ';' : template.CsvDelimiter[0];
+                return v => FieldGuard.Csv(v, delimiter);
+            default:
+                return static v => FieldGuard.SingleLine(v);
+        }
     }
 
     // devuelve null cuando el prefijo condicional falla (skip de linea)
@@ -110,7 +127,7 @@ public static class HotfolderTemplateRenderer
             var close = FindMatchingClose(template, open);
             if (close < 0) { sb.Append(template, open, template.Length - open); break; }
             var expr = template[(open + 1)..close];
-            sb.Append(ResolveExpression(expr, ctx) ?? "");
+            sb.Append(ctx.Escape(ResolveExpression(expr, ctx) ?? ""));
             i = close + 1;
         }
         return sb.ToString();
@@ -227,16 +244,20 @@ public static class HotfolderTemplateRenderer
         public string? Alias { get; }
         public CurvePoint? CurvePoint { get; }
         public (string Key, string Value)? ExtraEntry { get; }
+        // protege un valor antes de ponerlo en la linea
+        public Func<string, string> Escape { get; }
 
-        public RenderContext(Sample sample, string? alias, CurvePoint? cp = null, (string, string)? extra = null)
+        public RenderContext(
+            Sample sample, string? alias, Func<string, string> escape, CurvePoint? cp = null, (string, string)? extra = null)
         {
             Sample = sample;
             Alias = alias;
+            Escape = escape;
             CurvePoint = cp;
             ExtraEntry = extra;
         }
 
-        public RenderContext WithCurvePoint(CurvePoint cp) => new(Sample, Alias, cp);
-        public RenderContext WithExtraEntry(string key, string value) => new(Sample, Alias, null, (key, value));
+        public RenderContext WithCurvePoint(CurvePoint cp) => new(Sample, Alias, Escape, cp);
+        public RenderContext WithExtraEntry(string key, string value) => new(Sample, Alias, Escape, null, (key, value));
     }
 }

@@ -51,14 +51,19 @@ public class EndpointSmokeTests : IClassFixture<ApiFixture>
     }
 
     [Fact]
-    public async Task ListPlugins_Returns7LimsPlugins()
+    public async Task ListPlugins_ReturnsAllPlugins_WithKindAndSource()
     {
-        // /api/plugins lista solo plugins LIMS (7 equipos PAC). Los print plugins
-        // son detalle interno (se aplican via sniff de bytes en FindForPrint).
+        // /api/plugins lista todos: antes dejaba afuera los de impresion, que no se
+        // podian deshabilitar desde la pantalla
         var resp = await Client.GetAsync("/api/plugins");
         resp.StatusCode.Should().Be(HttpStatusCode.OK);
         var body = await resp.Content.ReadFromJsonAsync<JsonElement>();
-        body.GetArrayLength().Should().Be(7);
+        body.GetArrayLength().Should().Be(13);   // 7 de red + 4 de impresion + 2 por consulta (OptiDist y OptiFlash)
+        var kinds = body.EnumerateArray().Select(p => p.GetProperty("kind").GetString()).ToList();
+        kinds.Count(k => k == "lims").Should().Be(7);
+        kinds.Count(k => k == "print").Should().Be(4);
+        kinds.Count(k => k == "poll").Should().Be(2);
+        body.EnumerateArray().Should().OnlyContain(p => p.GetProperty("source").GetProperty("kind").GetString() == "builtin");
     }
 
     [Fact]

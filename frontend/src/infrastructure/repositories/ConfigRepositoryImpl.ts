@@ -1,39 +1,24 @@
-
-
-import { ipcInvoke } from "@/infrastructure/ipc/tauriClient";
-import type { AppConfigDTO } from "@/domain/outputDTO/AppConfigDTO";
-
-export interface IConfigRepository {
-  load(): Promise<AppConfigDTO>;
-  save(config: AppConfigDTO): Promise<void>;
-  listLocalIps(): Promise<string[]>;
-  pickFolder(label: string): Promise<string | null>;
-}
+import type { IConfigRepository } from "@/application/ports/IConfigRepository";
+import type { AppConfigDTO } from "@/domain/outputDTO/AppConfigOutputDTO";
+import { request } from "@/infrastructure/api/httpClient";
 
 export class ConfigRepositoryImpl implements IConfigRepository {
   async load(): Promise<AppConfigDTO> {
-    return await ipcInvoke<AppConfigDTO>("get_config");
+    return this._toOutputDTO(await request<AppConfigDTO>("GET", "/api/config"));
   }
 
   async save(config: AppConfigDTO): Promise<void> {
-    await ipcInvoke<void>("save_config", { config });
+    await request<void>("POST", "/api/config", config);
   }
 
-  async listLocalIps(): Promise<string[]> {
-    return await ipcInvoke<string[]>("list_local_ips");
-  }
-
-  async pickFolder(label: string): Promise<string | null> {
-    // sin Tauri: caemos a un prompt HTML5 (el usuario tipea la ruta).
-    // TODO en el .NET shell real: exponer endpoint POST /api/system/pick-folder que
-    // use IFileDialog en Windows o equivalente macOS/Linux.
-    const isTauri = typeof (globalThis as { __TAURI__?: unknown }).__TAURI__ !== "undefined";
-    if (isTauri) {
-      const { open } = await import("@tauri-apps/plugin-dialog");
-      const picked = await open({ directory: true, multiple: false, title: label });
-      return typeof picked === "string" ? picked : null;
-    }
-    const v = window.prompt(`${label} (pega la ruta absoluta)`, "");
-    return v && v.trim().length > 0 ? v.trim() : null;
+  // único punto de conversión de la respuesta del backend: los dos diccionarios
+  // nunca quedan en undefined
+  private _toOutputDTO(raw: AppConfigDTO): AppConfigDTO {
+    return {
+      ...raw,
+      general: { ...raw.general, printExtraPorts: raw.general?.printExtraPorts ?? [] },
+      instruments: raw.instruments ?? {},
+      instrumentRoutes: raw.instrumentRoutes ?? {},
+    };
   }
 }

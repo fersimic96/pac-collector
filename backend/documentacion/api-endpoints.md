@@ -1,245 +1,178 @@
-# API HTTP — Endpoints
+# API HTTP de PAC Collector
 
-Path: `src/PacCollector.Api/Endpoints/`
+Estado al 27/11/2026. Todas las direcciones empiezan con `/api`. Las respuestas
+son JSON con nombres en camelCase.
 
-El `Api` expone una API REST + WebSocket en `http://127.0.0.1:5174`. Los
-endpoints están agrupados por dominio en 9 archivos. Cada archivo registra
-sus rutas con `MapXxxEndpoints` que se llaman desde `Program.cs`.
+Cada punto de entrada recibe el pedido, llama a UN caso de uso de
+`PacCollector.Application` y traduce el resultado a un código HTTP. Ningún punto
+de entrada nombra una clase de Infraestructura; `Program.cs` es el único archivo
+de la API que las conoce.
 
-Todos los endpoints serializan en **camelCase** y los enums se mandan como
-strings en **snake_case** (matchea el frontend React).
+Cuando un pedido se rechaza, la respuesta trae `{ "errors": ["motivo", ...] }`.
 
----
+## Salud
 
-## HealthEndpoints.cs
-Path: `src/PacCollector.Api/Endpoints/HealthEndpoints.cs`
+| Método | Dirección | Qué hace |
+|---|---|---|
+| GET | `/api/health` | Responde `{ "status": "ok" }` |
 
-### `GET /api/health`
-Healthcheck simple. Devuelve `200 OK` con `{ "status": "ok" }`. Lo usa
-cualquier sistema de monitoring (Nagios, Prometheus blackbox, k8s probes)
-para saber si el server está vivo.
+## Muestras
 
----
+| Método | Dirección | Caso de uso | Qué hace |
+|---|---|---|---|
+| POST | `/api/samples/search` | `ListSamplesUseCase` | Busca con filtros y paginado |
+| GET | `/api/samples/{uuid}` | `GetSampleUseCase` | Una muestra; 404 si no existe |
+| POST | `/api/samples/retry-exports` | `RetryExportsUseCase` | Reintenta exportar las muestras guardadas cuyos archivos no se escribieron |
+| POST | `/api/samples/reinterpret` | `ReinterpretSamplesUseCase` | Vuelve a interpretar todas las muestras guardadas desde sus mensajes originales, con los plugins de ahora. Para después de corregir cómo se lee un dato. Actualiza la muestra (misma uuid y fecha de recepción); si cambia de número de serie la pasa al equipo correcto. No reexporta ni borra muestras. Se puede repetir |
 
-## SampleEndpoints.cs
-Path: `src/PacCollector.Api/Endpoints/SampleEndpoints.cs`
+## Mensajes originales
 
-### `GET /api/samples/{uuid}`
-Devuelve un sample específico por UUID. `404` si no existe.
+Cada mensaje que llega de un equipo se guarda tal como llegó, antes de
+interpretarlo.
 
-Response: `SampleOutputDto` con todos los campos del sample incluida la
-curva.
+| Método | Dirección | Caso de uso | Qué hace |
+|---|---|---|---|
+| GET | `/api/messages?limit=&status=` | `ListRawMessagesUseCase` | Últimos mensajes y qué pasó con cada uno |
+| GET | `/api/messages/{id}/content` | `GetRawMessageContentUseCase` | El contenido original, byte por byte |
+| GET | `/api/activity?after=&limit=` | `ListActivityUseCase` | Las últimas líneas del registro de actividad (conexiones, muestras, avisos y errores), para la pantalla Logs. `after`: el número de la última línea que la pantalla ya tiene. Cada línea: `id`, `at`, `level` (`info`, `ok`, `warn`, `error`), `text` y `detail` |
 
-### `POST /api/samples/search`
-Body:
-```json
-{
-  "serial": "1216",
-  "program": "ASTM D7345",
-  "operator": "Fer",
-  "from": "2026-05-01T00:00:00Z",
-  "to": "2026-06-01T00:00:00Z",
-  "offset": 0,
-  "limit": 50
-}
-```
-Todos los filtros son opcionales. Devuelve un `SamplePage(items, total,
-offset, limit)`.
+Estados: `received`, `processed`, `unknown`, `parse_failed`, `duplicate`,
+`instrument_disabled`, `save_failed`.
 
----
+## Equipos (catálogo)
 
-## InstrumentEndpoints.cs
-Path: `src/PacCollector.Api/Endpoints/InstrumentEndpoints.cs`
+| Método | Dirección | Caso de uso | Qué hace |
+|---|---|---|---|
+| GET | `/api/instruments` | `ListInstrumentsUseCase` | Lista el catálogo. `online` lo calcula el backend. `waitingForFolder` dice cuántas muestras del equipo esperan su carpeta destino |
+| PUT | `/api/instruments/{serial}` | `SaveInstrumentUseCase` | Alta manual (201) o cambio de datos de catálogo (200) |
+| PATCH | `/api/instruments/{serial}/alias` | `UpdateInstrumentAliasUseCase` | Cambia el alias |
+| PATCH | `/api/instruments/{serial}/route` | `SetInstrumentRouteUseCase` | Cambia la ruta de exportación. Si el equipo queda con carpeta, bajan ahí, por detrás, las muestras que la esperaban |
 
-### `GET /api/instruments`
-Lista todos los instrumentos descubiertos. Response: array de
-`InstrumentOutputDto`.
+En `PUT` y en `route`, un campo que no viene (o viene `null`) no se toca. En
+`route`, un texto vacío borra ese campo.
 
-### `PATCH /api/instruments/{serial}/alias`
-Body:
-```json
-{ "alias": "PMD-LAB-A" }
-```
-Cambia el alias del instrumento. `404` si el serial no existe.
+Campos de `PUT`: `analyzerType`, `alias`, `enabled`, `connection`
+(`lims_ethernet`, `print` o `poll`), `notes`, `ip` y, para la conexión por
+consulta, `pollPort`, `pollIntervalMs` y `pollReadResults`.
 
-### `PATCH /api/instruments/{serial}/route`
-Body:
-```json
-{ "hotFolderFormat": "CsvAll", "hotFolderDir": "C:/LIMS/hot/", "alias": "LAB-A" }
-```
-Configura una `InstrumentRoute` para este serial. `204 No Content`.
+El alias de un equipo es uno solo y vive en el catálogo. Si se manda `alias` en
+`route` para un equipo que está en el catálogo, se guarda ahí.
 
----
+`route` contesta enseguida, sin esperar la bajada. Cuando la bajada termina
+llega el aviso `folder_delivery_finished`. Explicado en
+[muestras-esperando-carpeta.md](./muestras-esperando-carpeta.md).
 
-## ListenerEndpoints.cs
-Path: `src/PacCollector.Api/Endpoints/ListenerEndpoints.cs`
+Al guardar una carpeta, `route` revisa cómo está escrita:
 
-### `GET /api/server/status`
-**Endpoint clave para la UI** — el TopBar.tsx del React lee este.
+| Qué pasa | Qué contesta |
+|---|---|
+| La carpeta está bien y existe | `204`, sin cuerpo |
+| Se guardó, pero hay algo para revisar | `200` con `{ "warnings": ["..."] }` |
+| No puede funcionar: no se guarda | `400` con `{ "errors": ["..."] }` |
 
-Devuelve `ServerStatusResponse`:
-```json
-{
-  "serverIp": "auto",
-  "tcpPort": 9980,
-  "udpPort": 3000,
-  "instrumentsCount": 3,
-  "samplesToday": 47,
-  "running": true,
-  "printRunning": false,
-  "printPort": 631
-}
-```
+No se guarda una carpeta escrita para otro sistema (una de Windows, como
+`C:\lims\entrada`, cuando el programa corre en Docker o en Linux; una que empieza
+con `/` cuando corre en Windows) ni una que no es una ruta completa (`LB_706`).
+En Docker tampoco se guarda una carpeta que queda afuera de la compartida con la
+PC (`/data/salida`, `/LB_706`): al guardarla bajan ahí las muestras que
+esperaban, y quedarían adentro del contenedor, donde nadie las ve. El motivo
+dice cómo hay que escribirla: en Docker, empezando con `/export/`.
 
-### `POST /api/listeners/start`
-Arranca UDP + TCP listeners (LIMS Ethernet).
+La carpeta compartida es `/export`. Se puede cambiar con la variable
+`PAC_COLLECTOR_EXPORT_DIR`.
 
-### `POST /api/listeners/stop`
-Para los listeners LIMS.
+Son avisos, y la carpeta se guarda igual:
 
-### `POST /api/print-listener/start`
-Arranca el listener Print (TCP 631 o el puerto configurado).
+- **No existía.** Puede ser un error de tipeo. Ejemplo: `/export/LB_70` en lugar
+  de `/export/LB_706`.
+- **Con ese nombre hay un archivo**, no una carpeta.
 
-### `POST /api/print-listener/stop`
-Para el listener Print.
+Para saber si existe, el programa solo mira: no crea la carpeta ni escribe
+archivos de prueba.
 
----
+## Configuración
 
-## ConfigEndpoints.cs
-Path: `src/PacCollector.Api/Endpoints/ConfigEndpoints.cs`
+| Método | Dirección | Caso de uso | Qué hace |
+|---|---|---|---|
+| GET | `/api/config` | `GetConfigUseCase` | La configuración completa |
+| POST | `/api/config` | `UpdateConfigUseCase` | Valida, guarda y reinicia la recepción si cambió dirección, puertos o tiempos |
 
-### `GET /api/config`
-Devuelve el `AppConfig` actual (snapshot). Useful para que la UI cargue su
-estado inicial.
+## Recepción
 
-### `POST /api/config`
-Body: `AppConfig` completo. Valida (`cfg.Validate()`); si hay errores
-devuelve `400` con `{ errors: [...] }`. Si OK, persiste con
-`ConfigStore.Replace`.
+| Método | Dirección | Caso de uso | Qué hace |
+|---|---|---|---|
+| GET | `/api/server/status` | `GetServerStatusUseCase` | Estado, puertos abiertos, contadores y motivo si no pudo arrancar |
+| POST | `/api/listeners/start` | `StartReceptionUseCase` | Arranca la recepción por red; 409 con el motivo si no pudo |
+| POST | `/api/listeners/stop` | `StopReceptionUseCase` | La detiene |
+| POST | `/api/print-listener/start` | `StartReceptionUseCase` | Arranca la recepción por impresión; 409 si no pudo |
+| POST | `/api/print-listener/stop` | `StopReceptionUseCase` | La detiene |
+| POST | `/api/poll-listener/start` | `StartReceptionUseCase` | Arranca la consulta a los equipos del catálogo con conexión por consulta |
+| POST | `/api/poll-listener/stop` | `StopReceptionUseCase` | La detiene |
 
----
+El estado incluye `pollRunning`, `pollError` y `pollDevices` (un registro por
+equipo consultado: conectado, último error, si tiene un resultado pendiente).
 
-## PluginEndpoints.cs
-Path: `src/PacCollector.Api/Endpoints/PluginEndpoints.cs`
+## Plugins
 
-### `GET /api/plugins`
-Lista metadata de los plugins LIMS (los print se ocultan — son detalle
-interno).
+| Método | Dirección | Caso de uso | Qué hace |
+|---|---|---|---|
+| GET | `/api/plugins` | `ListPluginsUseCase` | Plugins de red y por consulta |
+| GET | `/api/instrument-types` | `ListInstrumentTypesUseCase` | Cómo se muestra cada tipo de equipo: resultado principal, etiqueta, unidad y campos |
+| PATCH | `/api/plugins/{id}/enabled` | `SetPluginEnabledUseCase` | Habilita o deshabilita; 404 si no existe |
+| POST | `/api/plugins/lims` | `UploadPluginUseCase` | Sube un plugin de red (el cuerpo es su especificación) |
+| POST | `/api/plugins/print` | `UploadPluginUseCase` | Sube un plugin de impresión |
+| DELETE | `/api/plugins/lims/{id}` | `DeletePluginUseCase` | Borra un plugin agregado por el usuario |
+| DELETE | `/api/plugins/print/{id}` | `DeletePluginUseCase` | Ídem, de impresión |
+| POST | `/api/plugins/reload` | `ReloadPluginsUseCase` | Vuelve a leer todos los plugins |
 
-### `PATCH /api/plugins/{id}/enabled`
-Body: `{ "enabled": true }`. Habilita o deshabilita un plugin sin sacarlo
-del registry.
+Códigos: 201/200 si se hizo, 400 si la especificación está mal, 404 si el plugin
+no es uno agregado por el usuario, 500 si falló al guardar, borrar o recargar.
+Las respuestas no incluyen rutas del disco.
 
-### `POST /api/plugins/lims`
-Body: JSON spec de un plugin LIMS. Lo guarda en
-`DataDir/plugins/lims/{id}.json` y dispara reload del registry.
-- `201 Created` con info del path donde quedó si fue OK.
-- `400` con detalle si validación falló.
+## Máquina donde corre el programa
 
-### `POST /api/plugins/print`
-Idéntico pero para print specs.
+| Método | Dirección | Viene de | Qué hace |
+|---|---|---|---|
+| GET | `/api/network/local-ips` | `GetNetworkInfoUseCase` | Direcciones IPv4 |
+| GET | `/api/network/interfaces` | `GetNetworkInfoUseCase` | Placas de red con máscara |
+| GET | `/api/network/environment` | `GetNetworkInfoUseCase` | `{ "platform": …, "inContainer": true \| false }`. Dentro de un contenedor las placas de arriba son las del contenedor, no las de la PC |
+| GET | `/api/system/platform` | contrato `IHostInfo` | `{ "platform": "windows" \| "linux" \| "macos" \| "unknown" }` |
 
-### `DELETE /api/plugins/lims/{id}`
-Borra un plugin LIMS del override dir. **No puede borrar embedded** (los
-built-in tienen prioridad). Reloads tras delete.
+## Avisos en vivo
 
-### `DELETE /api/plugins/print/{id}`
-Idéntico para print.
+`/api/events` es una conexión WebSocket. Cada aviso viaja como
+`{ "type": "...", "data": { ... } }`.
 
-### `POST /api/plugins/reload`
-Releé los specs de los override dirs y refresca el registry. Útil para
-recargar tras edición manual del JSON sin reiniciar el server.
+Los nombres están fijados en `AppEventContract`
+(`PacCollector.Application/Dtos/AppEventDto.cs`) y no dependen de las clases
+internas. Los ejemplos de cada aviso están en
+`frontend/src/domain/events/events.contract.json`; un test del backend y uno del
+frontend leen ese mismo archivo.
 
----
+Tipos: `beacon_received`, `instrument_discovered`, `sample_received`,
+`sample_duplicate_skipped`, `sample_held`, `plugin_parse_failed`, `unknown_payload_received`,
+`persistence_failed`.
 
-## NetworkEndpoints.cs
-Path: `src/PacCollector.Api/Endpoints/NetworkEndpoints.cs`
+## Nada viaja con clases internas
 
-### `GET /api/network/local-ips`
-Lista las IPs locales del host. Para que el operador elija desde la UI cuál
-poner en `SelectedIp` (la IP que va en el ACK UDP).
+Todo lo que entra o sale por la API tiene una copia con forma propia en
+`PacCollector.Application/Dtos/`. Las dos últimas que faltaban se hicieron el
+30/11/2026:
 
-### `GET /api/network/interfaces`
-Lista las interfaces de red con su info (nombre, IPs, MAC).
+- `GET/POST /api/config` usa `AppConfigDto` (`ConfigDtos.cs`). Antes viajaba
+  `AppConfig`, la clase del dominio.
+- `GET /api/plugins` usa `PluginOutputDto`. Antes viajaba la entidad `PluginInfo`.
 
----
+Lo que viaja es igual que antes, letra por letra. `ConfigContractTests` avisa si
+una clase de configuración gana o pierde un campo y su copia no lo acompaña.
 
-## SystemEndpoints.cs
-Path: `src/PacCollector.Api/Endpoints/SystemEndpoints.cs`
+## Seguridad
 
-### `GET /api/system/platform`
-Devuelve `{ "platform": "windows" }` (o linux/macos). Para que la UI sepa
-qué OS está debajo.
+La API no tiene usuarios ni claves. Tiene dos protecciones:
 
-### `POST /api/system/open-network-settings`
-Abre el panel de network del OS desde el server. Útil si la UI quiere un
-botón "configurar red" que abre el control panel. `501` si el OS no lo
-soporta.
-
----
-
-## WebSocketEndpoints.cs
-Path: `src/PacCollector.Api/Endpoints/WebSocketEndpoints.cs`
-
-### `GET /api/events` (upgrade a WebSocket)
-
-Canal de eventos en tiempo real para la UI. El cliente abre un WebSocket
-y recibe los eventos del dominio a medida que ocurren.
-
-Formato:
-```json
-{ "type": "SampleReceived", "payload": { "uuid": "...", "serial": "1216", ... } }
-{ "type": "InstrumentDiscovered", "payload": { "serial": "9999", "analyzerType": "OptiFZP", "ip": "192.168.1.50" } }
-```
-
-El `type` es el nombre del record concreto (heredan de `DomainEvent`). El
-`payload` es el record completo. La UI usa el `type` para discriminar y
-actualizar la pantalla correspondiente (dashboard, lista de instrumentos,
-logs, etc.).
-
-#### Flujo
-1. Cliente abre WebSocket.
-2. Server hace `bus.Subscribe(out var reader)` — obtiene un reader del
-   channel.
-3. Server itera `reader.ReadAllAsync(ct)` y manda cada evento serializado.
-4. Cuando el cliente cierra o el server baja, se cancela el linked CTS y
-   el loop termina.
-
----
-
-## Cómo se mapean en Program.cs
-
-En `Program.cs`:
-
-```csharp
-app.MapHealthEndpoints();
-app.MapSampleEndpoints();
-app.MapInstrumentEndpoints();
-app.MapPluginEndpoints();
-app.MapConfigEndpoints();
-app.MapListenerEndpoints();
-app.MapNetworkEndpoints();
-app.MapSystemEndpoints();
-app.MapWebSocketEndpoints();
-```
-
-Agregar un endpoint nuevo: crear `MyEndpoints.cs` con
-`MapMyEndpoints(this IEndpointRouteBuilder app)`, agregar la línea en
-`Program.cs`.
-
-## DTOs de request/response
-
-Los DTOs se definen como `record` en el mismo archivo del endpoint, encima
-del `static class`. Ej: `SampleSearchRequest`, `UpdateAliasRequest`,
-`ServerStatusResponse`, `SetRouteRequest`. Esto mantiene los contratos HTTP
-visibles donde se consumen.
-
-## Services auxiliares
-
-`PacCollector.Api/Services/`:
-
-- `NetworkInfoService` — listar IPs e interfaces del host.
-- `SystemService` — detectar OS, abrir panel de network.
-- `PluginUploadService` — guardar/borrar plugins en el override dir,
-  validar al uploadear (compile + activate test), dispara reload del
-  registry.
+- Escucha solo en `127.0.0.1`, y en Docker el puerto se publica solo en esa
+  dirección. No hay que exponerla a la red.
+- Rechaza con 403 los pedidos que un navegador manda desde otra página (los que
+  traen un encabezado `Origin` distinto del propio sitio). No está habilitado
+  CORS. Para desarrollar con el frontend en otro puerto, se agrega su origen en
+  la variable `PAC_COLLECTOR_ALLOWED_ORIGINS`.

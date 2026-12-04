@@ -96,7 +96,9 @@ internal static class SpecInitCommand
             Kind = opts.Kind,
             HeaderMarker = opts.HeaderMarker,
             HeaderRegexOverride = opts.Kind == PrintReportKind.OptiDist
-                ? $"{opts.HeaderMarker}\\s+(\\d+)"  // OptiDist headers no tienen "V <fw>"
+                // el encabezado no trae "V <fw>" y pega modelo, serie y nombre: "OptiDist 215003LB_706".
+                // El "2" es del modelo (OptiDist 2) y la serie son los cinco digitos que siguen.
+                ? $"{opts.HeaderMarker}\\s+2?(\\d{{5}})(?!\\d)"
                 : null,
             HeadlineLabel = "",  // el integrador completa
             RequiresCrRender = opts.Kind == PrintReportKind.OptiDist,

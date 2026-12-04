@@ -32,26 +32,61 @@ public class SampleTests
     };
 
     [Fact]
-    public void IsCompleteWhenEndOfTestTrue()
+    public void ASample_CannotBeChangedAfterCreation_OnlyCopied()
     {
-        MakeSample().IsComplete().Should().BeTrue();
+        var original = MakeSample();
+
+        var copy = original with { SampleIdentifier = "30" };
+
+        original.SampleIdentifier.Should().Be("29");
+        copy.SampleIdentifier.Should().Be("30");
+        copy.Serial.Should().Be(original.Serial);
     }
 
     [Fact]
-    public void HasAlarmsWhenBitmaskNonzero()
+    public void DistillationResults_LiveInTheirOwnObject()
     {
         var s = MakeSample();
-        s.AlarmBitmask = 0x1000UL;
-        s.HasAlarms().Should().BeTrue();
+
+        s.Distillation.Should().NotBeNull();
+        s.Distillation!.Ibp.Should().Be(142.7);
+        s.Ibp.Should().Be(142.7, "el atajo lee del mismo lugar");
     }
 
     [Fact]
-    public void NoAlarmsWhenZeroOrNull()
+    public void ASampleOfAnInstrumentThatDoesNotDistil_HasNoDistillationData()
     {
-        var s = MakeSample();
-        s.AlarmBitmask = 0UL;
-        s.HasAlarms().Should().BeFalse();
-        s.AlarmBitmask = null;
-        s.HasAlarms().Should().BeFalse();
+        var cloudPoint = new Sample
+        {
+            Serial = AnalyzerSerial.Create("8035"),
+            AnalyzerType = "OptiCPP",
+            ReceivedAt = T0,
+            // un plugin que no destila puede pasar estos valores vacios sin crear el objeto
+            Ibp = null,
+            Curve = DistillationCurve.Empty(),
+            Extra = new SortedDictionary<string, string>(StringComparer.Ordinal) { ["CloudPoint"] = "-5,7" },
+            Units = new SortedDictionary<string, string>(StringComparer.Ordinal) { ["CloudPoint"] = "°C" },
+        };
+
+        cloudPoint.Distillation.Should().BeNull("antes llevaba IBP, FBP y curva aunque el equipo no destile");
+        cloudPoint.Curve.IsEmpty.Should().BeTrue();
+        cloudPoint.NumberOf("CloudPoint").Should().Be(-5.7);
+        cloudPoint.NumberOf("NoEsta").Should().BeNull();
+        cloudPoint.Units["CloudPoint"].Should().Be("°C");
     }
+
+    [Fact]
+    public void TheOriginalMessage_IsKeptApartFromTheResults()
+    {
+        var s = MakeSample() with { ContentHash = "abc", RawFormat = "xml" };
+
+        s.Origin.RawText.Should().Be("{}");
+        s.Origin.SourceIp.Should().Be("192.168.50.10");
+        s.Origin.ContentHash.Should().Be("abc");
+        s.Origin.RawFormat.Should().Be("xml");
+    }
+
+    [Fact]
+    public void ToString_DoesNotDumpTheOriginalMessage()
+        => (MakeSample() with { RawJson = "SECRETO" }).ToString().Should().Be("Sample 2125/29 (OptiPMD)");
 }

@@ -25,17 +25,20 @@ using Serilog;                                    // [SERILOG] Log.Xxx() y Logge
 using Serilog.Events;                             // [SERILOG] LogEventLevel
 using System.Text.Json;                          // [.NET]    serialización JSON
 using System.Text.Json.Serialization;            // [.NET]    opciones de serialización (enums, nulls)
+using PacCollector.Api;                          // [NUESTRO] OriginGuard
 using PacCollector.Api.Endpoints;                // [NUESTRO] los MapXxxEndpoints (las rutas HTTP)
-using PacCollector.Api.Services;                 // [NUESTRO] helpers de la Api (Network, System, PluginUpload)
 using PacCollector.Application.Services;         // [NUESTRO] SampleProcessingService (el pipeline)
 using PacCollector.Application.UseCases;         // [NUESTRO] los casos de uso
 using PacCollector.Domain.Ports;                 // [NUESTRO] las interfaces (contratos)
+using PacCollector.Domain.Config;
 using PacCollector.Infrastructure.Config;        // [NUESTRO] ConfigStore, AppConfig
 using PacCollector.Infrastructure.EventBus;      // [NUESTRO] ChannelEventBus
 using PacCollector.Infrastructure.Filesystem;    // [NUESTRO] FileWriterImpl, AtomicWriter
 using PacCollector.Infrastructure.Hotfolder;     // [NUESTRO] plantillas de exportación a LIMS
 using PacCollector.Infrastructure.Network;       // [NUESTRO] UdpServer, TcpServer, ListenerManager
-using PacCollector.Infrastructure.Persistence;   // [NUESTRO] los repositorios (Json, InMemory)
+using PacCollector.Infrastructure.Persistence;   // [NUESTRO] JsonInstrumentRepository (solo para importar el archivo viejo)
+using PacCollector.Infrastructure.Persistence.Sqlite;   // [NUESTRO] la base de datos y sus repositorios
+using PacCollector.Infrastructure.Platform;      // [NUESTRO] HostInfo (datos de la máquina)
 using PacCollector.Infrastructure.Plugins;       // [NUESTRO] PluginRegistryImpl, parsers
 
 // ══════════════════════════════════════════════════════════════════════════════
@@ -55,18 +58,27 @@ using PacCollector.Infrastructure.Plugins;       // [NUESTRO] PluginRegistryImpl
 var logsDir = Path.Combine(ResolveInitialDataDir(), "logs");   // [NUESTRO] función local (definida al final)
 Directory.CreateDirectory(logsDir);                             // [.NET]    crea la carpeta si no existe
 
+// las ultimas lineas del registro, en memoria, para la pantalla Logs. Se llenan desde
+// el mismo registro de abajo: lo que muestra la pantalla es lo que queda en el archivo.
+var activityLog = new InMemoryActivityLog();
+
 Log.Logger = new LoggerConfiguration()                          // [SERILOG] arranca la config del logger global
     .MinimumLevel.Information()                                 // [SERILOG] captura todo lo Information y arriba
     .MinimumLevel.Override("Microsoft", LogEventLevel.Warning)  // [SERILOG] los mensajes de Microsoft.* solo si son Warning+
     .MinimumLevel.Override("Microsoft.Hosting.Lifetime", LogEventLevel.Information)  // el "Now listening on..." sí lo queremos
     .Enrich.FromLogContext()                                    // [SERILOG] permite agregar contexto por scope
     .WriteTo.Console()                                          // [SERILOG] sale también por consola (cuando no es servicio)
+    .WriteTo.Sink(new PacCollector.Api.ActivityLogSink(activityLog))   // [NUESTRO] y a la pantalla Logs
     .WriteTo.File(                                              // [SERILOG] escribe en archivo con rotación
         Path.Combine(logsDir, "pac-collector-.log"),
         rollingInterval: RollingInterval.Day,                   // rotar por día
         retainedFileCountLimit: 30,                             // conservar los últimos 30 archivos
         outputTemplate: "{Timestamp:yyyy-MM-dd HH:mm:ss.fff zzz} [{Level:u3}] {Message:lj}{NewLine}{Exception}")
     .CreateLogger();                                            // [SERILOG] finaliza la config
+
+// Los avisos de lo que se carga al arrancar (una ficha de plugin o una plantilla que se
+// saltea por estar mal escrita) van al registro: antes iban a la consola y nadie los veia.
+PacCollector.Infrastructure.LoadWarnings.Sink = message => Log.Warning("{Aviso}", message);
 
 // ─── HANDLERS GLOBALES DE EXCEPCIONES ────────────────────────────────────────
 // Estos dos handlers capturan excepciones que se escapan de cualquier lado del
@@ -114,9 +126,12 @@ try
     // dual-mode: con --service corre como Windows Service. Sin args corre standalone Kestrel.
     if (args.Contains("--service"))                  // if [C#]  .  args.Contains() [.NET] método — ¿vino "--service"?
         builder.Host.UseWindowsService();            // builder.Host [.NET]  .  UseWindowsService() [.NET] — modo servicio
-    builder.WebHost.UseUrls("http://127.0.0.1:5174");
-    // └─ builder.WebHost [.NET]  .  UseUrls() [.NET] — le dice a Kestrel (el servidor web de .NET) en qué URL escuchar
-    //    127.0.0.1 = SOLO esta PC (loopback). Nadie desde la red puede entrar. Es a propósito (seguridad).
+    // En qué dirección escucha la API. Por defecto 127.0.0.1 = SOLO esta PC (loopback):
+    // nadie desde la red puede entrar, a propósito, porque la API no tiene control de acceso.
+    // Se cambia con la variable de entorno PAC_COLLECTOR_HTTP_URL (o "HttpUrl" en la config).
+    // Dentro de un contenedor hay que usar 0.0.0.0 y limitar el acceso al publicar el puerto.
+    var httpUrl = ResolveHttpUrl(builder.Configuration);
+    builder.WebHost.UseUrls(httpUrl);   // UseUrls() [.NET] — le dice a Kestrel en qué URL escuchar
 
     // ─── PASO 4: RESOLVER LOS PATHS EN DISCO ─────────────────────────────────
     // Primero calcula DÓNDE va cada archivo/carpeta (solo texto, no toca disco todavía).
@@ -144,9 +159,19 @@ try
     // Estos 4 objetos se crean UNA sola vez acá porque necesitan los paths de arriba.
     // "singleton" = existe UNA sola instancia en toda la app, compartida por todos.
     var configStore = ConfigStore.Load(configPath);
+    if (configStore.LoadProblem is not null)
+        Log.Warning("Configuración: {Problem}", configStore.LoadProblem);
     // └─ configStore [NUESTRO] var  .  ConfigStore [NUESTRO] clase  .  Load() [NUESTRO] método — lee settings.json a memoria
-    var instrumentRepo = JsonInstrumentRepository.Load(instrumentsPath);
-    // └─ JsonInstrumentRepository [NUESTRO]  .  Load() [NUESTRO] — lee instruments.json a memoria
+    // la base de datos: mensajes originales, muestras y catálogo de equipos
+    var database = SqliteDatabase.Open(Path.Combine(dataDir, "paccollector.db"));
+    var instrumentRepo = new SqliteInstrumentRepository(database);
+    // si quedó un instruments.json de una versión anterior, sus equipos pasan al catálogo (una sola vez)
+    if (File.Exists(instrumentsPath))
+    {
+        var old = await JsonInstrumentRepository.Load(instrumentsPath).ListAllAsync();
+        var imported = await instrumentRepo.ImportMissingAsync(old);
+        if (imported > 0) Log.Information("Catálogo: {Count} equipo(s) importados desde instruments.json", imported);
+    }
     var pluginRegistry = PluginRegistryImpl.LoadBuiltin(limsPluginsOverrideDir, printPluginsOverrideDir);
     // └─ PluginRegistryImpl [NUESTRO]  .  LoadBuiltin() [NUESTRO] — carga los parsers de equipos
     var eventBus = new ChannelEventBus();
@@ -163,16 +188,15 @@ try
     //   Así, cuando un UseCase pide "IInstrumentRepository", la moza le da "instrumentRepo".
     //   El UseCase nunca sabe que abajo hay un JSON.
 
-    builder.Services.AddSingleton(configStore);                                 // registra ConfigStore (sin interfaz, se pide directo)
-    builder.Services.AddSingleton<IInstrumentRepository>(instrumentRepo);       // interfaz → implementación JSON
-    builder.Services.AddSingleton<IPluginRegistry>(pluginRegistry);            // interfaz → registry de plugins
-    builder.Services.AddSingleton(pluginRegistry);                             // también la clase concreta (para upload/reload)
-    builder.Services.AddSingleton<ChannelEventBus>(eventBus);                  // la clase concreta del bus
-    builder.Services.AddSingleton<IEventBus>(eventBus);                        // y también su interfaz (mismo objeto)
-    builder.Services.AddSingleton<ISampleRepository>(_ => new InMemorySampleRepository());
-    // └─ acá el patrón es distinto: en vez de un objeto ya creado, le pasamos una FÁBRICA.
-    //    _ => new InMemorySampleRepository()  =  "cuando alguien lo pida, creá uno así"
-    //    El "_" [C#] = "recibo un parámetro pero no lo uso". Las muestras viven en RAM (no en disco).
+    // Cada objeto se registra SOLO por su contrato: nadie fuera de este archivo
+    // conoce las clases concretas de Infrastructure.
+    builder.Services.AddSingleton<IConfigStore>(configStore);                   // contrato → configuración en settings.json
+    builder.Services.AddSingleton<IInstrumentRepository>(instrumentRepo);       // contrato → catálogo de equipos en la base
+    builder.Services.AddSingleton<IPluginRegistry>(pluginRegistry);            // contrato → registry de plugins
+    builder.Services.AddSingleton<IEventBus>(eventBus);                        // el lado que publica avisos
+    builder.Services.AddSingleton<IEventSubscriber>(eventBus);                 // el lado que los escucha (mismo objeto)
+    builder.Services.AddSingleton<ISampleRepository>(new SqliteSampleRepository(database));   // las muestras, en la base
+    builder.Services.AddSingleton<IRawMessageStore>(new SqliteRawMessageStore(database));    // cada mensaje tal como llegó
 
     // hotfolder templates: embedded built-in + override en disco.
     // Override es tolerante a JSON malo (skip + log), no rompe boot.
@@ -181,39 +205,79 @@ try
     // └─ HotfolderTemplateLoader [NUESTRO]  .  LoadAll() [NUESTRO]  .  ToDictionary() [.NET] (arma un diccionario nombre→plantilla)
 
     builder.Services.AddSingleton<IFileWriter>(sp =>
-        new FileWriterImpl(dbDir, recentDir, sp.GetRequiredService<ConfigStore>(), hotfolderTemplates));
+        new FileWriterImpl(dbDir, recentDir, sp.GetRequiredService<IConfigStore>(), hotfolderTemplates,
+            sp.GetRequiredService<IInstrumentRepository>()));
     // └─ otra fábrica: "sp" = el service provider (la moza misma).
-    //    sp.GetRequiredService<ConfigStore>() [.NET] = "traeme el ConfigStore que ya registré arriba".
-    //    Así FileWriterImpl recibe el ConfigStore sin que lo creemos a mano.
+    //    sp.GetRequiredService<IConfigStore>() [.NET] = "traeme la configuración que ya registré arriba".
+
+    // limpieza de carpetas: temporales huérfanos, histórico vencido y copias de mensajes no
+    // reconocidos. Corre al arrancar y cada seis horas.
+    builder.Services.AddSingleton(sp => new StorageMaintenance(
+        dbDir, recentDir, sp.GetRequiredService<IConfigStore>(), sp.GetRequiredService<TimeProvider>(),
+        msg => Log.Information("[archivos] {Message}", msg)));
+    builder.Services.AddHostedService<StorageMaintenanceService>();
+
+    // plugins del usuario: dónde se guardan y cómo se revisan antes de guardarlos
+    builder.Services.AddSingleton<IPluginStorage>(new FilePluginStorage(limsPluginsOverrideDir, printPluginsOverrideDir));
+    builder.Services.AddSingleton<IPluginSpecValidator, PluginSpecValidator>();
+    builder.Services.AddSingleton<IFolderProbe, FolderProbe>();     // mira si una carpeta existe, sin tocarla
+    builder.Services.AddSingleton<IHostInfo, HostInfo>();           // datos de la máquina (plataforma, placas de red)
+    builder.Services.AddSingleton<IActivityLog>(activityLog);      // las últimas líneas del registro, para la pantalla Logs
+    builder.Services.AddSingleton(TimeProvider.System);            // [.NET] el reloj, para poder reemplazarlo en los tests
 
     // ─── registrar los servicios de Application (use cases + el pipeline) ─────
     // Estos NO reciben objetos ya creados: solo el TIPO. La moza sabe construirlos sola,
     // porque sus dependencias (repos, eventBus, etc.) ya están registradas arriba.
+    // AVISAN QUE EL CU EXISTE 
     builder.Services.AddSingleton<SampleProcessingService>();     // el pipeline (corazón)
     builder.Services.AddSingleton<HandleBeaconUseCase>();         // procesa el beacon UDP
+    builder.Services.AddSingleton<MarkInstrumentSeenUseCase>();   // un equipo abrió una conexión: sigue vivo
+    builder.Services.AddSingleton<ListActivityUseCase>();         // las últimas líneas del registro
     builder.Services.AddSingleton<ReceiveSampleUseCase>();        // recibe muestra LIMS
     builder.Services.AddSingleton<ReceivePrintUseCase>();         // recibe muestra por impresión
+    builder.Services.AddSingleton<ReceivePollResultUseCase>();    // recibe un resultado pedido a un equipo
     builder.Services.AddSingleton<ListInstrumentsUseCase>();      // lista equipos
     builder.Services.AddSingleton<ListSamplesUseCase>();          // lista muestras
     builder.Services.AddSingleton<UpdateInstrumentAliasUseCase>();// renombra un equipo
+    builder.Services.AddSingleton<SaveInstrumentUseCase>();       // alta manual y datos de catálogo de un equipo
+    builder.Services.AddSingleton<DeliverWaitingSamplesUseCase>(); // baja a la carpeta de un equipo las muestras que la esperaban
+    builder.Services.AddSingleton(sp => new FolderDeliveryQueue(   // ...y la cola que lo corre por detrás, un equipo a la vez
+        sp.GetRequiredService<ISampleRepository>(), sp.GetRequiredService<DeliverWaitingSamplesUseCase>()));
+    builder.Services.AddSingleton<RetryExportsUseCase>();         // reintenta las exportaciones pendientes
+    builder.Services.AddSingleton<ReinterpretSamplesUseCase>();   // vuelve a interpretar las muestras guardadas
+    builder.Services.AddSingleton<ListRawMessagesUseCase>();      // últimos mensajes recibidos y qué pasó con cada uno
+    builder.Services.AddSingleton<GetRawMessageContentUseCase>(); // el contenido original de un mensaje
+    builder.Services.AddSingleton<GetSampleUseCase>();            // devuelve una muestra
+    builder.Services.AddSingleton<GetConfigUseCase>();            // lee la configuración
+    builder.Services.AddSingleton<UpdateConfigUseCase>();         // valida, guarda y reinicia la recepción si hace falta
+    builder.Services.AddSingleton<SetInstrumentRouteUseCase>();   // cambia la ruta de exportación de un equipo
+    builder.Services.AddSingleton<GetServerStatusUseCase>();      // estado para la barra superior
+    builder.Services.AddSingleton<StartReceptionUseCase>();       // arranca la recepción (red o impresión)
+    builder.Services.AddSingleton<StopReceptionUseCase>();        // la detiene
+    builder.Services.AddSingleton<AutoStartReceptionUseCase>();   // lo que arranca solo al iniciar
+    builder.Services.AddSingleton<PluginChangeGate>();            // candado compartido por los tres de abajo
+    builder.Services.AddSingleton<ListPluginsUseCase>();          // lista plugins
+    builder.Services.AddSingleton<ListInstrumentTypesUseCase>();  // cómo se muestra cada tipo de equipo
+    builder.Services.AddSingleton<SetPluginEnabledUseCase>();     // habilita o deshabilita un plugin
+    builder.Services.AddSingleton<RestorePluginStateUseCase>();   // al iniciar: vuelve a deshabilitar los que estaban deshabilitados
+    builder.Services.AddSingleton<UploadPluginUseCase>();         // sube un plugin
+    builder.Services.AddSingleton<DeletePluginUseCase>();         // borra un plugin del usuario
+    builder.Services.AddSingleton<ReloadPluginsUseCase>();        // recarga los plugins
+    builder.Services.AddSingleton<GetNetworkInfoUseCase>();       // direcciones y placas de red
 
-    // ── network listener manager: el que arranca/para los servidores UDP y TCP ──
-    // Nota: el "log" del ListenerManager antes escribia a Console. Ahora va a Serilog
-    // (Log.Information) — así los eventos de red quedan en el archivo de logs.
-    builder.Services.AddSingleton(sp => new ListenerManager(
-        sp.GetRequiredService<ConfigStore>(),            // la config
+    // ── la recepción: quien arranca/para los servidores UDP, TCP y de impresión ──
+    // Se registra por su contrato IListenerControl. El "log" va a Serilog, así los
+    // eventos de red quedan en el archivo de logs.
+    builder.Services.AddSingleton<IListenerControl>(sp => new ListenerManager(
+        sp.GetRequiredService<IConfigStore>(),           // la config
         sp.GetRequiredService<HandleBeaconUseCase>(),    // qué hacer con el beacon
         sp.GetRequiredService<ReceiveSampleUseCase>(),   // qué hacer con una muestra LIMS
         sp.GetRequiredService<ReceivePrintUseCase>(),    // qué hacer con una impresión
-        log: msg => Log.Information("[net] {Message}", msg)));   // [SERILOG] a dónde loguear la red
-
-    // ── api helpers ──
-    builder.Services.AddSingleton<NetworkInfoService>();  // [NUESTRO] info de red (IPs disponibles)
-    builder.Services.AddSingleton<SystemService>();       // [NUESTRO] info del sistema (versión, uptime)
-    builder.Services.AddSingleton(sp => new PluginUploadService(
-        sp.GetRequiredService<PluginRegistryImpl>(),      // [NUESTRO] sube/recarga plugins desde el frontend
-        limsPluginsOverrideDir,
-        printPluginsOverrideDir));
+        sp.GetRequiredService<ReceivePollResultUseCase>(),   // qué hacer con un resultado pedido al equipo
+        sp.GetRequiredService<IInstrumentRepository>(),  // el catálogo: de ahí salen los equipos a consultar
+        log: PacCollector.Api.ActivityLogging.WriteNet,          // [SERILOG] a dónde registrar la red, con su nivel
+        host: sp.GetRequiredService<IHostInfo>(),                // las direcciones de esta máquina
+        markSeen: sp.GetRequiredService<MarkInstrumentSeenUseCase>()));   // cada conexión cuenta como señal de vida
 
     // ─── configuración de cómo se serializa el JSON hacia el frontend ────────
     // camelCase para propiedades + snake_case para enums (matchea convención del frontend React)
@@ -225,10 +289,8 @@ try
         opt.SerializerOptions.Converters.Add(new JsonStringEnumConverter(JsonNamingPolicy.SnakeCaseLower)); // [.NET] enums como texto snake_case
     });
 
-    // ─── CORS: quién puede llamar a la Api desde un browser ──────────────────
-    // permisivo (cualquier origen) — es aceptable porque la Api SOLO escucha en 127.0.0.1 (no expuesta a la red)
-    builder.Services.AddCors(opt => opt.AddDefaultPolicy(p =>          // AddCors [.NET]
-        p.AllowAnyOrigin().AllowAnyMethod().AllowAnyHeader()));        // [.NET] permite todo (loopback, sin riesgo)
+    // No se habilita CORS: la pantalla la sirve este mismo programa, así que sus
+    // pedidos son del mismo origen. Antes se aceptaba cualquier origen.
 
     // ─── PASO 7: CONSTRUIR LA APP ────────────────────────────────────────────
     var app = builder.Build();
@@ -256,8 +318,25 @@ try
         });
     }));
 
-    app.UseSerilogRequestLogging();  // [SERILOG] loguea cada request HTTP (método, ruta, status, tiempo)
-    app.UseCors();          // app.UseCors() [.NET] — activa la política CORS de arriba
+    // [SERILOG] registra los pedidos HTTP. Las lecturas que salen bien no se escriben: la
+    // pantalla hace varias cada pocos segundos y llenaban el registro. Sí se escriben los
+    // cambios (POST, PUT…) y todo lo que falla. Un pedido que la pantalla canceló no es una
+    // falla y tampoco se escribe (ver RequestLogLevel).
+    app.UseSerilogRequestLogging(options => options.GetLevel = (ctx, _, ex) => PacCollector.Api.RequestLogLevel.For(ctx, ex));
+    // Solo se aceptan pedidos que vienen de la propia pantalla. Un navegador manda
+    // el encabezado Origin cuando el pedido sale de OTRA página: si ese origen no
+    // es el mismo sitio que sirve la API, se rechaza. Así una página cualquiera
+    // abierta en esta PC no puede leer ni cambiar nada de PAC Collector.
+    app.Use(async (ctx, next) =>
+    {
+        if (ctx.Request.Path.StartsWithSegments("/api") && !OriginGuard.IsAllowed(ctx.Request))
+        {
+            ctx.Response.StatusCode = StatusCodes.Status403Forbidden;
+            await ctx.Response.WriteAsJsonAsync(new { errors = new[] { "pedido desde otro origen: no permitido" } });
+            return;
+        }
+        await next();
+    });
     app.UseWebSockets();    // app.UseWebSockets() [.NET] — habilita conexiones WebSocket (eventos en vivo)
 
     // ─── SERVIR EL FRONTEND REACT (los archivos de wwwroot/) ─────────────────
@@ -283,26 +362,46 @@ try
 
     // ─── ARRANCAR LOS SERVIDORES DE RED (si la config lo pide) ───────────────
     // Acá es donde la Api empieza a ESCUCHAR a los equipos PAC (UDP :3000, TCP :9980).
-    if (configStore.Snapshot().General.AutoStartServer)     // Snapshot() [NUESTRO] lee la config actual
+    // lo que le pasa a cada mensaje (guardado, repetido, no reconocido, fallido) queda en el registro
+    PacCollector.Api.ActivityLogging.StartEventLog(
+        app.Services.GetRequiredService<IEventSubscriber>(), app.Lifetime.ApplicationStopping);
+
+    // antes de empezar a recibir: exportar lo que quedó guardado sin exportar en la corrida anterior
+    var retried = await app.Services.GetRequiredService<RetryExportsUseCase>().ExecuteAsync();
+    if (retried.Tried > 0)
+        Log.Information("Exportaciones pendientes: {Tried} intentadas, {Exported} hechas, {Failing} siguen fallando",
+            retried.Tried, retried.Exported, retried.StillFailing);
+    // ese reintento también pide, por detrás, que bajen a la carpeta de su equipo las muestras que
+    // quedaron esperándola o que fallaron en la corrida anterior. Cuando termina queda en el registro.
+
+    // al cerrar el programa: dejar de aceptar conexiones y ESPERAR a que terminen las que
+    // estaban en curso, para no dejar una muestra guardada a medias
+    app.Lifetime.ApplicationStopping.Register(() =>
     {
-        app.Services.GetRequiredService<ListenerManager>().StartLims();   // GetRequiredService [.NET] trae el ListenerManager; StartLims() [NUESTRO] arranca UDP+TCP
-        if (configStore.Snapshot().General.PrintServerEnabled)
-            app.Services.GetRequiredService<ListenerManager>().StartPrint();  // StartPrint() [NUESTRO] arranca el servidor de impresión :631
-    }
+        Log.Information("Deteniendo la recepción…");
+        app.Services.GetRequiredService<IListenerControl>().StopAll();
+        // si se estaban bajando muestras a una carpeta, se espera un momento a que termine la que está en curso
+        app.Services.GetRequiredService<FolderDeliveryQueue>().WhenIdleAsync().Wait(TimeSpan.FromSeconds(5));
+        Log.Information("Recepción detenida");
+    });
+
+    app.Services.GetRequiredService<RestorePluginStateUseCase>().Execute();   // plugins que estaban deshabilitados
+    app.Services.GetRequiredService<AutoStartReceptionUseCase>().Execute();   // arranca red e impresión según la config
 
     // ─── PASO 8 (parte a): REGISTRAR LAS RUTAS HTTP ──────────────────────────
     // Cada MapXxxEndpoints [NUESTRO] es un extension method que registra su grupo de rutas.
     app.MapHealthEndpoints();       // GET /api/health
     app.MapSampleEndpoints();       // /api/samples...
+    app.MapMessageEndpoints();      // /api/messages... (mensajes originales)
     app.MapInstrumentEndpoints();   // /api/instruments...
     app.MapPluginEndpoints();       // /api/plugins...
     app.MapConfigEndpoints();       // /api/config...
     app.MapListenerEndpoints();     // /api/listeners... (arrancar/parar red desde la UI)
     app.MapNetworkEndpoints();      // /api/network...
     app.MapSystemEndpoints();       // /api/system...
-    app.MapWebSocketEndpoints();    // /ws — eventos en vivo al frontend
+    app.MapWebSocketEndpoints();    // /api/events — avisos en vivo al frontend
 
-    Log.Information("Api lista — escuchando en http://127.0.0.1:5174");
+    Log.Information("Api lista — escuchando en {HttpUrl}", httpUrl);
 
     // ─── PASO 8 (parte b): ARRANCAR Y QUEDARSE VIVO ──────────────────────────
     app.Run();
@@ -329,7 +428,7 @@ static string ResolveDataDir(IConfiguration config)
 {
     var fromConfig = config["DataDir"];                          // ¿hay un override "DataDir" en la config?
     if (!string.IsNullOrWhiteSpace(fromConfig)) return fromConfig; // string.IsNullOrWhiteSpace [.NET] — si lo hay, usarlo
-    return DefaultDataDir();
+    return DataDirFromEnvironment() ?? DefaultDataDir();
 }
 
 // ─── FUNCIÓN LOCAL: dataDir inicial (para el logger, antes que exista el builder) ──
@@ -337,9 +436,27 @@ static string ResolveDataDir(IConfiguration config)
 // En 99% de los casos coincide con lo que resuelve ResolveDataDir después.
 static string ResolveInitialDataDir()
 {
-    var envOverride = Environment.GetEnvironmentVariable("PAC_COLLECTOR_DATA_DIR");
-    if (!string.IsNullOrWhiteSpace(envOverride)) return envOverride;
-    return DefaultDataDir();
+    return DataDirFromEnvironment() ?? DefaultDataDir();
+}
+
+// la carpeta de datos se puede fijar con PAC_COLLECTOR_DATA_DIR (o DataDir)
+static string? DataDirFromEnvironment()
+{
+    foreach (var name in new[] { "PAC_COLLECTOR_DATA_DIR", "DataDir" })
+    {
+        var value = Environment.GetEnvironmentVariable(name);
+        if (!string.IsNullOrWhiteSpace(value)) return value;
+    }
+    return null;
+}
+
+static string ResolveHttpUrl(IConfiguration config)
+{
+    var fromEnv = Environment.GetEnvironmentVariable("PAC_COLLECTOR_HTTP_URL");
+    if (!string.IsNullOrWhiteSpace(fromEnv)) return fromEnv;
+    var fromConfig = config["HttpUrl"];
+    if (!string.IsNullOrWhiteSpace(fromConfig)) return fromConfig;
+    return "http://127.0.0.1:5174";
 }
 
 // ─── FUNCIÓN LOCAL: path default (según SO) ──────────────────────────────────

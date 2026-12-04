@@ -34,10 +34,6 @@ public abstract record DomainEvent
         string AnalyzerType,    // tipo: OptiPMD, OptiDist, etc.
         string? Ip) : DomainEvent;   // string? [C#] = la IP puede faltar (null)
 
-    // un equipo ya conocido volvió a comunicarse (actualiza su última IP/hora).
-    public sealed record InstrumentTouched(
-        string Serial,
-        string? Ip) : DomainEvent;
 
     // ¡EL IMPORTANTE! se recibió y guardó una muestra con éxito.
     // El frontend escucha este para mostrar la muestra nueva en pantalla.
@@ -52,6 +48,23 @@ public abstract record DomainEvent
     public sealed record SampleDuplicateSkipped(
         string Serial,
         string SampleIdentifier) : DomainEvent;
+
+    // el equipo volvió a mandar un ensayo ya guardado, con datos distintos: se actualizó
+    // lo guardado y no se volvió a exportar.
+    public sealed record SampleUpdated(
+        string Uuid,
+        string Serial,
+        string SampleIdentifier) : DomainEvent;
+
+    // terminó de bajar a la carpeta destino de un equipo las muestras que la estaban
+    // esperando. Written = cuántas quedaron escritas; Failed = 1 si cortó por una falla
+    // (Error dice el motivo); Remaining = cuántas siguen esperando.
+    public sealed record FolderDeliveryFinished(
+        string Serial,
+        int Written,
+        int Failed,
+        int Remaining,
+        string? Error) : DomainEvent;
 
     // el plugin no pudo parsear el mensaje del equipo.
     public sealed record PluginParseFailed(
@@ -73,8 +86,6 @@ public abstract record DomainEvent
         string? SampleIdentifier,
         string Reason) : DomainEvent;
 
-    // error genérico del servidor.
-    public sealed record ServerError(string Message) : DomainEvent;
 }
 // ─── ¿Por qué todos anidados adentro de DomainEvent? ──────────────────────────
 // Para poder escribir "DomainEvent.SampleReceived", "DomainEvent.BeaconReceived", etc.

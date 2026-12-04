@@ -20,14 +20,14 @@ public sealed class UdpServer
     private readonly string? _configuredIp;        // IP a poner en el ACK (o null = detectar sola)
     private readonly ushort _tcpPort;              // ushort [C#] = entero chico. El puerto TCP a anunciar (9980)
     private readonly HandleBeaconUseCase _handleBeacon;  // [NUESTRO] el use case que avisa "equipo detectado"
-    private readonly Action<string>? _log;         // Action<string> [.NET] = "una función que recibe un texto" (para loguear)
+    private readonly NetLog? _log;         // Action<string> [.NET] = "una función que recibe un texto" (para loguear)
 
     public UdpServer(
         IPEndPoint bindAddr,
         string? configuredIp,
         ushort tcpPort,
         HandleBeaconUseCase handleBeacon,
-        Action<string>? log = null)                // = null [C#] = parámetro opcional
+        NetLog? log = null)                // = null [C#] = parámetro opcional
     {
         _bindAddr = bindAddr;
         _configuredIp = configuredIp;
@@ -41,6 +41,12 @@ public sealed class UdpServer
     public async Task RunAsync(CancellationToken ct)
     {
         using var udp = new UdpClient(_bindAddr);            // UdpClient [.NET] = el "enchufe" UDP, escuchando en _bindAddr
+        await RunAsync(udp, ct).ConfigureAwait(false);
+    }
+
+    // igual que RunAsync(ct), pero con el puerto ya abierto por quien llama
+    public async Task RunAsync(UdpClient udp, CancellationToken ct)
+    {
         try { udp.EnableBroadcast = true; } catch { /* best-effort */ }   // permitir mensajes broadcast
         _log?.Invoke($"UDP listening on {_bindAddr}");        // _log?.Invoke [C#] = "si _log no es null, llamalo"
 
@@ -55,7 +61,7 @@ public sealed class UdpServer
             catch (OperationCanceledException) { break; }    // pidieron apagar → salir del loop
             catch (Exception e) when (e is not OutOfMemoryException)
             {
-                _log?.Invoke($"UDP recv error: {e.Message}");
+                _log?.Invoke($"UDP recv error: {e.Message}", NetLogLevel.Warn);
                 continue;                                    // continue [C#] = saltar al próximo ciclo del while
             }
 
@@ -65,25 +71,31 @@ public sealed class UdpServer
             if (IsBeacon(data))                              // ¿es el beacon [0x01 0x02 0x03]?
             {
                 // averiguar qué IP anunciarle al equipo
-                var localIp = _configuredIp                              // 1° la IP configurada a mano, si hay
-                    ?? LocalIpForRemote(remote)?.ToString()              // 2° o la IP local que "ve" el equipo
-                    ?? "127.0.0.1";                                      // 3° o loopback como último recurso
+                // que direccion decirle al equipo: 1° la configurada a mano; 2° la de esta
+                // maquina por la que se llega al equipo. Si no hay ninguna que le sirva, NO se
+                // le contesta: antes se anunciaba 127.0.0.1, que para el equipo es el mismo.
+                var localIp = AnnouncedAddressCheck.Choose(_configuredIp, LocalIpForRemote(remote), remote.Address);
+                if (localIp is null)
+                {
+                    _log?.Invoke($"UDP: no hay una dirección de esta máquina para anunciarle a {remote.Address}; no se responde el aviso", NetLogLevel.Warn);
+                    continue;
+                }
                 var ack = Protocol.BuildAck(localIp, _tcpPort);          // Protocol.BuildAck [NUESTRO] = arma "ACK <ip> <port>"
                 try
                 {
                     var ackBytes = System.Text.Encoding.ASCII.GetBytes(ack);   // texto → bytes ASCII
                     await udp.SendAsync(ackBytes, remote, ct).ConfigureAwait(false);   // SendAsync [.NET] = responder al equipo
-                    _log?.Invoke($"ACK to {remote} → IP={localIp}");
-                    _handleBeacon.Execute(remote.Address.ToString());     // [NUESTRO] avisar al frontend "equipo detectado"
+                    _log?.Invoke($"ACK to {remote} → IP={localIp}", NetLogLevel.Debug);   // se repite cada pocos segundos por equipo
+                    await _handleBeacon.ExecuteAsync(remote.Address.ToString(), ct).ConfigureAwait(false);   // anotar que el equipo sigue vivo y avisar a la pantalla
                 }
                 catch (Exception e) when (e is not OutOfMemoryException)
                 {
-                    _log?.Invoke($"UDP send ACK to {remote}: {e.Message}");
+                    _log?.Invoke($"UDP send ACK to {remote}: {e.Message}", NetLogLevel.Warn);
                 }
             }
             else                                             // llegó algo que NO es el beacon
             {
-                _log?.Invoke($"UDP non-beacon from {remote} ({data.Length}B)");
+                _log?.Invoke($"UDP non-beacon from {remote} ({data.Length}B)", NetLogLevel.Warn);
                 try { await udp.SendAsync(Protocol.Nak, remote, ct).ConfigureAwait(false); }  // responder NAK (rechazo)
                 catch { /* best-effort NAK */ }
             }

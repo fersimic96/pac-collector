@@ -19,60 +19,10 @@ public static class PacInstrumentSpecLoader
     };
 
     public static IReadOnlyList<PacInstrumentSpec> LoadAll(string? overrideDir = null)
-    {
-        var specs = new Dictionary<string, PacInstrumentSpec>(StringComparer.Ordinal);
-
-        foreach (var spec in LoadEmbedded())
-            specs[spec.PluginId] = spec;
-
-        if (!string.IsNullOrEmpty(overrideDir) && Directory.Exists(overrideDir))
-            foreach (var spec in LoadFromDirectory(overrideDir))
-                specs[spec.PluginId] = spec;
-
-        return specs.Values.ToList();
-    }
-
-    private static IEnumerable<PacInstrumentSpec> LoadEmbedded()
-    {
-        var asm = typeof(PacInstrumentSpecLoader).Assembly;
-        const string prefix = "PacCollector.Infrastructure.Plugins.Builtin.Specs.";
-        foreach (var name in asm.GetManifestResourceNames())
-        {
-            if (!name.StartsWith(prefix, StringComparison.Ordinal)) continue;
-            if (!name.EndsWith(".json", StringComparison.Ordinal)) continue;
-            using var stream = asm.GetManifestResourceStream(name);
-            if (stream is null) continue;
-            using var reader = new StreamReader(stream);
-            var spec = Parse(reader.ReadToEnd(), source: name);
-            if (spec is not null) yield return spec;
-        }
-    }
-
-    // override dir es tolerante a JSON malo: log warning + skip, no crashea
-    // el boot. Embedded resources siguen siendo strict (un .json embebido
-    // malformado significa un build malo, debe fallar visiblemente).
-    private static IEnumerable<PacInstrumentSpec> LoadFromDirectory(string dir)
-    {
-        foreach (var path in Directory.GetFiles(dir, "*.json", SearchOption.TopDirectoryOnly))
-        {
-            string raw;
-            try { raw = File.ReadAllText(path); }
-            catch (Exception e) when (e is IOException or UnauthorizedAccessException)
-            {
-                Console.Error.WriteLine($"[lims-plugin-loader] skipping {path}: read error ({e.Message})");
-                continue;
-            }
-
-            PacInstrumentSpec? spec;
-            try { spec = Parse(raw, source: path); }
-            catch (ConfigInvalidException e)
-            {
-                Console.Error.WriteLine($"[lims-plugin-loader] skipping {path}: {e.Message}");
-                continue;
-            }
-            if (spec is not null) yield return spec;
-        }
-    }
+        => SpecFileLoader.LoadAll(
+            typeof(PacInstrumentSpecLoader).Assembly,
+            "PacCollector.Infrastructure.Plugins.Builtin.Specs.",
+            overrideDir, Parse, spec => spec.PluginId, "plugins-red");
 
     private static PacInstrumentSpec? Parse(string json, string source)
     {
@@ -91,9 +41,8 @@ public static class PacInstrumentSpecLoader
 
     private static void ValidateOrThrow(PacInstrumentSpec spec, string source)
     {
-        var errors = new List<string>();
-        if (string.IsNullOrWhiteSpace(spec.PluginId)) errors.Add("pluginId is required");
-        if (string.IsNullOrWhiteSpace(spec.AnalyzerType)) errors.Add("analyzerType is required");
+        // las mismas reglas que al subir un plugin por la API
+        var errors = PluginSpecRules.Check(spec);
         if (errors.Count > 0)
             throw new ConfigInvalidException("lims_plugin_spec", $"{source}: {string.Join("; ", errors)}");
     }

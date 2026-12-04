@@ -4,6 +4,7 @@ using PacCollector.Domain.Entities;
 using PacCollector.Domain.Errors;
 using PacCollector.Domain.Ports;
 using PacCollector.Domain.ValueObjects;
+using PacCollector.Domain.Config;
 using PacCollector.Infrastructure.Config;
 
 namespace PacCollector.Infrastructure.Persistence;
@@ -70,6 +71,35 @@ public sealed class JsonInstrumentRepository : IInstrumentRepository
         if (_bySerial.TryGetValue(serial, out var inst))
             inst.IncrementTotalSamples();
         await PersistAsync(ct);
+    }
+
+    public async Task SaveAsync(Instrument instrument, CancellationToken ct = default)
+    {
+        _bySerial[instrument.Serial.AsString] = instrument;
+        await PersistAsync(ct);
+    }
+
+    // este archivo no guarda muestras: no tiene de donde contarlas. Solo se usa
+    // para leer el catalogo de una instalacion vieja.
+    public Task RecountSamplesAsync(string serial, CancellationToken ct = default)
+        => throw new NotSupportedException("el catalogo en archivo no guarda muestras: no puede contarlas");
+
+    public async Task DeleteAsync(string serial, CancellationToken ct = default)
+    {
+        if (_bySerial.TryRemove(serial, out _))
+            await PersistAsync(ct);
+    }
+
+    public async Task<int> TouchByIpAsync(string ip, DateTimeOffset now, CancellationToken ct = default)
+    {
+        var touched = 0;
+        foreach (var inst in _bySerial.Values.Where(i => i.LastIp == ip))
+        {
+            inst.Touch(null, now);
+            touched++;
+        }
+        if (touched > 0) await PersistAsync(ct);
+        return touched;
     }
 
     private async Task PersistAsync(CancellationToken ct)
