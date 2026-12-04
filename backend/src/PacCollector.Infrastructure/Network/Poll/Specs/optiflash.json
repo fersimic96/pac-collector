@@ -4,13 +4,22 @@
   // Armada con los dos mensajes reales que entregó un OptiFlash PM arm el 20/11/2026
   // (serie 100164, firmware 5.26): resultados obtenidos\OptiFlash\pollstatus.xml y result.xml.
   //
-  // DOS COSAS QUE TODAVÍA NO ESTÁN COMPROBADAS CON EL EQUIPO (se ajustan acá, sin programar):
-  //   - newResultBit: qué bit de ulNewData avisa "hay un resultado sin leer". Se puso el
-  //     primero, como en el OptiDist. En el mensaje real ulNewData vale 483.
+  // newResultBit: el primer bit de ulNewData avisa "hay un resultado sin leer". Es lo
+  // que mira IRIS (su plugin Pac.OptiFlash 3.1.0). En el mensaje real ulNewData vale 483.
+  //
+  // resultAck: el OptiFlash sigue ofreciendo el mismo resultado hasta que se le confirma
+  // con "Set ResultAck". IRIS lo confirma después de guardarlo. Acá se confirma solo si
+  // el equipo tiene encendida la opción "confirmar los resultados", apagada de fábrica.
+  //
+  // resultMarkerFields: mientras ulNewData, la muestra y la hora de fin del estado no
+  // cambien, el resultado que ofrece es el que ya se le pidió: no se le vuelve a pedir.
+  //
+  // LO QUE TODAVÍA NO ESTÁ COMPROBADO CON EL EQUIPO (se ajusta acá, sin programar):
   //   - primaryKeys: cuál de los dos puntos de inflamación es el que se informa. Se puso
   //     primero el corregido por presión, que es el que piden las normas.
-  // Por eso "leer los resultados" viene apagado en cada equipo: con la lectura apagada
-  // el programa solo mira el estado.
+  //   - la confirmación: el mensaje sale del plugin de IRIS; falta verla funcionar.
+  // "Leer los resultados" y "confirmar los resultados" vienen apagados en cada equipo:
+  // con la lectura apagada el programa solo mira el estado.
   "pluginId": "optiflash-poll-builtin",
   "displayName": "PAC OptiFlash (por consulta)",
   "analyzerType": "OptiFlash",
@@ -29,8 +38,10 @@
       "serialField": "achInstrumentSN",
       "statusTextField": "ProgressBar/description",
       "newDataField": "ulNewData",
-      "newResultBit": 0
+      "newResultBit": 0,
+      "resultMarkerFields": ["achSampleID", "tTimeAtEnd"]
     },
+    "resultAck": true,
     "result": {
       "element": "Result",
       "serialField": "m_achInstrumentSN",

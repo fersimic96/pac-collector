@@ -10,7 +10,7 @@ namespace PacCollector.Infrastructure.Persistence.Sqlite;
 public sealed class SqliteInstrumentRepository : IInstrumentRepository
 {
     private const string Columns =
-        "serial, analyzer_type, alias, last_ip, firmware, first_seen_at, last_seen_at, total_samples, enabled, connection, notes, poll_port, poll_interval_ms, poll_read_results";
+        "serial, analyzer_type, alias, last_ip, firmware, first_seen_at, last_seen_at, total_samples, enabled, connection, notes, poll_port, poll_interval_ms, poll_read_results, poll_ack_results";
 
     private readonly SqliteDatabase _db;
 
@@ -24,7 +24,7 @@ public sealed class SqliteInstrumentRepository : IInstrumentRepository
         await using var cmd = conn.CreateCommand();
         cmd.CommandText = $"""
             INSERT INTO instruments ({Columns})
-            VALUES ($serial, $type, $alias, $ip, $fw, $first, $last, $total, $enabled, $conn, $notes, $pport, $pint, $pread)
+            VALUES ($serial, $type, $alias, $ip, $fw, $first, $last, $total, $enabled, $conn, $notes, $pport, $pint, $pread, $pack)
             ON CONFLICT (serial) DO UPDATE SET
                 last_ip      = COALESCE(excluded.last_ip, instruments.last_ip),
                 firmware     = COALESCE(excluded.firmware, instruments.firmware),
@@ -40,7 +40,7 @@ public sealed class SqliteInstrumentRepository : IInstrumentRepository
         await using var cmd = conn.CreateCommand();
         cmd.CommandText = $"""
             INSERT INTO instruments ({Columns})
-            VALUES ($serial, $type, $alias, $ip, $fw, $first, $last, $total, $enabled, $conn, $notes, $pport, $pint, $pread)
+            VALUES ($serial, $type, $alias, $ip, $fw, $first, $last, $total, $enabled, $conn, $notes, $pport, $pint, $pread, $pack)
             ON CONFLICT (serial) DO UPDATE SET
                 analyzer_type = excluded.analyzer_type,
                 alias         = excluded.alias,
@@ -52,7 +52,8 @@ public sealed class SqliteInstrumentRepository : IInstrumentRepository
                 notes         = excluded.notes,
                 poll_port          = excluded.poll_port,
                 poll_interval_ms   = excluded.poll_interval_ms,
-                poll_read_results  = excluded.poll_read_results;
+                poll_read_results  = excluded.poll_read_results,
+                poll_ack_results   = excluded.poll_ack_results;
             """;
         Bind(cmd, instrument);
         await cmd.ExecuteNonQueryAsync(ct);
@@ -167,6 +168,7 @@ public sealed class SqliteInstrumentRepository : IInstrumentRepository
         cmd.Parameters.AddWithValue("$pport", i.PollPort);
         cmd.Parameters.AddWithValue("$pint", i.PollIntervalMs);
         cmd.Parameters.AddWithValue("$pread", i.PollReadResults ? 1 : 0);
+        cmd.Parameters.AddWithValue("$pack", i.PollAckResults ? 1 : 0);
     }
 
     private static Instrument Read(SqliteDataReader r) => new(
@@ -185,6 +187,7 @@ public sealed class SqliteInstrumentRepository : IInstrumentRepository
         PollPort = r.GetInt32(11),
         PollIntervalMs = r.GetInt32(12),
         PollReadResults = r.GetInt64(13) != 0,
+        PollAckResults = r.GetInt64(14) != 0,
     };
 
     private static string ConnectionText(InstrumentConnection c) => c switch

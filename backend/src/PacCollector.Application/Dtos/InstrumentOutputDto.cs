@@ -21,6 +21,8 @@ public sealed record InstrumentOutputDto(
     int PollPort,
     int PollIntervalMs,
     bool PollReadResults,
+    // si se le confirma al equipo cada resultado guardado (solo equipos que lo necesitan)
+    bool PollAckResults,
     // lo calcula el backend. Equipo que envia: dio señales de vida hace menos del plazo
     // configurado. Equipo en consulta: esta contestando ahora.
     bool Online,
@@ -60,6 +62,7 @@ public sealed record InstrumentOutputDto(
         PollPort: i.PollPort,
         PollIntervalMs: i.PollIntervalMs,
         PollReadResults: i.PollReadResults,
+        PollAckResults: i.PollAckResults,
         Online: online,
         AddressUnavailable: addressShared);
 

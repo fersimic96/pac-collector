@@ -74,7 +74,8 @@ public sealed record SaveInstrumentInput(
     string? Ip = null,
     int? PollPort = null,
     int? PollIntervalMs = null,
-    bool? PollReadResults = null);
+    bool? PollReadResults = null,
+    bool? PollAckResults = null);
 
 public sealed record SaveInstrumentResult(bool Ok, IReadOnlyList<string> Errors, bool Created, InstrumentOutputDto? Instrument);
 
@@ -153,6 +154,7 @@ public sealed class SaveInstrumentUseCase
             instrument.PollIntervalMs = interval;
         }
         if (input.PollReadResults is { } read) instrument.PollReadResults = read;
+        if (input.PollAckResults is { } ack) instrument.PollAckResults = ack;
 
         await _instruments.SaveAsync(instrument, ct);
         // si se esta consultando a los equipos, que tome el cambio

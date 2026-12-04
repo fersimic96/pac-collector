@@ -385,4 +385,80 @@ public class SqliteStoresTests
         (await repo.FindBySerialAsync("2125"))!.Alias.Should().BeNull("el que ya estaba no se pisa");
         Release();
     }
+
+    [Fact]
+    public async Task Instrument_TheConfirmationSwitch_IsStored_AndIsOffByDefault()
+    {
+        using var td = new TempDir();
+        var path = td.File("pac.db");
+        var repo = new SqliteInstrumentRepository(SqliteDatabase.Open(path));
+        await repo.UpsertOnContactAsync(Instrument.NewDiscovered(AnalyzerSerial.Create("100164"), "OptiFlash", "192.168.1.111", T0));
+
+        var found = (await repo.FindBySerialAsync("100164"))!;
+        found.PollAckResults.Should().BeFalse("confirmarle resultados al equipo viene apagado");
+
+        found.PollAckResults = true;
+        await repo.SaveAsync(found);
+        // el equipo vuelve a dar señales: no apaga lo que alguien encendio
+        await repo.UpsertOnContactAsync(Instrument.NewDiscovered(AnalyzerSerial.Create("100164"), "OptiFlash", "192.168.1.111", T0.AddHours(1)));
+        Release();
+
+        (await new SqliteInstrumentRepository(SqliteDatabase.Open(path)).FindBySerialAsync("100164"))!.PollAckResults.Should().BeTrue();
+        Release();
+    }
+
+    [Fact]
+    public async Task ADatabaseWithoutTheConfirmationColumn_GetsIt_AndKeepsItsVersionNumber()
+    {
+        // La columna nueva no sube el numero de version: la version anterior del programa
+        // (la probada en el laboratorio el 3/12/2026) tiene que poder seguir abriendo la base.
+        using var td = new TempDir();
+        var path = td.File("pac.db");
+        var repo = new SqliteInstrumentRepository(SqliteDatabase.Open(path));
+        await repo.UpsertOnContactAsync(Instrument.NewDiscovered(AnalyzerSerial.Create("100164"), "OptiFlash", "192.168.1.111", T0));
+        Release();
+
+        long VersionOf()
+        {
+            using var conn = new Microsoft.Data.Sqlite.SqliteConnection($"Data Source={path}");
+            conn.Open();
+            using var cmd = conn.CreateCommand();
+            cmd.CommandText = "PRAGMA user_version;";
+            return (long)cmd.ExecuteScalar()!;
+        }
+        var version = VersionOf();
+
+        // se deja la base como la tiene la version anterior: sin la columna
+        using (var conn = new Microsoft.Data.Sqlite.SqliteConnection($"Data Source={path}"))
+        {
+            conn.Open();
+            using var cmd = conn.CreateCommand();
+            cmd.CommandText = "ALTER TABLE instruments DROP COLUMN poll_ack_results;";
+            cmd.ExecuteNonQuery();
+        }
+        Release();
+
+        var upgraded = new SqliteInstrumentRepository(SqliteDatabase.Open(path));
+
+        var found = (await upgraded.FindBySerialAsync("100164"))!;
+        found.PollAckResults.Should().BeFalse();
+        found.LastIp.Should().Be("192.168.1.111", "el equipo que ya estaba cargado no se pierde");
+        Release();
+        VersionOf().Should().Be(version, "una columna que la version anterior puede ignorar no cambia el numero");
+
+        // la version anterior escribe sin nombrar la columna: tiene que seguir pudiendo
+        using (var conn = new Microsoft.Data.Sqlite.SqliteConnection($"Data Source={path}"))
+        {
+            conn.Open();
+            using var cmd = conn.CreateCommand();
+            cmd.CommandText = """
+                INSERT INTO instruments (serial, analyzer_type, first_seen_at, last_seen_at, total_samples, enabled, connection, poll_port, poll_interval_ms, poll_read_results)
+                VALUES ('05594', 'OptiDist', 0, 0, 0, 1, 'poll', 8825, 1000, 1);
+                """;
+            cmd.ExecuteNonQuery();
+        }
+        Release();
+        (await new SqliteInstrumentRepository(SqliteDatabase.Open(path)).FindBySerialAsync("05594"))!.PollAckResults.Should().BeFalse();
+        Release();
+    }
 }

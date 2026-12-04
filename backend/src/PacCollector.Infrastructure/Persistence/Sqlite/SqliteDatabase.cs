@@ -10,6 +10,11 @@ namespace PacCollector.Infrastructure.Persistence.Sqlite;
 public sealed class SqliteDatabase
 {
     // numero de version del esquema. Al cambiar las tablas, sumar un paso en Migrate.
+    //
+    // Excepcion: una columna nueva con valor de fabrica, que una version anterior del
+    // programa puede ignorar sin romperse, NO sube el numero (ver AddColumnIfMissing).
+    // Subirlo hace que la version anterior se niegue a abrir la base, y volver atras
+    // obligaria a restaurar un respaldo y perder las muestras recibidas desde entonces.
     private const int SchemaVersion = 4;
 
     private readonly string _connectionString;
@@ -180,6 +185,24 @@ public sealed class SqliteDatabase
             Execute(conn, "PRAGMA user_version = 4;", tx);
             tx.Commit();
         }
+
+        // Columnas que no suben la version (ver SchemaVersion).
+        // poll_ack_results: si se le confirma al equipo cada resultado guardado.
+        AddColumnIfMissing(conn, "instruments", "poll_ack_results", "INTEGER NOT NULL DEFAULT 0");
+    }
+
+    // agrega una columna si la tabla todavia no la tiene. Los nombres los pone el
+    // programa, nunca vienen de afuera.
+    private static void AddColumnIfMissing(SqliteConnection conn, string table, string column, string definition)
+    {
+        using (var cmd = conn.CreateCommand())
+        {
+            cmd.CommandText = "SELECT COUNT(*) FROM pragma_table_info($table) WHERE name = $column;";
+            cmd.Parameters.AddWithValue("$table", table);
+            cmd.Parameters.AddWithValue("$column", column);
+            if (Convert.ToInt64(cmd.ExecuteScalar()) > 0) return;
+        }
+        Execute(conn, $"ALTER TABLE {table} ADD COLUMN {column} {definition};");
     }
 
     private static void Execute(SqliteConnection conn, string sql, SqliteTransaction? tx = null)

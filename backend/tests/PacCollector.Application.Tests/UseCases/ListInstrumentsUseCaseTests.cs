@@ -158,6 +158,19 @@ public class SaveInstrumentUseCaseTests
         var result = await Sut().ExecuteAsync(new SaveInstrumentInput("15003", AnalyzerType: "OptiDist", Connection: "poll"));
 
         result.Instrument!.PollReadResults.Should().BeFalse();
+        result.Instrument.PollAckResults.Should().BeFalse("confirmarle resultados al equipo tambien viene apagado");
+    }
+
+    [Fact]
+    public async Task ConfirmingResults_IsSaved_AndThePollIsRefreshed()
+    {
+        var result = await Sut().ExecuteAsync(new SaveInstrumentInput(
+            "100164", AnalyzerType: "OptiFlash", Connection: "poll", Ip: "192.168.1.111",
+            PollReadResults: true, PollAckResults: true));
+
+        result.Ok.Should().BeTrue();
+        result.Instrument!.PollAckResults.Should().BeTrue();
+        _listeners.Received(1).RefreshPoll();
     }
 
     [Theory]

@@ -43,6 +43,7 @@ export class InstrumentRepositoryImpl implements IInstrumentRepository {
       pollPort: raw.pollPort ?? 8825,
       pollIntervalMs: raw.pollIntervalMs ?? 1000,
       pollReadResults: raw.pollReadResults === true,
+      pollAckResults: raw.pollAckResults === true,
       online: raw.online === true,
       addressUnavailable: raw.addressUnavailable === true,
       waitingForFolder: raw.waitingForFolder ?? 0,

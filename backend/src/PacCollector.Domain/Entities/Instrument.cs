@@ -41,6 +41,11 @@ public sealed class Instrument
     // si se le pide el resultado cuando avisa que hay uno nuevo. Apagado de fábrica:
     // pedirlo hace que el equipo lo dé por entregado, y otro programa que lo espere no lo recibe.
     public bool PollReadResults { get; set; }
+    // si se le confirma al equipo cada resultado guardado ("Set ResultAck"). Solo lo usan
+    // los equipos que lo necesitan (el OptiFlash): sin la confirmacion siguen ofreciendo
+    // el mismo resultado. Apagado de fabrica: es lo unico que el programa le manda a un
+    // equipo que no es una pregunta, y un resultado confirmado ya no le llega a IRIS.
+    public bool PollAckResults { get; set; }
 
     // increment atomico para el caso concurrente de muestras del mismo serial
     public ulong IncrementTotalSamples() => Interlocked.Increment(ref _totalSamples);

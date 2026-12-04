@@ -12,11 +12,11 @@ public sealed class ReceivePollResultUseCase
     public ReceivePollResultUseCase(SampleProcessingService processing) => _processing = processing;
 
     // analyzerType: el tipo de equipo, que el conector conoce por el catalogo.
-    // Devuelve true si se guardo una muestra nueva.
-    public Task<bool> ExecuteAsync(
+    // Devuelve en que quedo el resultado: guardado, repetido (ya estaba) o sin guardar.
+    public Task<ProcessOutcome> ExecuteAsync(
         ReadOnlyMemory<byte> raw,
         string analyzerType,
         string? sourceIp,
         CancellationToken ct = default)
-        => _processing.ProcessPollResultAsync(raw, analyzerType, sourceIp, ct);
+        => _processing.ProcessPollResultOutcomeAsync(raw, analyzerType, sourceIp, ct);
 }

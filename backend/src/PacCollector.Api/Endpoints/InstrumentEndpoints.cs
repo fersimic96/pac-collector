@@ -15,7 +15,8 @@ public sealed record SaveInstrumentRequest(
     string? Ip,
     int? PollPort,
     int? PollIntervalMs,
-    bool? PollReadResults);
+    bool? PollReadResults,
+    bool? PollAckResults = null);
 
 // en cada campo: si no viene (o viene null) no se toca lo que habia; texto vacio lo borra.
 // Format y Dir son los nombres cortos que manda hoy la pantalla; valen igual que
@@ -41,7 +42,7 @@ public static class InstrumentEndpoints
             {
                 var result = await uc.ExecuteAsync(new SaveInstrumentInput(
                     serial, req.AnalyzerType, req.Alias, req.Enabled, req.Connection, req.Notes, req.Ip,
-                    req.PollPort, req.PollIntervalMs, req.PollReadResults), ct);
+                    req.PollPort, req.PollIntervalMs, req.PollReadResults, req.PollAckResults), ct);
                 if (!result.Ok) return Results.BadRequest(new { errors = result.Errors });
                 return result.Created
                     ? Results.Created($"/api/instruments/{Uri.EscapeDataString(serial)}", result.Instrument)
