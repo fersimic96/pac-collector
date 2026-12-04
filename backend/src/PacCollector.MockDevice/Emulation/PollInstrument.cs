@@ -118,8 +118,9 @@ internal sealed class PollInstrument : IEmulatedInstrument
     private CancellationTokenSource? _cts;
     private Task? _acceptTask;
     private RunInfo? _lastRun;
+    private string? _lastRunXml;
     private string? _lastDelivered;
-    private int _runs, _status, _result, _ack, _unknown;
+    private int _runs, _repeats, _status, _result, _ack, _unknown;
     private string? _lastError;
 
     public PollInstrument(PollModel model, string serial, string name, int port, IPAddress bind, EmulatorLog log)
@@ -207,6 +208,7 @@ internal sealed class PollInstrument : IEmulatedInstrument
         {
             _waiting.Enqueue((run, xml));
             _lastRun = run;
+            _lastRunXml = xml;
             _runs++;
             waiting = _waiting.Count;
         }
@@ -214,11 +216,33 @@ internal sealed class PollInstrument : IEmulatedInstrument
         return Task.FromResult(new RunOutcome(true, $"resultado en espera ({waiting})"));
     }
 
+    // El equipo vuelve a ofrecer el resultado de su ultimo ensayo, el mismo XML.
+    // Solo se puede cuando no le queda nada en espera: si el programa todavia no retiro el
+    // anterior, el aviso del equipo no cambia y el programa no lo vuelve a pedir (es la regla
+    // de no repetir pedidos), asi que el repetido no se veria.
+    public Task<RunOutcome> RepeatLastRunAsync(CancellationToken ct)
+    {
+        RunInfo run;
+        lock (_gate)
+        {
+            if (_lastRun is null || _lastRunXml is null)
+                return Task.FromResult(new RunOutcome(false, "el equipo todavia no termino ningun ensayo"));
+            if (_waiting.Count > 0)
+                return Task.FromResult(new RunOutcome(false,
+                    "el equipo todavia tiene un resultado en espera: hay que esperar a que el programa lo retire"));
+            run = _lastRun;
+            _waiting.Enqueue((run, _lastRunXml));
+            _repeats++;
+        }
+        _log.Add(Serial, $"REPETIDO: ofrece otra vez el resultado de la muestra \"{run.SampleId}\". El programa no deberia guardarlo de nuevo");
+        return Task.FromResult(new RunOutcome(true, "resultado repetido en espera"));
+    }
+
     public InstrumentSnapshot Snapshot()
     {
         lock (_gate)
             return new InstrumentSnapshot(Serial, Model, Name, "consulta", Port, _listener is not null, _waiting.Count, _runs,
-                _lastRun?.SampleId, _status, _result, _ack, _unknown, _lastError, _model.NeedsAck, IgnoresAck, SilentOnAck);
+                _lastRun?.SampleId, _status, _result, _ack, _unknown, _lastError, _model.NeedsAck, IgnoresAck, SilentOnAck, _repeats);
     }
 
     private async Task AcceptLoopAsync(TcpListener listener, CancellationToken ct)

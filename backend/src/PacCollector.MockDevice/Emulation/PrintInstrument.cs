@@ -51,8 +51,8 @@ internal sealed partial class PrintInstrument : IEmulatedInstrument
     private readonly EmulatorLog _log;
     private readonly object _gate = new();
     private bool _on = true;
-    private int _runs;
-    private string? _lastSample;
+    private int _runs, _repeats;
+    private RunInfo? _lastRun;
     private string? _lastError;
 
     public PrintInstrument(PrintModel model, string serial, string name, string collectorHost, int port, EmulatorLog log, int timeoutMs = 5000)
@@ -121,14 +121,28 @@ internal sealed partial class PrintInstrument : IEmulatedInstrument
         return Encoding.Latin1.GetBytes(text);
     }
 
-    public async Task<RunOutcome> FinishRunAsync(RunInfo run, CancellationToken ct)
+    public Task<RunOutcome> FinishRunAsync(RunInfo run, CancellationToken ct) => PrintAsync(run, repeated: false, ct);
+
+    // imprime otra vez el informe del ultimo ensayo: sale igual, porque se arma con los mismos datos
+    public Task<RunOutcome> RepeatLastRunAsync(CancellationToken ct)
+    {
+        RunInfo? run;
+        lock (_gate) run = _lastRun;
+        return run is null
+            ? Task.FromResult(new RunOutcome(false, "el equipo todavia no termino ningun ensayo"))
+            : PrintAsync(run, repeated: true, ct);
+    }
+
+    private async Task<RunOutcome> PrintAsync(RunInfo run, bool repeated, CancellationToken ct)
     {
         lock (_gate)
         {
             if (!_on) return new RunOutcome(false, "el equipo esta apagado");
         }
 
-        _log.Add(Serial, $"termino el ensayo de la muestra \"{run.SampleId}\": imprime el informe en el puerto {_port}");
+        _log.Add(Serial, repeated
+            ? $"REPETIDO: imprime otra vez el informe de la muestra \"{run.SampleId}\". El programa no deberia guardarlo de nuevo"
+            : $"termino el ensayo de la muestra \"{run.SampleId}\": imprime el informe en el puerto {_port}");
         RunOutcome outcome;
         try
         {
@@ -144,8 +158,12 @@ internal sealed partial class PrintInstrument : IEmulatedInstrument
 
         lock (_gate)
         {
-            _runs++;
-            _lastSample = run.SampleId;
+            if (repeated) _repeats++;
+            else
+            {
+                _runs++;
+                _lastRun = run;
+            }
             _lastError = outcome.Ok ? null : outcome.Detail;
         }
         _log.Add(Serial, outcome.Ok ? $"muestra \"{run.SampleId}\": {outcome.Detail}" : $"FALLO la impresion de \"{run.SampleId}\": {outcome.Detail}");
@@ -155,7 +173,7 @@ internal sealed partial class PrintInstrument : IEmulatedInstrument
     public InstrumentSnapshot Snapshot()
     {
         lock (_gate)
-            return new InstrumentSnapshot(Serial, Model, Name, "impresion", null, _on, 0, _runs, _lastSample, 0, 0, 0, 0, _lastError);
+            return new InstrumentSnapshot(Serial, Model, Name, "impresion", null, _on, 0, _runs, _lastRun?.SampleId, 0, 0, 0, 0, _lastError, Repeats: _repeats);
     }
 
     public ValueTask DisposeAsync() => ValueTask.CompletedTask;

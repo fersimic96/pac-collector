@@ -81,7 +81,9 @@ internal sealed record InstrumentSnapshot(
     bool NeedsAck = false,
     // fallas simuladas de la confirmacion
     bool IgnoresAck = false,
-    bool SilentOnAck = false);
+    bool SilentOnAck = false,
+    // veces que el equipo volvio a entregar un resultado que ya habia entregado
+    int Repeats = 0);
 
 internal interface IEmulatedInstrument : IAsyncDisposable
 {
@@ -99,6 +101,10 @@ internal interface IEmulatedInstrument : IAsyncDisposable
 
     // el equipo termina un ensayo: deja el resultado listo o lo manda, segun el tipo
     Task<RunOutcome> FinishRunAsync(RunInfo run, CancellationToken ct);
+
+    // PARA PROBAR REPETIDOS. El equipo entrega otra vez el resultado de su ultimo ensayo,
+    // igual byte por byte. El programa tiene que reconocerlo y no guardarlo de nuevo.
+    Task<RunOutcome> RepeatLastRunAsync(CancellationToken ct);
 
     InstrumentSnapshot Snapshot();
 }

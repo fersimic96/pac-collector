@@ -66,6 +66,10 @@ public class EmulatedLabTests
         public ushort RawPort { get; } = FreeTcpPort();
         public PollConnector Poll => _poll;
 
+        // cuantos mensajes marco el programa como repetidos
+        private int _duplicates;
+        public int Duplicates => Volatile.Read(ref _duplicates);
+
         private readonly IInstrumentRepository _instruments = Substitute.For<IInstrumentRepository>();
 
         public Collector()
@@ -90,6 +94,8 @@ public class EmulatedLabTests
 
             var raw = Substitute.For<IRawMessageStore>();
             raw.StoreAsync(default, default, default!, default, default, default).ReturnsForAnyArgs(1L);
+            raw.When(r => r.MarkAsync(Arg.Any<long>(), RawMessageStatus.Duplicate, Arg.Any<string?>(), Arg.Any<string?>(), Arg.Any<CancellationToken>()))
+                .Do(_ => Interlocked.Increment(ref _duplicates));
             var events = Substitute.For<IEventBus>();
             var processing = new SampleProcessingService(
                 PluginRegistryImpl.LoadBuiltin(), Samples, instruments, raw, Substitute.For<IFileWriter>(), events, TimeProvider.System);
@@ -430,6 +436,97 @@ public class EmulatedLabTests
         read.Should().Throw<IOException>("el equipo emulado no contesta un pedido que no conoce");
     }
 
+    // ── resultados repetidos ───────────────────────────────────────────────────
+
+    [Theory]
+    [InlineData("optifuel")]          // por red
+    [InlineData("optipmd")]           // por red
+    [InlineData("optipmd-print")]     // impresion con respuesta (IPP)
+    [InlineData("optidist-print")]    // impresion en crudo
+    public async Task AnInstrumentThatSendsItsLastRunAgain_IsRecognizedAsRepeated(string model)
+    {
+        using var collector = new Collector();
+        await using var lab = new Lab(collector.LabConfig(new LabInstrumentConfig { Serial = "90102", Model = model, Name = "emulado" }));
+
+        (await lab.FinishRunAsync("90102", "REP-1")).Ok.Should().BeTrue();
+        await collector.WaitForSamplesAsync(1);
+        var repeated = await lab.RepeatLastRunAsync("90102");
+        await WaitUntil(() => collector.Duplicates == 1);
+
+        repeated.Ok.Should().BeTrue(repeated.Detail);
+        collector.Duplicates.Should().Be(1, "el programa reconoce el mensaje repetido");
+        (await collector.SavedAsync()).Should().ContainSingle("el repetido no se guarda otra vez")
+            .Which.SampleIdentifier.Should().Be("REP-1");
+        var state = lab.Snapshot().Single();
+        state.RunsFinished.Should().Be(1, "repetir no es un ensayo nuevo");
+        state.Repeats.Should().Be(1);
+        state.LastSample.Should().Be("REP-1");
+    }
+
+    [Theory]
+    [InlineData(false)]   // OptiDist: da el resultado por entregado al pedirlo
+    [InlineData(true)]    // OptiFlash: espera la confirmacion
+    public async Task APolledInstrumentThatOffersItsLastResultAgain_IsReadAgain_ButNothingIsAdded(bool optiFlash)
+    {
+        var (device, collector) = await StartPollAsync(optiFlash ? PollModel.OptiFlash : PollModel.OptiDist, "90101", ack: optiFlash);
+        await using var _ = device;
+        using var __ = collector;
+
+        await device.FinishRunAsync(Run(1, "REP-1"), CancellationToken.None);
+        await collector.WaitForSamplesAsync(1);
+        await WaitUntil(() => device.Snapshot().Waiting == 0);
+        // el programa tiene que haber visto que el equipo ya no ofrece nada
+        var polls = device.Snapshot().StatusRequests;
+        await WaitUntil(() => device.Snapshot().StatusRequests > polls);
+
+        var repeated = await device.RepeatLastRunAsync(CancellationToken.None);
+        await WaitUntil(() => collector.Duplicates == 1);
+        await WaitUntil(() => device.Snapshot().Waiting == 0);
+
+        repeated.Ok.Should().BeTrue(repeated.Detail);
+        collector.Duplicates.Should().Be(1, "el programa reconoce el resultado repetido");
+        (await collector.SavedAsync()).Should().ContainSingle("el repetido no se guarda otra vez");
+        var state = device.Snapshot();
+        state.Waiting.Should().Be(0, "el equipo deja de ofrecer el repetido");
+        state.RunsFinished.Should().Be(1);
+        state.Repeats.Should().Be(1);
+        state.ResultRequests.Should().Be(2, "el ensayo y su repeticion se piden una vez cada uno");
+        state.AckRequests.Should().Be(optiFlash ? 2 : 0);
+        state.UnknownRequests.Should().Be(0);
+    }
+
+    [Fact]
+    public async Task RepeatingIsRefused_WithNoRunYet_OrWithAResultStillWaiting()
+    {
+        using var collector = new Collector();
+        await using var lab = new Lab(collector.LabConfig(
+            new LabInstrumentConfig { Serial = "90001", Model = "optifuel" },
+            new LabInstrumentConfig { Serial = "90002", Model = "optipmd-print" },
+            new LabInstrumentConfig { Serial = "90201", Model = "optiflash", Port = 0 }));
+        await lab.StartAsync();
+
+        var push = await lab.RepeatLastRunAsync("90001");
+        var print = await lab.RepeatLastRunAsync("90002");
+        var poll = await lab.RepeatLastRunAsync("90201");
+        var missing = await lab.RepeatLastRunAsync("NOEXISTE");
+        // nadie consulta al OptiFlash: su resultado queda en espera
+        await lab.FinishRunAsync("90201", "FLASH-1");
+        var waiting = await lab.RepeatLastRunAsync("90201");
+
+        foreach (var outcome in new[] { push, print, poll })
+        {
+            outcome.Ok.Should().BeFalse();
+            outcome.Detail.Should().Contain("ningun ensayo");
+        }
+        missing.Ok.Should().BeFalse();
+        waiting.Ok.Should().BeFalse();
+        waiting.Detail.Should().Contain("en espera");
+        var flash = lab.Snapshot().Single(i => i.Serial == "90201");
+        flash.Waiting.Should().Be(1, "el repetido no se agrega detras de uno que no se retiro");
+        flash.Repeats.Should().Be(0);
+        (await collector.SavedAsync()).Should().BeEmpty();
+    }
+
     // ── el laboratorio entero ──────────────────────────────────────────────────
 
     [Fact]
@@ -492,6 +589,9 @@ public class EmulatedLabTests
         var page = await http.GetStringAsync("");
         using var run = await http.PostAsync("api/instruments/90201/run?sample=PANEL-1", new StringContent(""));
         using var fault = await http.PostAsync("api/instruments/90201/fault?ignoreAck=true", new StringContent(""));
+        // el resultado de PANEL-1 sigue en espera: el panel contesta que todavia no se puede repetir
+        using var repeat = await http.PostAsync("api/instruments/90201/repeat", new StringContent(""));
+        using var repeatOutcome = JsonDocument.Parse(await repeat.Content.ReadAsStringAsync());
         using var state = JsonDocument.Parse(await http.GetStringAsync("api/state"));
         using var missing = await http.PostAsync("api/instruments/NOEXISTE/run", new StringContent(""));
         using var foreign = new HttpRequestMessage(HttpMethod.Post, "api/run-all") { Content = new StringContent("") };
@@ -499,7 +599,11 @@ public class EmulatedLabTests
         using var rejected = await http.SendAsync(foreign);
 
         page.Should().Contain("Emulador de equipos");
+        page.Should().Contain("Repetir el ultimo");
         run.IsSuccessStatusCode.Should().BeTrue();
+        repeat.IsSuccessStatusCode.Should().BeTrue();
+        repeatOutcome.RootElement.GetProperty("ok").GetBoolean().Should().BeFalse();
+        repeatOutcome.RootElement.GetProperty("detail").GetString().Should().Contain("en espera");
         fault.IsSuccessStatusCode.Should().BeTrue();
         var instrument = state.RootElement.GetProperty("instruments")[0];
         instrument.GetProperty("serial").GetString().Should().Be("90201");

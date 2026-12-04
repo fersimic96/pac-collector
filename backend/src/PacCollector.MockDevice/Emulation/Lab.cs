@@ -134,6 +134,15 @@ internal sealed class Lab : IAsyncDisposable
         return await instrument.FinishRunAsync(NewRun(sampleId), ct);
     }
 
+    // Un equipo entrega otra vez el resultado de su ultimo ensayo, sin cambiarle nada.
+    // Sirve para ver que el programa lo reconoce como repetido y no lo guarda de nuevo.
+    public async Task<RunOutcome> RepeatLastRunAsync(string serial, CancellationToken ct = default)
+    {
+        var instrument = Find(serial);
+        if (instrument is null) return new RunOutcome(false, $"no hay ningun equipo emulado con la serie {serial}");
+        return await instrument.RepeatLastRunAsync(ct);
+    }
+
     // todos los equipos terminan un ensayo, uno despues del otro
     public async Task<IReadOnlyList<(string Serial, RunOutcome Outcome)>> FinishRunOnAllAsync(CancellationToken ct = default)
     {
