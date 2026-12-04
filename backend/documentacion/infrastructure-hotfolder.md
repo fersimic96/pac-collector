@@ -25,6 +25,8 @@ nuevos drop-eando un `.json` en `DataDir/hotfolder-templates/`.
 | `TrimEmptyLines` | `bool` | Si true, líneas vacías resultantes no emiten EOL. |
 | `ValueEscaping` | `string` | Cómo se protege cada valor del equipo: `"csv"` (entre comillas si trae el separador, comillas o un salto de línea), `"line"` (los saltos de línea pasan a ser un espacio; es el valor por defecto) o `"none"`. No toca el texto fijo de la plantilla. |
 | `CsvDelimiter` | `string` | El separador de columnas cuando `ValueEscaping` es `"csv"`. Un solo carácter; `";"` por defecto. |
+| `LimsDefaultFor` | `List<string>` | Tipos de equipo para los que esta plantilla ES el archivo de texto de LIMS. Si un equipo de ese tipo tiene elegido el formato "LIMS", se escribe con esta plantilla en lugar del texto clásico. Ej: `["OptiDist"]`. Vacío: solo se usa si la ruta del equipo la nombra. |
+| `OnlyIf` | `string?` | Condición para servir a una muestra: un texto con tokens que tiene que dar algo. Ej: `"{Extra.CommonResultData.chSerialNumber}"` solo da texto en las muestras que el OptiDist entregó por consulta. |
 | `Lines` | `List<string>` | Las líneas del archivo. Cada una puede tener tokens. |
 
 ### Sintaxis de los templates
@@ -78,6 +80,45 @@ dict. Variables especiales:
 
 > El campo `hpgl_curve` (bloque binario) se EXCLUYE automáticamente del
 > Extra.ForEach.
+
+#### Valores del equipo divididos
+El equipo manda muchos valores como enteros: `96600` son 96,6 %. Un formato
+que termina en `/divisor` divide antes de escribir:
+
+| Token | El equipo mandó | Se escribe |
+|---|---|---|
+| `{Extra.CommonResultData.lRecovery:F1/1000\|NaN}` | `96600` | `96.6` |
+| `{Extra.CommonResultData.lAirPressureAtStart:F1/1000\|NaN}` | `89619` (Pa) | `89.6` (kPa) |
+| `{Extra.Standard.nDistIBPMin:F0/60\|NaN}` | `300` (segundos) | `5` (minutos) |
+| `{Extra.CommonResultData.lRecovery:F1/1000\|NaN}` | `-2147483648` (sin dato) | `NaN` |
+
+- Si el equipo marcó "sin dato" (`-2147483648`, `2147483648`, `-32768`,
+  `32768`) el token no resuelve y se usa el reemplazo.
+- La cuenta se hace en decimal para redondear como IRIS: `34450` → `34.5`.
+- Nunca se escribe `-0.0`.
+- Un `Extra` SIN formato se escribe tal como llegó, igual que antes.
+
+#### Listas de valores del equipo (`Array`)
+Son las etiquetas del resultado del OptiDist que terminan en `_bin`: las
+curvas y los resultados de las especificaciones. No están en `Extra` ni se
+guardan con la muestra: se leen del mensaje original (`SampleArrays.Of`), así
+que también están para las muestras recibidas antes.
+
+- `{Array.<lista>[n]:formato}` — la posición `n`.
+  Ej: `{Array.DistData.alVapTempCorrected_bin[5]:F1/1000|NaN}` es la
+  temperatura corregida al 5 % recuperado.
+- `{Array.ForEach.<lista>:<row-template>}` — una línea por cada valor con
+  dato. Adentro están `{Value}` (con formato) e `{Index}`. Si no hay ningún
+  valor no escribe NINGUNA línea (ni una vacía).
+
+| Lista | Qué es | Divisor |
+|---|---|---|
+| `DistData.alVapTempCorrected_bin` | temperatura corregida por presión, posición = % recuperado | 1000 |
+| `DistData.alVapTempEvaporated_bin` | temperatura, posición = % evaporado | 1000 |
+| `DistData.anHeatTemp_bin` | temperatura del calentador | 10 |
+| `DistData.anDistRate_bin` | caudal de destilación (ml/min) | 10 |
+| `SpecPointResults.alResultTempSpeclimitBarom_bin` | % recuperado en cada temperatura de especificación del producto | 1000 |
+| `SpecPointResults.alResultTempSpeclimitEvap_bin` | % evaporado en cada temperatura de especificación del producto | 1000 |
 
 ---
 
@@ -199,12 +240,37 @@ Métodos:
 
 ## Templates embedded
 
-Los 3 templates built-in viven en
+Los 4 templates built-in viven en
 `src/PacCollector.Infrastructure/Hotfolder/Templates/`:
 
 ### lims-ethernet-txt.json
 Replica el formato del LimsEthernet enum. Multilínea con etiquetas en
 inglés (`Status: C`, `Instrument`, `Sample`, etc.). EOL: CRLF.
+
+### optidist-iris-txt.json
+El archivo de LIMS del OptiDist, igual al que escribía IRIS con la plantilla
+del laboratorio (`LB_701_DEST_OPTIDIST`): 146 líneas fijas (encabezado,
+`PRODUCT`, `STANDARD`, `Corrected`, `Evaporated`, `Heating`, `Rate`) y después
+`Barom. Correction:` con la curva corregida completa, un valor por línea, y
+tres líneas vacías. EOL: CRLF.
+
+- Declara `limsDefaultFor: ["OptiDist"]`: es lo que se escribe cuando un
+  OptiDist tiene elegido el formato "LIMS". No hace falta nombrarla en la ruta.
+- Declara `onlyIf: "{Extra.CommonResultData.chSerialNumber}"`: solo sirve para
+  las muestras que el equipo entregó por consulta. El informe impreso del
+  OptiDist no trae esos datos y sigue con el texto clásico.
+- Seis líneas llevan `NaN` fijo porque así están en los 49 archivos reales de
+  IRIS que se usaron de referencia: `Condenser temp. delta`, `FBP detection at`,
+  `Final power adjustment at`, `Dry point delay`, `Min. distillation rate` y
+  `Max. distillation rate`.
+- Las etiquetas `RECUPERADO A 250 C`, `RECUPERADO A 350 C`, `EVAPORADO A 70 C`,
+  `EVAPORADO A 100 C` y `EVAPORADO A 150 C` son texto fijo de la plantilla del
+  laboratorio. El valor es el de la fila 0, 1 o 2 de las especificaciones de
+  temperatura del producto.
+
+Los tests `OptiDistIrisTemplateTests` comparan cada línea fija con
+`Fixtures/optidist-iris-forma.txt`: la etiqueta exacta y el tipo de valor que
+tiene esa línea en los archivos reales de IRIS.
 
 ### csv-all.json
 Replica el formato CsvAll. Pares `Key;Value`. Lineas condicionales para los
@@ -222,6 +288,10 @@ Replica el formato Csv (solo curva). Header `AnalyzerSN`, `SampleID`,
 (o `InstrumentSettings.HotFolderTemplate`):
 - Si está seteado y el template existe en `_templates` → renderea con el
   engine y escribe.
+- Si no, y el formato elegido es "LIMS" (`LimsEthernet`): busca una plantilla
+  que declare el tipo de equipo de la muestra en `LimsDefaultFor` y cuya
+  condición `OnlyIf` se cumpla. Si la hay, la plantilla pone el contenido y el
+  nombre del archivo sigue siendo el de siempre.
 - Si no → fallback al enum `HotFolderFormat` con los métodos de format
   hardcoded.
 
