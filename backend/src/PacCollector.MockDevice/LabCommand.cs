@@ -58,6 +58,9 @@ internal static class LabCommand
         var config = configPath is null ? LabConfig.Default() : LabConfig.Load(configPath);
         if (collector is not null) config.CollectorHost = collector;
         if (controlPort is not null) config.ControlPort = controlPort.Value;
+        // Los nombres de muestra llevan el dia y la hora en que arranco el emulador (EMU041530-0001):
+        // asi no se repiten si se lo apaga y se lo vuelve a encender.
+        if (config.SamplePrefix == "EMU-") config.SamplePrefix = $"EMU{DateTime.Now:ddHHmm}-";
 
         var log = new EmulatorLog { Sink = Console.WriteLine };
         await using var lab = new Lab(config, log);

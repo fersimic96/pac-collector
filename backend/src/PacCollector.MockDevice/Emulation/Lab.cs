@@ -22,6 +22,8 @@ internal sealed class LabConfig
     public string Bind { get; set; } = "0.0.0.0";
     // operador que figura en los ensayos
     public string Operator { get; set; } = "EMULADOR";
+    // como empiezan los nombres de muestra que arma el emulador: EMU-0001, EMU-0002...
+    public string SamplePrefix { get; set; } = "EMU-";
     public List<LabInstrumentConfig> Instruments { get; set; } = new();
 
     // un equipo de cada tipo que el programa sabe recibir
@@ -151,7 +153,7 @@ internal sealed class Lab : IAsyncDisposable
         var end = new DateTime(now.Year, now.Month, now.Day, now.Hour, now.Minute, now.Second, DateTimeKind.Unspecified);
         // cada ensayo empieza en un momento distinto aunque se pidan varios en el mismo minuto
         var start = end.AddMinutes(-25).AddSeconds(-(number % 60));
-        var sample = string.IsNullOrWhiteSpace(sampleId) ? $"EMU-{number:D4}" : sampleId.Trim();
+        var sample = string.IsNullOrWhiteSpace(sampleId) ? $"{Config.SamplePrefix}{number:D4}" : sampleId.Trim();
         return new RunInfo(number, sample, Config.Operator, start, end);
     }
 

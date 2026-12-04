@@ -78,7 +78,9 @@ internal static class CollectorSetup
 
             var route = new JsonObject
             {
-                ["hotFolderFormat"] = "lims_ethernet",
+                // El formato "lims_ethernet" (el archivo para el LIMS) solo escribe ensayos de
+                // destilacion. A los demas equipos se les pone CSV, para que todos dejen un archivo.
+                ["hotFolderFormat"] = instrument.AnalyzerType is "OptiDist" or "OptiPMD" ? "lims_ethernet" : "csv_all",
                 ["hotFolderDir"] = $"{exportRoot.TrimEnd('/')}/{instrument.AnalyzerType}-{instrument.Serial}",
             };
             ok &= await SendAsync(http, HttpMethod.Patch, $"api/instruments/{serial}/route", route, log, $"carpeta del equipo {instrument.Serial}", ct);
