@@ -1,8 +1,18 @@
 # PAC Collector
 
-Aplicación de captura de datos de instrumentos PAC del laboratorio (OptiPMD, OptiCPP, OptiFZP, OptiFPP, OptiDist, OptiMVD, etc.).
+Aplicación de captura de datos de instrumentos PAC del laboratorio. Reemplaza a IRIS: toma los resultados de los equipos, los guarda en una base de datos y deja un archivo por muestra en la carpeta de donde lo levanta el LIMS.
 
-Escucha a los equipos por red (UDP/TCP), parsea sus mensajes, los persiste en archivos legibles para LIMS y expone una interfaz web local para el operador.
+Equipos soportados: OptiDist, OptiFlash, OptiFuel, OptiPMD, OptiCPP, OptiFZP, OptiFPP, OptiMPP y OptiMVD.
+
+Recibe los resultados de tres formas:
+
+| Forma | Quién empieza | Puertos | Equipos |
+|---|---|---|---|
+| **Por red** (LIMS Ethernet) | El equipo avisa y manda el resultado | UDP 3000 y TCP 9980 | OptiFuel, OptiPMD, OptiCPP, OptiFZP, OptiFPP, OptiMPP, OptiMVD |
+| **Por consulta** | El programa le pregunta al equipo cada 1 segundo | TCP 8825 (en el equipo) | OptiDist, OptiFlash |
+| **Por impresión** | El equipo imprime el informe y el programa lo recibe como impresora de red | 631 (IPP) y 9100 (en crudo) | OptiPMD, OptiCPP, OptiFZP, OptiDist |
+
+Las tres formas terminan en el mismo camino: se guarda el mensaje original, se interpreta con el plugin del equipo, se revisa si la muestra ya estaba, se guarda en la base SQLite, se escribe el archivo y recién entonces se le responde al equipo. Además expone una interfaz web local para el operador.
 
 Repo monorepo con backend + frontend juntos, entregable como un único paquete.
 
@@ -14,8 +24,8 @@ Repo monorepo con backend + frontend juntos, entregable como un único paquete.
 pac-collector/
 ├── backend/                       ← Servidor .NET 10 (lógica, red, persistencia, plugins)
 │   ├── src/                       ← 7 proyectos .NET (Domain, Application, Infrastructure, Api, Shell, MockDevice, Tools)
-│   ├── tests/                     ← xUnit + tests de paridad + smoke tests
-│   ├── docs/                      ← Documentación de protocolos de red (LIMS Ethernet, IPP)
+│   ├── tests/                     ← 5 proyectos de tests con xUnit (Domain, Application, Infrastructure, Api y paridad)
+│   ├── docs/                      ← Documentación de protocolos de red (LIMS Ethernet, IPP, XML del OptiDist)
 │   ├── documentacion/             ← Documentación pedagógica en español
 │   ├── scripts/                   ← build-installer.ps1 (Velopack)
 │   ├── branding/                  ← Ícono multi-resolución
@@ -27,6 +37,9 @@ pac-collector/
 │   ├── e2e/                       ← Tests end-to-end con Playwright
 │   └── package.json
 │
+├── emulador/                      ← Equipos emulados para probar sin ir al laboratorio (ver emulador/LEEME.md)
+├── Dockerfile, docker-compose*.yml ← Para compilar, probar y correr todo dentro de Docker (ver DOCKER.md)
+├── DOCKER.md                      ← Cómo se usa con Docker
 └── README.md                      ← Este archivo
 ```
 
@@ -67,7 +80,7 @@ cp -r frontend/dist/* backend/frontend/dist/
 cd backend
 dotnet restore              # baja dependencias .NET
 dotnet build                # compila todo
-dotnet test                 # corre los tests (~150 tests, ~30 s)
+dotnet test                 # corre los tests (945)
 
 # para correr localmente:
 dotnet run --project src/PacCollector.Api
@@ -114,18 +127,24 @@ Documentados en `backend/docs/protocols/`:
 
 - [`lims-ethernet.md`](backend/docs/protocols/lims-ethernet.md) — Protocolo nativo de los equipos PAC (UDP beacon + TCP JSON).
 - [`print-ipp.md`](backend/docs/protocols/print-ipp.md) — Modo "impresora de red" (IPP / PCL) para equipos legacy.
+- [`optidist-xml.md`](backend/docs/protocols/optidist-xml.md) — El XML del OptiDist en la conexión por consulta (TCP 8825): `Get PollStatus` y `Get Result`.
+
+La consulta al OptiFlash usa el mismo protocolo, descrito en una ficha JSON: ver [`consulta-por-ficha.md`](backend/documentacion/consulta-por-ficha.md). Al OptiFlash, además, se le puede confirmar cada resultado con `Set ResultAck`; es una opción por equipo y viene apagada.
 
 ---
 
 ## Documentación en español para el equipo de mantenimiento
 
-En `backend/documentacion/` hay 16 archivos `.md` que explican pedagógicamente cada capa del backend:
+En `backend/documentacion/` hay 19 archivos `.md` que explican pedagógicamente cada capa del backend (el índice es su `README.md`):
 
 - `arquitectura.md` — Vista general
 - `domain.md`, `application-services.md`, `application-use-cases.md`
 - `infrastructure-network.md`, `infrastructure-persistence.md`, `infrastructure-plugins.md`, `infrastructure-filesystem.md`, `infrastructure-hotfolder.md`, `infrastructure-config.md`
 - `api-endpoints.md` — Listado y descripción de todos los endpoints REST + WebSocket
-- `ejecutable-shell.md`, `ejecutable-pac-mock.md`, `ejecutable-pac-tool.md`
+- `ejecutable-shell.md`, `ejecutable-pac-mock.md` (el simulador y el laboratorio emulado), `ejecutable-pac-tool.md`
+- `consulta-por-ficha.md` — Cómo se suma un equipo por consulta con una ficha JSON
+- `impresion-estado.md` — Estado de la recepción por impresión
+- `muestras-esperando-carpeta.md` — Qué pasa con las muestras que llegan antes de configurar la carpeta destino
 - `glosario.md` — Términos técnicos explicados
 
 Los archivos `.cs` principales del backend también tienen comentarios inline en español marcando de dónde viene cada palabra (`[C#]` / `[.NET]` / `[NUESTRO]`).
@@ -135,26 +154,48 @@ Los archivos `.cs` principales del backend también tienen comentarios inline en
 ## Testing
 
 ```bash
-# backend
+# backend (945 tests)
 cd backend && dotnet test
 
-# frontend (unit tests)
-cd frontend && pnpm test
+# frontend (102 tests unitarios)
+cd frontend && pnpm test:unit
 
 # frontend (end-to-end, requiere backend corriendo)
-cd frontend && pnpm exec playwright test
+cd frontend && pnpm test:e2e
 ```
+
+También se pueden correr dentro de Docker, sin instalar .NET ni Node:
+
+```bash
+docker build --target test .            # backend
+docker build --target frontend-test .   # frontend: tipos y tests unitarios
+```
+
+GitHub corre los tests y la construcción de la imagen en cada pull request y en cada cambio de `main`.
+
+---
+
+## Emulador de equipos
+
+Para probar el programa sin ir al laboratorio hay 13 equipos emulados, que le hablan al programa igual que los reales (por red, por consulta y por impresión). Se encienden con `emulador/1-encender-emulador.bat` (necesita Docker Desktop) y levantan dos cosas separadas del programa instalado:
+
+- el panel del emulador, en `http://localhost:5185`;
+- una copia de prueba del programa, en `http://localhost:5184`.
+
+Desde el panel, cada equipo puede terminar un ensayo, repetir el último (para ver que el programa lo descarta por repetido), apagarse y encenderse. Ver [`emulador/LEEME.md`](emulador/LEEME.md) y [`backend/documentacion/ejecutable-pac-mock.md`](backend/documentacion/ejecutable-pac-mock.md).
 
 ---
 
 ## Persistencia (dónde vive el estado)
 
-En Windows, todo lo persistente vive en `%PROGRAMDATA%\PacCollector\`:
+En Windows, todo lo persistente vive en `%PROGRAMDATA%\PacCollector\` (dentro de Docker, en el volumen `pac-data`, montado en `/data`):
 
 | Carpeta / archivo | Qué contiene |
 |---|---|
+| `paccollector.db` | Base de datos SQLite: los mensajes originales (`raw_messages`), las muestras (`samples`) y el catálogo de equipos (`instruments`). El programa actualiza su estructura solo, al arrancar |
 | `settings.json` | Configuración global (puertos, IPs, formatos de salida, hotfolder routes) |
-| `instruments.json` | Tabla de equipos detectados (con alias, IP última vista, contador de samples) |
+| `instruments.json` | Solo si viene de una versión anterior: sus equipos pasan al catálogo de la base una única vez |
+| `logs/` | El registro del programa, un archivo por día |
 | `db/<serial>/` | Archivos por equipo (JSON, TXT, CSV, curvas) |
 | `db/master.csv` | Master CSV global de todos los ensayos |
 | `plugins/lims/*.json` | Plugins de equipo (mode LIMS) — override en runtime |
