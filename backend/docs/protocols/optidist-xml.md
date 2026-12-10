@@ -7,7 +7,12 @@ al OptiDist, y cómo lo implementa PAC Collector en modo **solo lectura**.
 
 La información sale del análisis estático de `Pac.OptiDist.dll` (versión
 3.1.3.21621) y de las pruebas con el equipo del laboratorio del 13 y 16 de
-noviembre de 2026.
+noviembre de 2026. El conector de PAC Collector se probó con los OptiDist
+reales el 27 de noviembre y el 3 de diciembre de 2026.
+
+El OptiFlash habla este mismo protocolo con otra etiqueta (`<OptiFlash>`) y
+otros campos, y además se le puede confirmar cada resultado. Eso está en
+`documentacion/consulta-por-ficha.md`.
 
 ## Especificación del protocolo
 
@@ -57,6 +62,14 @@ servidor**:
 Regla de oro: **primero se pregunta el estado y solo se pide el resultado si
 el bit 0 de `ulNewData` está en 1**. Si se pide el resultado sin que haya uno
 pendiente, el equipo corta la conversación sin contestar.
+
+Segunda regla: **un resultado se pide una sola vez.** El colector recuerda con
+qué aviso pidió el último resultado (el valor de `ulNewData` y el número de
+muestra). Si el equipo sigue avisando lo mismo, no lo vuelve a pedir: es el que
+ya se pidió. Lo vuelve a pedir cuando el aviso cambia o, por las dudas, cada 5
+minutos. El OptiDist deja de ofrecer el resultado apenas lo entrega, así que con
+él esta regla casi no actúa; existe por el OptiFlash, que lo sigue ofreciendo
+hasta que se le confirma.
 
 ### 1. Pedido de estado
 
@@ -244,60 +257,61 @@ o `Get Result` se rechaza al arrancar.
 
 ### Configuración
 
+Los equipos a consultar no están en `settings.json`: son los equipos del
+**catálogo** (pantalla Equipos) que tienen la conexión "Consulta". Se cargan
+desde la pantalla o con `PUT /api/instruments/{serie}`:
+
 ```json
 {
-  "optidist": {
-    "enabled": true,
-    "connectTimeoutMs": 5000,
-    "receiveTimeoutMs": 15000,
-    "reconnectDelayMs": 10000,
-    "devices": [
-      {
-        "ip": "192.168.1.113",
-        "port": 8825,
-        "serial": "15003",
-        "alias": "LB_706_DEST_OPTIDIST",
-        "enabled": true,
-        "readResults": false,
-        "pollIntervalMs": 1000
-      }
-    ]
-  }
+  "analyzerType": "OptiDist",
+  "connection": "poll",
+  "ip": "192.168.1.20",
+  "pollPort": 8825,
+  "pollIntervalMs": 1000,
+  "pollReadResults": false
 }
 ```
 
-| Campo | Default | Descripción |
+| Campo del equipo | De fábrica | Descripción |
 |---|---|---|
-| `enabled` | `false` | Habilita el poller global |
-| `connectTimeoutMs` | 5000 | Timeout de conexión TCP |
-| `receiveTimeoutMs` | 15000 | Timeout de lectura de cada XML |
-| `reconnectDelayMs` | 10000 | Espera entre reconexiones |
-| `devices[].ip` | — | IP del OptiDist |
-| `devices[].port` | 8825 | Puerto TCP |
-| `devices[].serial` | — | Serie esperada; si no coincide, se rechaza |
-| `devices[].alias` | — | Nombre para logs y UI |
-| `devices[].enabled` | `true` | Habilita ese equipo |
-| `devices[].readResults` | `false` | Si es false, **nunca** pide `Get Result`; solo consulta estado |
-| `devices[].pollIntervalMs` | 1000 | Intervalo entre consultas (1000–12000) |
+| `connection` | — | `poll` para que se lo consulte |
+| `ip` | — | IP del equipo |
+| `pollPort` | 8825 | Puerto TCP del equipo |
+| `pollIntervalMs` | 1000 | Intervalo entre consultas, en milisegundos (de 200 a 60000) |
+| `pollReadResults` | `false` | Si es false, **nunca** pide `Get Result`; solo consulta el estado |
+| `pollAckResults` | `false` | Solo para equipos que esperan confirmación (el OptiFlash). Con el OptiDist no se usa |
 
-**Para la primera prueba en el laboratorio**, dejar `readResults: false`.
+La serie con la que se carga el equipo tiene que ser la que el equipo informa
+en su estado. Si en esa dirección contesta otra serie, no se le pide nada más.
+
+Lo que vale para todos los equipos está en `settings.json`, en `general`:
+
+| Campo | De fábrica | Descripción |
+|---|---|---|
+| `pollEnabled` | `false` | Habilita la consulta |
+| `pollConnectTimeoutMs` | 5000 | Tiempo máximo para conectar |
+| `pollReceiveTimeoutMs` | 15000 | Tiempo máximo para leer cada XML |
+| `pollReconnectDelayMs` | 10000 | Espera entre reconexiones |
+
+**Para la primera prueba con un equipo**, dejar `pollReadResults` en `false`.
 Así el programa solo pregunta el estado y no retira resultados del equipo.
-Cuando esté validado, poner `readResults: true`.
+Cuando esté validado, ponerlo en `true`.
 
 ### API
 
 | Método | Ruta | Descripción |
 |---|---|---|
-| GET | `/api/optidist/status` | Estado del poller y de cada equipo |
-| POST | `/api/optidist/start` | Arranca los pollers (lee la config actual) |
-| POST | `/api/optidist/stop` | Detiene los pollers |
+| GET | `/api/server/status` | Incluye `pollRunning`, `pollError` y `pollDevices`: un registro por equipo consultado (conectado, último error, si tiene un resultado pendiente) |
+| POST | `/api/poll-listener/start` | Arranca la consulta a los equipos del catálogo con conexión por consulta |
+| POST | `/api/poll-listener/stop` | La detiene |
+| PUT | `/api/instruments/{serie}` | Carga o cambia un equipo del catálogo |
 
 Ejemplo:
 
 ```powershell
-Invoke-RestMethod http://127.0.0.1:5174/api/optidist/status
-Invoke-RestMethod -Method Post http://127.0.0.1:5174/api/optidist/stop
-Invoke-RestMethod -Method Post http://127.0.0.1:5174/api/optidist/start
+Invoke-RestMethod http://127.0.0.1:5174/api/server/status
+Invoke-RestMethod -Method Post http://127.0.0.1:5174/api/poll-listener/stop
+Invoke-RestMethod -Method Post http://127.0.0.1:5174/api/poll-listener/start
 ```
 
 ### Simulador
@@ -323,20 +337,27 @@ Con el simulador se puede probar toda la cadena sin tocar el equipo real:
 # 1. levantar el simulador
 pac-mock optidist serve --status ... --result ... --port 18825 --new-data
 
-# 2. configurar un settings.json con optidist.devices[0].port = 18825
-# 3. arrancar la API y consultar /api/optidist/status
+# 2. cargar el equipo en el catálogo con conexión "poll", ip 127.0.0.1 y pollPort 18825
+# 3. arrancar la API y consultar /api/server/status
 ```
+
+Para probar con varios equipos a la vez está el laboratorio emulado
+(`pac-mock lab`), que trae un OptiDist y un OptiFlash por consulta manejados
+desde un panel web. Ver `documentacion/ejecutable-pac-mock.md`.
 
 ## Seguridad y convivencia con IRIS
 
-- **Solo lectura.** PAC Collector no envía `Set ClaimedByClient` ni ningún
-  comando `Set`. Solo usa `Get PollStatus` y `Get Result`.
+- **Solo lectura.** Al OptiDist, PAC Collector solo le manda `Get PollStatus` y
+  `Get Result`. No envía `Set ClaimedByClient` ni ningún otro comando `Set`.
+  La única excepción en todo el programa es `Set ResultAck`, que se le manda
+  solo al OptiFlash, solo si ese equipo tiene encendida la opción "confirmar los
+  resultados" y solo después de guardar la muestra.
 - **Un solo cliente por equipo.** IRIS deja la conversación abierta. Mientras
   Workbench esté conectado a un OptiDist, ese equipo no le contesta a PAC
   Collector. Hay que elegir uno de los dos para cada equipo.
 - **No pedir resultado si el bit 0 está en 0.** El equipo corta la
   conversación.
-- **No usar `readResults: true` en la primera prueba.** Primero validar el
+- **No usar `pollReadResults: true` en la primera prueba.** Primero validar el
   estado; después habilitar resultados.
 - **No probar en un equipo en medio de un ensayo.**
 - **Revisar la licencia/EULA de IRIS** antes de usar esto en producción.
@@ -349,7 +370,7 @@ pac-mock optidist serve --status ... --result ... --port 18825 --new-data
 | Conexión TCP | Sin timeout explícito (default del sistema) | 5 s |
 | Envío | `SendTimeout = 2000` ms | 2 s (implícito) |
 | Lectura | **15 s efectivos** (el código pasa 45 s pero `XMLStreamReader` los ignora) | 15 s |
-| Polling | 1 s (parámetro `PollStatusInterval`, 1–12 s) | 1 s (configurable 1–12 s) |
+| Polling | 1 s (parámetro `PollStatusInterval`, 1–12 s) | 1 s (configurable de 0,2 a 60 s) |
 | Reconexión | 10 s (`ReconnectionPeriod` en `OptiDist.ini`) | 10 s (configurable) |
 
 ## Diferencias con IRIS
@@ -357,9 +378,9 @@ pac-mock optidist serve --status ... --result ... --port 18825 --new-data
 | Aspecto | IRIS | PAC Collector |
 |---|---|---|
 | Descubrimiento | UDP 8824 + `ClaimedByClient` | IP configurada; sin claim |
-| Comandos | Lee y escribe (`Set`, `TestStart`, `SendAll*`, etc.) | Solo `Get PollStatus` y `Get Result` |
-| Persistencia | SQL Server de Enterprise | Pipeline de PAC Collector (JSON/CSV/TXT + API) |
-| Log de comunicación | `OptiDistCommunication.log` (si `CommLog=1`) | Log de consola y artefactos del pipeline |
+| Comandos | Lee y escribe (`Set`, `TestStart`, `SendAll*`, etc.) | Solo `Get PollStatus` y `Get Result` (más `Set ResultAck`, solo al OptiFlash) |
+| Persistencia | SQL Server de Enterprise | Base SQLite de PAC Collector (`paccollector.db`): el XML original y la muestra. Además, el archivo para el LIMS |
+| Log de comunicación | `OptiDistCommunication.log` (si `CommLog=1`) | Registro del programa (pantalla Logs y carpeta `logs`) y el XML original guardado en la base |
 | Convivencia | Ocupa el equipo mientras está abierto | Requiere que IRIS esté cerrado para ese equipo |
 
 ## Pendientes
@@ -369,4 +390,3 @@ pac-mock optidist serve --status ... --result ... --port 18825 --new-data
 | 1 | Mapeo exhaustivo de todos los campos del resultado a `Sample.Extra` (hoy se guardan los escalares; las curvas van a `Curve` y al XML crudo) |
 | 2 | Descubrimiento UDP 8824 para no depender de la IP configurada |
 | 3 | Comandos de escritura (`TestStart`, `SendAll*`) si algún día se decide controlar el equipo |
-| 4 | Prueba en el equipo real con `readResults: false` antes de habilitar resultados |
