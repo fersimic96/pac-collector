@@ -34,8 +34,8 @@ PC: quedan en el volumen `pac-data` de Docker.
 Para correr los tests dentro de Docker:
 
 ```
-docker build --target test .            backend (525 tests)
-docker build --target frontend-test .   pantalla: tipos y 48 tests
+docker build --target test .            backend (945 tests)
+docker build --target frontend-test .   pantalla: tipos y 102 tests
 ```
 
 En Windows conviene correrlos así y no con `dotnet test`: Smart App Control
@@ -156,6 +156,8 @@ docker compose -f docker-compose.yml -f docker-compose.linux-host.yml up --build
 - Al detener el contenedor, la recepción espera a las conexiones en curso antes de cerrar.
 - La hora de inicio de una muestra queda con la hora local del laboratorio (-03:00).
 - Los cuatro informes de impresión de ejemplo, mandados por IPP con el simulador, quedan guardados como muestras.
-- Los 525 tests del backend y los 48 de la pantalla pasan dentro de Docker.
+- Los 945 tests del backend y los 102 de la pantalla pasan dentro de Docker.
+- Con equipos reales del laboratorio, corriendo dentro de Docker: OptiFuel por red (27/11/2026), y OptiDist y OptiFlash por consulta (3/12/2026).
+- Con el emulador de equipos (`emulador/1-encender-emulador.bat`): los 13 equipos emulados, por red, por consulta y por impresión.
 
-No se probó: equipos reales, ni la variante para Linux.
+No se probó: la variante para Linux.
