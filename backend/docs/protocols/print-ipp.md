@@ -16,6 +16,9 @@ documentado en RFCs públicos:
 
 El puerto destino estándar es **TCP 631** (asignado por IANA al servicio IPP).
 
+Equipos que PAC Collector recibe por impresión: OptiPMD, OptiCPP y OptiFZP (por
+IPP, al puerto 631) y el OptiDist (en crudo, al puerto **9100**).
+
 Para equipos PAC más antiguos que no implementan IPP completo, el colector
 también acepta **raw PCL/HP-GL** sobre la misma conexión TCP — un patrón
 clásico de "raw print queue" sin envoltura HTTP/IPP. El colector clasifica
@@ -64,6 +67,24 @@ matcheen un HTTP method prefix conocido (`POST `, `GET `, `HEAD `, etc.) y
 procesa el flujo acumulando bytes hasta encontrar dos UELs o un gap de
 inactividad.
 
+En crudo el equipo manda y corta: **no espera ninguna respuesta** y el colector
+no le contesta nada. En IPP, en cambio, el colector primero guarda el informe y
+después responde.
+
+### Puertos
+
+El colector escucha en un puerto principal (`general.printPort`, 631 de fábrica)
+y en los puertos adicionales que se le carguen (`general.printExtraPorts`).
+Todos entregan al mismo camino y en todos se aceptan las dos formas (IPP y en
+crudo): no importa por cuál llegó un informe.
+
+El **OptiDist imprime al puerto 9100**, que es el puerto clásico de impresión en
+crudo. Para recibirlo hay que tener el 9100 como puerto adicional (o, en Docker,
+publicado hacia el puerto principal, como ya viene en `docker-compose.yml`).
+
+El estado de cada equipo y los límites conocidos están en
+`documentacion/impresion-estado.md`.
+
 ## Procesamiento del payload
 
 Tanto en modo IPP como en modo raw, el payload "imprimible" final pasa por
@@ -107,5 +128,10 @@ al modo LIMS Ethernet:
   concepto familiar).
 
 Ambos modos producen el mismo `Sample` canónico downstream — el colector
-escribe los mismos archivos en master.csv y hotfolder, independientemente
-de por dónde haya llegado el dato.
+guarda la muestra en la base de datos y escribe los mismos archivos en
+master.csv y hotfolder, independientemente de por dónde haya llegado el dato.
+
+Un mismo ensayo puede llegar por impresión y también por consulta (pasa con el
+OptiDist). El colector lo reconoce como el mismo ensayo: si el informe impreso
+llegó primero, el resultado leído por consulta completa esa muestra en vez de
+crear otra.
